@@ -2,6 +2,8 @@
 
 This module never imports the reader's session, signer, native modules or Manager.
 """
+from concurrent.futures import ThreadPoolExecutor
+import copy
 import datetime
 import json
 import os
@@ -85,25 +87,309 @@ def _native_moderation(post):
             'shadow': bool(reasons), 'has_penalty': bool(reasons)}
 
 
-def format_native(payload, cookie_str='', proxy_str=''):
-    """Map raw mobile response into existing web schema; performs zero HTTP calls."""
+def _resolve_tool_account_auth(username: str, cookie_str: str = '', proxy_str: str = '', allow_tool_self_cookies: bool = False):
+    """Resolve (is_self, cookie, ua, proxy) from explicit cookie or local tool stores."""
+    eff_proxy = str(proxy_str or '').strip()
+    eff_ua = core_dedup.DEFAULT_UA
+    if cookie_str:
+        return True, cookie_str, eff_ua, eff_proxy
+    if not allow_tool_self_cookies:
+        return False, '', eff_ua, eff_proxy
+    u_clean = str(username or '').lstrip('@').strip().lower()
+    if not u_clean:
+        return False, '', eff_ua, eff_proxy
+
+    is_self = False
+    eff_cookie = ''
+
+    def _decrypt_ck(raw_ck: str) -> str:
+        ck = str(raw_ck or '').strip()
+        if ck.startswith('dpapi:') and getattr(core_dedup, 'unprotect_secret', None):
+            try:
+                ck = core_dedup.unprotect_secret(ck) or ''
+            except Exception:
+                ck = ''
+        return ck
+
+    try:
+        if getattr(core_dedup, 'ConfigStore', None):
+            _, accs = core_dedup.ConfigStore().load()
+            for a in accs:
+                un = str(getattr(a, 'username', '') or getattr(a, 'name', '')).lstrip('@').strip().lower()
+                if un == u_clean:
+                    is_self = True
+                    eff_cookie = _decrypt_ck(getattr(a, 'tiktok_cookie', ''))
+                    if getattr(a, 'user_agent', ''):
+                        eff_ua = str(getattr(a, 'user_agent', ''))
+                    break
+    except Exception:
+        pass
+
+    if not eff_cookie:
+        try:
+            pool_file = ROOT / 'cookie_pool.json'
+            if pool_file.exists():
+                accs_map = (json.loads(pool_file.read_text('utf-8')) or {}).get('accounts') or {}
+                for k, a_info in accs_map.items():
+                    if str(k).lstrip('@').strip().lower() == u_clean and isinstance(a_info, dict):
+                        is_self = True
+                        eff_cookie = _decrypt_ck(a_info.get('cookie', ''))
+                        if a_info.get('user_agent'):
+                            eff_ua = str(a_info['user_agent'])
+                        if not eff_proxy and a_info.get('proxy'):
+                            eff_proxy = str(a_info['proxy'])
+                        break
+        except Exception:
+            pass
+
+    if not eff_cookie:
+        try:
+            import studio_engine
+            for s_info in list(getattr(studio_engine, 'ACTIVE_STUDIO_ACCOUNTS', {}).values()):
+                if not isinstance(s_info, dict):
+                    continue
+                acc_obj = s_info.get('account') or {}
+                a_un = str(acc_obj.get('uniqueId') or acc_obj.get('username') or '').lstrip('@').strip().lower()
+                if a_un == u_clean:
+                    is_self = True
+                    eff_cookie = _decrypt_ck(s_info.get('cookie', ''))
+                    if s_info.get('user_agent'):
+                        eff_ua = str(s_info['user_agent'])
+                    if not eff_proxy and s_info.get('proxy'):
+                        eff_proxy = str(s_info['proxy'])
+                    break
+        except Exception:
+            pass
+
+    if not is_self:
+        try:
+            cg_file = ROOT / 'channel_groups.json'
+            if cg_file.exists():
+                cg_raw = json.loads(cg_file.read_text('utf-8')) or {}
+                tuan_obj = (cg_raw.get('users') or cg_raw).get('tuandzvcc') if isinstance(cg_raw, dict) else None
+                if isinstance(tuan_obj, dict):
+                    for grp in (tuan_obj.get('groups') or []):
+                        for ch in (grp.get('channels') or []):
+                            ch_un = str(ch.get('username') or '').lstrip('@').strip().lower()
+                            if ch_un == u_clean:
+                                is_self = True
+                                break
+                        if is_self:
+                            break
+        except Exception:
+            pass
+
+    return is_self, eff_cookie, eff_ua, eff_proxy
+
+
+def _is_in_tool_accounts(username: str, cookie_str: str = '', allow_tool_self_cookies: bool = False) -> bool:
+    is_self, _, _, _ = _resolve_tool_account_auth(
+        username, cookie_str=cookie_str, allow_tool_self_cookies=allow_tool_self_cookies
+    )
+    return is_self
+
+
+def _extract_post_desc_local(post):
+    desc = str(post.get('desc') or '').strip()
+    if desc:
+        return desc
+    oct_obj = post.get('original_client_text')
+    if isinstance(oct_obj, dict) and oct_obj.get('markup_text'):
+        txt = re.sub(r'<[^>]+>', '', str(oct_obj['markup_text'])).strip()
+        txt = re.sub(r'[ \t]+', ' ', txt)
+        if txt:
+            return txt
+    return str(post.get('content_desc') or '').strip()
+
+
+def _enrich_missing_descriptions(payload, cookie_str='', proxy_str='', cursor=0):
+    profile = payload.get('profile') or {}
+    data_obj = payload.get('data') or {}
+    posts = data_obj.get('aweme_list') or []
+    if not posts:
+        return
+    missing = []
+    for p in posts:
+        if not isinstance(p, dict):
+            continue
+        loc = _extract_post_desc_local(p)
+        if loc:
+            p['desc'] = loc
+        else:
+            missing.append(p)
+
+    sec_uid = str(profile.get('secUid') or '')
+    if missing and sec_uid.startswith('MS4wLj'):
+        cookies_try = []
+        seen_ck = set()
+        if cookie_str:
+            cookies_try.append((cookie_str, core_dedup.DEFAULT_UA, proxy_str))
+            seen_ck.add(cookie_str)
+        try:
+            for p_c, p_ua, p_px in core_dedup.get_borrowed_cookies_pool():
+                if p_c and p_c not in seen_ck:
+                    cookies_try.append((p_c, p_ua or core_dedup.DEFAULT_UA, p_px or ''))
+                    seen_ck.add(p_c)
+                if len(cookies_try) >= 2:
+                    break
+        except Exception:
+            pass
+
+        api_cursor = 0
+        if int(cursor or 0) > 0:
+            max_ct = max((int(p.get('create_time') or 0) for p in missing), default=0)
+            if max_ct > 0:
+                api_cursor = (max_ct + 15) * 1000
+
+        desc_map = {}
+        fetch_lim = max(len(posts), 18)
+        for ck, ua, px in cookies_try:
+            try:
+                web_items = core_dedup.fetch_external_channel_videos_creator_api(
+                    sec_uid=sec_uid,
+                    cookie_str=ck,
+                    ua_str=ua,
+                    proxy_str=px,
+                    max_videos=fetch_lim,
+                    max_cursor=api_cursor,
+                )
+                if web_items:
+                    for wit in web_items:
+                        if not isinstance(wit, dict):
+                            continue
+                        wid = str(wit.get('id') or '').strip()
+                        wdesc = str(wit.get('desc') or '').strip()
+                        if not wdesc and isinstance(wit.get('contents'), list) and wit['contents']:
+                            wdesc = str((wit['contents'][0] or {}).get('desc') or '').strip()
+                        if wid and wdesc:
+                            desc_map[wid] = wdesc
+                    if desc_map:
+                        break
+            except Exception:
+                pass
+
+        for p in missing:
+            aid = str(p.get('aweme_id') or '').strip()
+            if aid in desc_map:
+                p['desc'] = desc_map[aid]
+
+    for p in missing:
+        if not str(p.get('desc') or '').strip():
+            cha = p.get('cha_list')
+            if isinstance(cha, list) and cha:
+                tags = [f"#{str(c.get('cha_name')).strip()}" for c in cha if isinstance(c, dict) and str(c.get('cha_name') or '').strip()]
+                if tags:
+                    p['desc'] = ' '.join(tags)
+
+
+def _remember_origin_metadata(posts):
+    """Persist immutable video ownership/size, never cached moderation verdicts."""
+    cache = core_dedup._load_origin_meta_cache()
+    now = int(time.time())
+    changed = False
+    with core_dedup._ORIGIN_META_CACHE_LOCK:
+        for post in posts:
+            if not isinstance(post, dict):
+                continue
+            aid = str(post.get('aweme_id') or '')
+            author = post.get('author') or {}
+            if not isinstance(author, dict):
+                continue
+            uid = str(author.get('uid') or '')
+            if not aid.isdigit() or not uid.isdigit():
+                continue
+            video = post.get('video') or {}
+            if not isinstance(video, dict):
+                continue
+            try:
+                duration = float(video.get('duration') or 0) / 1000
+                if not duration:
+                    raw = float(post.get('duration') or 0)
+                    duration = raw / 1000 if raw >= 1000 else raw
+                address = video.get('play_addr') or {}
+                size = int(address.get('data_size') or 0) if isinstance(address, dict) else 0
+            except (TypeError, ValueError):
+                continue
+            previous = cache.get(aid) if isinstance(cache.get(aid), dict) else {}
+            record = {'author_uid': uid, 'author_unique_id': str(author.get('unique_id') or ''),
+                      'dur_s': duration, 'data_size': size, 'unavailable': False}
+            # Preserve richer reference data when the current payload omits it.
+            if previous.get('author_uid') == uid:
+                record['dur_s'] = duration or previous.get('dur_s') or 0
+                record['data_size'] = size or previous.get('data_size') or 0
+                record['author_unique_id'] = record['author_unique_id'] or previous.get('author_unique_id') or ''
+            try:
+                previous_ts = int(previous.get('ts') or 0)
+            except (TypeError, ValueError):
+                previous_ts = 0
+            if any(previous.get(k) != v for k, v in record.items()) or now - previous_ts > 86400:
+                cache[aid] = dict(record, ts=now)
+                changed = True
+    if changed:
+        core_dedup._save_origin_meta_cache()
+
+
+def _resolve_payload_country(payload):
     profile=payload['profile'];data=payload['data'];posts=data['aweme_list']
     username=profile['username'];author=next((p.get('author') for p in posts if isinstance(p.get('author'),dict)),{}) or {}
-    region, country_source = country_evidence(posts)
-    if not region:
-        region = core_dedup._get_cached_account_country(username, str(author.get('uid') or profile.get('uid') or ''))
-        country_source = 'shared_cache' if region else ''
-    if region:
-        core_dedup._set_cached_account_country(username, str(author.get('uid') or profile.get('uid') or ''), region)
+    return core_dedup.resolve_account_country(
+        username, str(author.get('uid') or profile.get('uid') or ''),
+        posts=posts, profile_country=profile.get('region') or profile.get('account_region') or '',
+        borrowed=True, sec_uid=profile.get('secUid') or '')
+
+
+def format_native(payload, cookie_str='', proxy_str='', allow_tool_self_cookies=False, extra_by_id=None, resolved_country=None):
+    """Map mobile data and resolve account country through the shared lookup chain."""
+    profile=payload['profile'];data=payload['data'];posts=data['aweme_list']
+    username=profile['username'];author=next((p.get('author') for p in posts if isinstance(p.get('author'),dict)),{}) or {}
+    region, country_source = resolved_country if resolved_country is not None else _resolve_payload_country(payload)
     region_display=core_dedup.format_full_country_display(region) if region else '—'
     uid=str(author.get('uid') or profile.get('uid') or '---')
     created=core_dedup.decode_snowflake_timestamp(uid) or '—'
     rows=[];ids={str(p.get('aweme_id')) for p in posts}
+    lookup_by_id={str(k):v for k,v in (extra_by_id or {}).items() if isinstance(v,dict)}
+    for p in posts:
+        if p.get('aweme_id'):
+            lookup_by_id[str(p.get('aweme_id'))]=p
+    origin_meta_cache={}
+    try:
+        origin_meta_cache=core_dedup._load_origin_meta_cache() if hasattr(core_dedup,'_load_origin_meta_cache') else {}
+    except Exception:
+        origin_meta_cache={}
     for post in posts:
         if post.get('group_id') is None:raise ValueError('Missing group_id')
         aid=str(post.get('aweme_id') or '');group=str(post.get('group_id') or '')
         stats=post.get('statistics') or {};video=post.get('video') or {};status=post.get('status') or {}
+        this_ms=int(video.get('duration') or 0)
+        if not this_ms and int(post.get('duration') or 0)>0:
+            d_raw=int(post.get('duration') or 0)
+            this_ms=d_raw if d_raw>=1000 else d_raw*1000
+        this_sz=int(((video.get('play_addr') or {}) if isinstance(video.get('play_addr'),dict) else {}).get('data_size') or 0)
         dup=bool(group and group not in ('0','None','null') and group!=aid)
+        same_ch=bool(dup and group in lookup_by_id)
+        if dup:
+            orig_ms=0;orig_sz=0
+            if group in lookup_by_id:
+                orig_p=lookup_by_id[group];orig_v=orig_p.get('video') or {}
+                orig_ms=int(orig_v.get('duration') or 0)
+                if not orig_ms and int(orig_p.get('duration') or 0)>0:
+                    od_raw=int(orig_p.get('duration') or 0)
+                    orig_ms=od_raw if od_raw>=1000 else od_raw*1000
+                orig_sz=int(((orig_v.get('play_addr') or {}) if isinstance(orig_v.get('play_addr'),dict) else {}).get('data_size') or 0)
+            elif isinstance(origin_meta_cache.get(group),dict):
+                om=origin_meta_cache[group]
+                om_uid=str(om.get('author_uid') or '').strip()
+                om_un=str(om.get('author_unique_id') or '').lstrip('@').strip().lower()
+                if (uid and uid!='---' and om_uid==uid) or (username and om_un==username.lstrip('@').strip().lower()):
+                    same_ch=True
+                    orig_ms=int(float(om.get('dur_s') or 0)*1000)
+                    orig_sz=int(om.get('data_size') or 0)
+            if same_ch and this_ms>0 and orig_ms>0:
+                is_exact_repost=(abs(this_ms-orig_ms)<=400 and (this_sz==0 or orig_sz==0 or abs(this_sz-orig_sz)/max(this_sz,orig_sz)<0.03))
+                if not is_exact_repost:
+                    dup=False
+                    same_ch=False
+                    group=aid
         moderation = _native_moderation(post)
         ct=int(post.get('create_time') or 0)
         date=datetime.datetime.fromtimestamp(ct,datetime.timezone.utc) if ct else None
@@ -111,8 +397,8 @@ def format_native(payload, cookie_str='', proxy_str=''):
         phone=bool(post.get('content_original_type') is not None or post.get('shoot_tab_name') or
             (post.get('creation_info') or {}).get('creation_used_functions'))
         row={'id':aid,'awemeId':aid,'aweme_id':aid,'group_id':group,'groupId':group,
-            'is_dup':dup,'is_same_channel_dup':dup and group in ids,
-            'origin_url':f'https://www.tiktok.com/@{username if group in ids else "tiktok"}/video/{group}' if dup else '',
+            'is_dup':dup,'is_same_channel_dup':bool(dup and same_ch),
+            'origin_url':f'https://www.tiktok.com/@{username if same_ch else "tiktok"}/video/{group}' if dup else '',
             'has_origin_link':dup,'dup_reason':'Trùng group_id với video khác' if dup else '',
             'desc':post.get('desc') or '','desc_clean':core_dedup.clean_desc_text(post.get('desc') or ''),
             'create_time':ct,'date_utc':date.strftime('%d/%m/%Y %H:%M') if date else '',
@@ -125,6 +411,7 @@ def format_native(payload, cookie_str='', proxy_str=''):
             'is_private':bool(status.get('is_private') or status.get('self_see')),
             'is_crp_punished':False,
             'is_muted':bool(post.get('is_muted')),
+            'duration_sec':duration,
             'duration_str':f'{duration//60}:{duration%60:02d}' if duration else '',
             'cover_url':_first_url(video.get('cover'),video.get('origin_cover'),video.get('dynamic_cover')),
             'share_url':f'https://www.tiktok.com/@{username}/video/{aid}'}
@@ -132,14 +419,55 @@ def format_native(payload, cookie_str='', proxy_str=''):
             value=int(stats.get(key+'_count') or 0);row[key+'_count']=value
             row[key+'_count_fmt']=core_dedup.format_count_compact(value)
         rows.append(row)
-    if cookie_str:
+    is_self_flag, eff_cookie, eff_ua, eff_proxy = _resolve_tool_account_auth(
+        username, cookie_str=cookie_str, proxy_str=proxy_str, allow_tool_self_cookies=allow_tool_self_cookies
+    )
+    if eff_cookie:
         flagged = [r for r in rows if r['is_fyp_restricted']]
-        if flagged:
+        crp_targets = [r for r in rows if int(r.get('duration_sec') or 0) >= 58]
+
+        def _sync_fyp():
+            if not flagged:
+                return
             try:
-                core_dedup.sync_items_penalty_data_native(flagged, cookie_str, proxy=proxy_str, region=region or 'US')
+                core_dedup.sync_items_penalty_data_native(flagged, eff_cookie, proxy=eff_proxy, region=region or 'US')
             except Exception:
                 pass  # Missing owner detail must not turn a good read into paid fallback.
-    bad=sum(bool(r['is_dup'] or r['shadow']) for r in rows)
+
+        def _sync_crp():
+            if not crp_targets or not getattr(core_dedup, 'sync_items_crp_punishment_data', None):
+                return
+            try:
+                core_dedup.sync_items_crp_punishment_data(crp_targets, eff_cookie, eff_ua, eff_proxy, region or 'US')
+            except Exception:
+                pass
+
+        if flagged and crp_targets:
+            with ThreadPoolExecutor(max_workers=2) as sync_pool:
+                f1 = sync_pool.submit(_sync_fyp)
+                f2 = sync_pool.submit(_sync_crp)
+                f1.result()
+                f2.result()
+        else:
+            _sync_fyp()
+            _sync_crp()
+
+        for r in rows:
+            if r.get('is_crp_punished'):
+                r['is_dup'] = True
+                r['is_restored'] = False
+                r['isRestored'] = False
+                crp_msg = str(r.get('crp_penalty_details') or 'Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT (Creator Rewards)')
+                if not r.get('has_penalty'):
+                    r['penalty_details'] = crp_msg
+                if not r.get('has_origin_link') or not r.get('dup_reason'):
+                    r['dup_reason'] = crp_msg
+            if getattr(core_dedup, 'resolve_item_appeal_status', None):
+                app_st, app_lbl, rest_val = core_dedup.resolve_item_appeal_status(r)
+                r['appeal_status'] = app_st
+                r['appeal_label'] = app_lbl
+                r['is_restored'] = rest_val
+    bad=sum(bool(r['is_dup'] or r['is_crp_punished'] or r['shadow']) for r in rows)
     channel={'uniqueId':username,'nickname':profile.get('nickname') or author.get('nickname') or username,
         'avatar':_first_url(profile.get('avatar'),author.get('avatar_larger'),author.get('avatar_thumb')),
         'followers':int(profile.get('followers') or author.get('follower_count') or 0),
@@ -147,11 +475,11 @@ def format_native(payload, cookie_str='', proxy_str=''):
         'createDate':created,'region':region,'region_display':region_display,'country_source':country_source,'location_detail':''}
     channel['followers_fmt']=core_dedup.format_count_compact(channel['followers'])
     return {'success':True,'vip_mode':True,'channel':channel,'secUid':profile['secUid'],'list':rows,
-        'stats_summary':{'total_videos':len(rows),'duplicate_count':sum(r['is_dup'] for r in rows),
+        'stats_summary':{'total_videos':len(rows),'duplicate_count':sum(bool(r['is_dup'] or r['is_crp_punished']) for r in rows),
             'penalty_count':sum(r['shadow'] for r in rows),'copyright_count':sum(r['is_copyright'] for r in rows),'clean_count':len(rows)-bad,
             'dup_percentage':round(bad/len(rows)*100,1) if rows else 0},
         'user_info':{'screen_name':username,'username':'@'+username,'create_date':created,'uid':uid,
-            'mobile':'—','country':region_display,'last_nickname_change':'—','is_self':False},
+            'mobile':'—','country':region_display,'last_nickname_change':'—','is_self':is_self_flag},
         'hasMore':bool(data.get('has_more')),'maxCursor':int(data.get('max_cursor') or 0),
         'video_notice':'' if rows else 'Chưa có video công khai trong lượt đọc này.',
         '_internal_cost':{'cost_usd':0,'api_calls':0,'cached_hits':0}}
@@ -162,6 +490,7 @@ class ReaderRouter:
         self.settings_file=settings_file or ROOT/'reader_settings.json'
         self.http=http or requests;self.clock=clock;self.lock=threading.RLock()
         self.blocked_until=0;self.last_error_at=0
+        self.origin_pages = {}
         self.last_source='';self.last_reason='';self.last_fallback_at=0;self.fallback_count=0;self.events=[]
         self.runtime_file=self.settings_file.with_name('reader_runtime.json')
         try:
@@ -188,7 +517,7 @@ class ReaderRouter:
         keyfile=Path(os.getenv('INDEPENDENT_READER_KEY_FILE',str(READER_DIR/'.private/bridge-key.txt')))
         headers={'X-Reader-Key':keyfile.read_text('ascii').strip()}
         if body is None:return self.http.get(base+path,headers=headers,timeout=(2,4),allow_redirects=False)
-        return self.http.post(base+path,json=body,headers=headers,timeout=(2,85) if path.endswith('/channel') else (2,5),allow_redirects=False)
+        return self.http.post(base+path,json=body,headers=headers,timeout=(2,85) if path.endswith(('/channel','/profile')) else (2,5),allow_redirects=False)
 
     def engine_status(self):
         try:
@@ -197,6 +526,93 @@ class ReaderRouter:
         except Exception:
             return {'state':'unavailable','message':'Không kết nối được reader trên PC. API dự phòng sẽ được dùng nếu đã bật.',
                 'mumu_state':'unavailable','events':[]}
+
+    def _origin_page(self, query, cursor):
+        """Cache only historical origin metadata; never reuse scanned verdicts or counters."""
+        key = (str(query).lstrip('!@').strip().lower(), int(cursor))
+        with self.lock:
+            cached = self.origin_pages.get(key)
+            if cached and 0 <= self.clock() - cached[0] < 900:
+                return copy.deepcopy(cached[1])
+        response = self._bridge('/internal/channel', {'query': query.lstrip('!').strip(), 'count': 20, 'cursor': cursor})
+        if response.status_code != 200:
+            return {}
+        payload = response.json()
+        if not payload.get('success'):
+            return {}
+        data = payload.get('data') or {}
+        _remember_origin_metadata(data.get('aweme_list') or [])
+        posts = []
+        for post in data.get('aweme_list') or []:
+            video = post.get('video') or {}
+            posts.append({'aweme_id': post.get('aweme_id'), 'group_id': post.get('group_id'), 'duration': post.get('duration'),
+                'video': {'duration': video.get('duration'),
+                          'play_addr': {'data_size': (video.get('play_addr') or {}).get('data_size')}}})
+        metadata = {'aweme_list': posts, 'max_cursor': data.get('max_cursor'), 'has_more': data.get('has_more')}
+        with self.lock:
+            if len(self.origin_pages) >= 256:
+                self.origin_pages.pop(next(iter(self.origin_pages)))
+            self.origin_pages[key] = (self.clock(), metadata)
+        return copy.deepcopy(metadata)
+
+    def _find_older_origins(self, query, displayed_posts, combined_posts, cursor, has_more):
+        _remember_origin_metadata(combined_posts)
+        displayed_ids = {str(p.get('aweme_id') or '') for p in displayed_posts if isinstance(p, dict)}
+        extra_by_id = {str(p['aweme_id']): p for p in combined_posts
+                       if isinstance(p, dict) and p.get('aweme_id') and str(p['aweme_id']) not in displayed_ids}
+        missing_gids = {str(p.get('group_id')) for p in displayed_posts if isinstance(p, dict)
+                        and p.get('group_id') and str(p['group_id']) not in ('0', 'None', 'null')
+                        and str(p['group_id']) != str(p.get('aweme_id') or '')
+                        and str(p['group_id']) not in displayed_ids and str(p['group_id']) not in extra_by_id}
+        owner_uid = next((str((post.get('author') or {}).get('uid') or '') for post in displayed_posts
+                          if isinstance(post, dict) and str((post.get('author') or {}).get('uid') or '').isdigit()), '')
+        references = core_dedup._load_origin_meta_cache()
+        with core_dedup._ORIGIN_META_CACHE_LOCK:
+            references = {gid: dict(references[gid]) for gid in missing_gids if isinstance(references.get(gid), dict)}
+        for gid, meta in references.items():
+            author_uid = str(meta.get('author_uid') or '')
+            try:
+                age = time.time() - float(meta.get('ts') or 0)
+                duration = float(meta.get('dur_s') or 0)
+                size = int(meta.get('data_size') or 0)
+            except (TypeError, ValueError):
+                continue
+            if not owner_uid or not author_uid.isdigit() or meta.get('unavailable') or not 0 <= age < 604800:
+                continue
+            if author_uid != owner_uid:
+                # Confirmed external author: searching this channel cannot add ownership evidence.
+                missing_gids.discard(gid)
+            elif duration > 0:
+                extra_by_id[gid] = {'aweme_id': gid, 'video': {
+                    'duration': round(duration * 1000),
+                    'play_addr': {'data_size': size}}}
+                missing_gids.discard(gid)
+        min_gid = min((int(g) for g in missing_gids if g.isdigit()), default=0)
+        for _ in range(3):
+            if not missing_gids or not has_more or cursor <= 0:
+                break
+            try:
+                data = self._origin_page(query, cursor)
+                if not data:
+                    break
+                page_min = 0
+                for post in data.get('aweme_list') or []:
+                    if not isinstance(post, dict):
+                        continue
+                    aid = str(post.get('aweme_id') or '')
+                    if aid:
+                        extra_by_id[aid] = post
+                        missing_gids.discard(aid)
+                        if aid.isdigit():
+                            page_min = min(page_min or int(aid), int(aid))
+                next_cursor = int(data.get('max_cursor') or 0)
+                has_more = bool(data.get('has_more'))
+                if (min_gid and page_min and page_min < min_gid) or next_cursor <= 0 or next_cursor == cursor:
+                    break
+                cursor = next_cursor
+            except Exception:
+                break
+        return extra_by_id
 
     def status(self):
         config=self.settings();engine=self.engine_status()
@@ -235,11 +651,14 @@ class ReaderRouter:
             reason='video_or_short_link';detail='Reader chỉ đọc theo kênh; link video/link rút gọn đi thẳng API.'
         if config['enabled'] and not video_input:
             reason='reader_unavailable'
+            skipped_for_cooldown = False
             try:
                 if self.blocked_until>self.clock():
                     status=self.engine_status()
                     if status.get('state')!='healthy' or status.get('last_checked',0)<self.last_error_at:
-                        detail='Reader vừa lỗi; tạm bỏ qua reader trong 30 giây rồi thử lại.'
+                        remaining = max(1, int(self.blocked_until - self.clock() + 0.999))
+                        detail=f'Reader vừa lỗi; còn {remaining} giây trước khi thử lại. Lượt này không gia hạn thời gian chờ.'
+                        skipped_for_cooldown = True
                         raise RuntimeError('Reader circuit is open')
                 try:
                     response=self._bridge('/internal/channel',{'query':query.lstrip('!').strip(),
@@ -260,13 +679,38 @@ class ReaderRouter:
                                 'target_unavailable':True,
                                 'reader_provider':{'source':'independent','fallback':False,'reason':reason}}
                     raise RuntimeError('Native read failed')
-                result=format_native(payload, cookie_str=kwargs.get('cookie_str', ''), proxy_str=kwargs.get('proxy_str', ''))
+                # Return exactly the page TikTok supplies; do not fetch more to fill the requested count.
+                data_obj = payload.get('data') if isinstance(payload.get('data'), dict) else {}
+                combined_posts = list(data_obj.get('aweme_list') or [])
+                cur_next = int(data_obj.get('max_cursor') or 0)
+                has_more_flag = bool(data_obj.get('has_more'))
+
+                # Nếu có video báo trùng trỏ về bài cũ hơn nằm ngoài 18 bài đầu, tự tìm thêm tối đa 3 trang (0đ) để xác định bài gốc có thuộc chính kênh này không
+                with ThreadPoolExecutor(max_workers=2) as enrichment_pool:
+                    descriptions = enrichment_pool.submit(
+                        _enrich_missing_descriptions, payload,
+                        cookie_str=kwargs.get('cookie_str', ''),
+                        proxy_str=kwargs.get('proxy_str', ''),
+                        cursor=kwargs.get('max_cursor', 0))
+                    country = enrichment_pool.submit(_resolve_payload_country, payload)
+                    extra_by_id = self._find_older_origins(
+                        query, data_obj.get('aweme_list') or [], combined_posts, cur_next, has_more_flag)
+                    descriptions.result()
+                    resolved_country = country.result()
+                result=format_native(
+                    payload,
+                    cookie_str=kwargs.get('cookie_str', ''),
+                    proxy_str=kwargs.get('proxy_str', ''),
+                    allow_tool_self_cookies=bool(kwargs.get('allow_tool_self_cookies', False)),
+                    extra_by_id=extra_by_id,
+                    resolved_country=resolved_country,
+                )
                 self.blocked_until=0;self._record('independent',query=shown_query)
                 result['reader_provider']={'source':'independent','fallback':False}
                 return result
             except Exception as exc:
                 if not detail:detail=f'Lỗi xử lý dữ liệu reader: {type(exc).__name__}'
-                if reason not in {'target_unavailable','geo_restricted','profile_unavailable','invalid_input'}:
+                if not skipped_for_cooldown and reason not in {'target_unavailable','geo_restricted','profile_unavailable','invalid_input'}:
                     self.last_error_at=self.clock();self.blocked_until=self.clock()+30
         if not config['fallback_enabled']:
             self._record('unavailable',reason,shown_query,detail)

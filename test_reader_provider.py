@@ -2,6 +2,8 @@
 import json
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -15,7 +17,9 @@ from session_manager import SessionManager
 def setUpModule():
     global _country_patches
     _country_patches = [patch.object(dedup_provider.core_dedup, '_get_cached_account_country', return_value=''),
-                        patch.object(dedup_provider.core_dedup, '_set_cached_account_country')]
+                        patch.object(dedup_provider.core_dedup, '_set_cached_account_country'),
+                        patch.object(dedup_provider.core_dedup, '_fetch_account_country_free_borrowed', return_value=''),
+                        patch.object(dedup_provider.core_dedup.euler_country_client, 'lookup', return_value='')]
     for item in _country_patches:
         item.start()
 
@@ -43,6 +47,11 @@ class ProviderTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name)
         self.router=dedup_provider.ReaderRouter(self.root/'settings.json',clock=lambda:1000)
         self.legacy=Mock(return_value={'success':True,'list':[]})
+        self.origin_cache={}
+        self.cache_patch=patch.object(dedup_provider.core_dedup,'_load_origin_meta_cache',return_value=self.origin_cache)
+        self.cache_patch.start();self.addCleanup(self.cache_patch.stop)
+        self.save_patch=patch.object(dedup_provider.core_dedup,'_save_origin_meta_cache')
+        self.save_patch.start();self.addCleanup(self.save_patch.stop)
     def tearDown(self):self.temp.cleanup()
 
     def test_native_success_never_calls_paid_fallback(self):
@@ -53,6 +62,123 @@ class ProviderTests(unittest.TestCase):
         self.assertTrue(result['list'][0]['is_dup'])
         self.assertTrue(result['list'][0]['is_fyp_restricted'])
         self.assertEqual(result['reader_provider']['source'],'independent')
+
+    def test_short_page_returns_immediately_without_filling_to_requested_count(self):
+        payload=native_payload()
+        payload['data'].update(aweme_list=[{'aweme_id':str(100+i),'group_id':str(100+i),'video':{},'statistics':{}} for i in range(17)],has_more=True,max_cursor=900)
+        self.router._bridge=Mock(return_value=Response(payload))
+        result=self.router.check(self.legacy,'fixture',max_videos=18)
+        self.assertEqual(len(result['list']),17)
+        self.assertTrue(result['hasMore'])
+        self.assertEqual(result['maxCursor'],900)
+        self.router._bridge.assert_called_once_with('/internal/channel',{'query':'fixture','count':18,'cursor':0})
+        self.legacy.assert_not_called()
+
+    def test_manual_next_page_keeps_cursor_without_automatic_fill(self):
+        payload=native_payload()
+        payload['data'].update(aweme_list=[{'aweme_id':str(100+i),'group_id':str(100+i),'video':{},'statistics':{}} for i in range(4)],has_more=True,max_cursor=800)
+        self.router._bridge=Mock(return_value=Response(payload))
+        result=self.router.check(self.legacy,'fixture',max_videos=18,max_cursor=900)
+        self.assertEqual(len(result['list']),4)
+        self.assertEqual(result['maxCursor'],800)
+        self.router._bridge.assert_called_once_with('/internal/channel',{'query':'fixture','count':18,'cursor':900})
+
+    def test_reader_resolves_missing_country_before_returning_result(self):
+        payload = native_payload()
+        with patch.object(dedup_provider.core_dedup.euler_country_client, 'lookup', return_value='JP') as lookup:
+            result = dedup_provider.format_native(payload)
+        lookup.assert_called_once_with('fixture')
+        self.assertEqual(result['channel']['region'], 'JP')
+        self.assertEqual(result['channel']['country_source'], 'euler')
+        self.assertIn('JP', result['user_info']['country'])
+
+    def test_reader_country_always_queries_live_even_if_cache_populated(self):
+        with patch.object(dedup_provider.core_dedup.euler_country_client, 'lookup', return_value='US') as lookup:
+            result = dedup_provider.format_native(native_payload())
+        lookup.assert_called_once_with('fixture')
+        self.assertEqual(result['channel']['region'], 'US')
+        self.assertEqual(result['channel']['country_source'], 'euler')
+
+    def test_origin_metadata_cache_does_not_cache_status_or_counters(self):
+        payload = native_payload()
+        payload['data'].update(max_cursor=123, has_more=1)
+        payload['data']['aweme_list'][0]['video'] = {'duration':120000,'play_addr':{'data_size':50,'url_list':['https://private.example']}}
+        self.router._bridge=Mock(return_value=Response(payload))
+        first=self.router._origin_page('@fixture',999)
+        first['aweme_list'][0]['video']['duration']=1
+        second=self.router._origin_page('fixture',999)
+        self.assertEqual(self.router._bridge.call_count,1)
+        post=second['aweme_list'][0]
+        self.assertEqual(post['video']['duration'],120000)
+        self.assertNotIn('status',post)
+        self.assertNotIn('statistics',post)
+        self.assertNotIn('url_list',post['video']['play_addr'])
+        self.router.clock=lambda:1901
+        self.router._origin_page('fixture',999)
+        self.assertEqual(self.router._bridge.call_count,2)
+
+    def test_failed_origin_page_is_not_cached(self):
+        self.router._bridge=Mock(return_value=Response({'success':False},503))
+        self.assertEqual(self.router._origin_page('fixture',123),{})
+        self.assertEqual(self.router._origin_page('fixture',123),{})
+        self.assertEqual(self.router._bridge.call_count,2)
+
+    def test_description_enrichment_and_original_lookup_overlap(self):
+        descriptions_started=threading.Event();origins_started=threading.Event()
+        def descriptions(*args,**kwargs):
+            descriptions_started.set()
+            self.assertTrue(origins_started.wait(2))
+        def origins(*args,**kwargs):
+            origins_started.set()
+            self.assertTrue(descriptions_started.wait(2))
+            return {}
+        self.router._bridge=Mock(return_value=Response(native_payload()))
+        with patch.object(dedup_provider,'_enrich_missing_descriptions',side_effect=descriptions),patch.object(self.router,'_find_older_origins',side_effect=origins):
+            result=self.router.check(self.legacy,'fixture')
+        self.assertTrue(result['success'])
+        self.legacy.assert_not_called()
+
+    def test_older_origin_lookup_preserves_same_channel_metadata(self):
+        posts=[{'aweme_id':'500','group_id':'400'}]
+        self.router._origin_page=Mock(return_value={'aweme_list':[{'aweme_id':'400','video':{'duration':120000}}],'max_cursor':50,'has_more':True})
+        result=self.router._find_older_origins('fixture',posts,posts,100,True)
+        self.assertEqual(result['400']['video']['duration'],120000)
+        self.router._origin_page.assert_called_once()
+
+    def test_verified_external_origin_skips_channel_page_search(self):
+        self.origin_cache['400']={'author_uid':'99','dur_s':120,'ts':time.time(),'unavailable':False}
+        posts=[{'aweme_id':'500','group_id':'400','author':{'uid':'11'}}]
+        self.router._origin_page=Mock()
+        result=self.router._find_older_origins('fixture',posts,posts,100,True)
+        self.assertNotIn('400',result)
+        self.router._origin_page.assert_not_called()
+
+    def test_verified_own_origin_reuses_duration_without_new_network(self):
+        self.origin_cache['400']={'author_uid':'11','dur_s':120,'data_size':500,'ts':time.time(),'unavailable':False}
+        posts=[{'aweme_id':'500','group_id':'400','author':{'uid':'11'}}]
+        self.router._origin_page=Mock()
+        result=self.router._find_older_origins('fixture',posts,posts,100,True)
+        self.assertEqual(result['400']['video']['duration'],120000)
+        self.assertEqual(result['400']['video']['play_addr']['data_size'],500)
+        self.router._origin_page.assert_not_called()
+
+    def test_stale_or_unavailable_reference_still_searches_channel(self):
+        for meta in [{'author_uid':'99','dur_s':120,'ts':time.time()-604801},
+                     {'author_uid':'99','dur_s':120,'ts':time.time(),'unavailable':True}]:
+            self.origin_cache['400']=meta
+            posts=[{'aweme_id':'500','group_id':'400','author':{'uid':'11'}}]
+            self.router._origin_page=Mock(return_value={})
+            self.router._find_older_origins('fixture',posts,posts,100,True)
+            self.router._origin_page.assert_called_once()
+
+    def test_metadata_remembered_without_moderation_or_credentials(self):
+        dedup_provider._remember_origin_metadata([{'aweme_id':'500','author':{'uid':'11','unique_id':'fixture'},
+            'video':{'duration':120000,'play_addr':{'data_size':300}},'status':{'review_status':7},'cookie':'secret'}])
+        record=self.origin_cache['500']
+        self.assertEqual(record['author_uid'],'11')
+        self.assertEqual(record['dur_s'],120)
+        self.assertNotIn('status',record)
+        self.assertNotIn('cookie',record)
 
     def test_failure_falls_back_once_and_is_reported(self):
         self.router._bridge=Mock(return_value=Response({'success':False,'code':'reader_unavailable'},503))
@@ -106,6 +232,26 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(result['reader_provider']['reason'],'geo_restricted')
         self.assertEqual(self.router.blocked_until,0)
         self.assertIn('copyright_geo_filter',self.router.events[-1]['detail'])
+
+    def test_skipped_checks_do_not_extend_cooldown_and_retry_after_original_deadline(self):
+        now=[1000]
+        self.router.clock=lambda:now[0]
+        self.router._bridge=Mock(side_effect=RuntimeError('offline'))
+        self.router.check(self.legacy,'fixture')
+        self.assertEqual(self.router.blocked_until,1030)
+        self.router.engine_status=Mock(return_value={'state':'unavailable','last_checked':1000})
+        for moment in [1005,1015,1029]:
+            now[0]=moment
+            self.router.check(self.legacy,'next_user')
+            self.assertEqual(self.router.blocked_until,1030)
+            self.assertEqual(self.router.last_error_at,1000)
+        self.assertEqual(self.router._bridge.call_count,1)
+        self.router._bridge=Mock(return_value=Response(native_payload()))
+        now[0]=1031
+        result=self.router.check(self.legacy,'fixture')
+        self.assertFalse(result['reader_provider']['fallback'])
+        self.assertEqual(self.router.blocked_until,0)
+        self.router._bridge.assert_called_once()
 
     def test_reader_success_logged_only_on_change(self):
         self.router._bridge=Mock(return_value=Response(native_payload()))
@@ -202,6 +348,53 @@ class ModerationTests(unittest.TestCase):
         self.assertTrue(result['success'])
         self.assertIn('Cần cookie chính chủ', result['list'][0]['penalty_details'])
 
+    def test_tool_self_cookie_syncs_crp_punishment_for_long_videos(self):
+        payload = {
+            'success': True,
+            'profile': {'username': 'owned_ch', 'secUid': 'synthetic', 'videoCount': 1},
+            'data': {
+                'status_code': 0,
+                'aweme_list': [{
+                    'aweme_id': '999000111',
+                    'group_id': '999000111',
+                    'create_time': 1000,
+                    'video': {'duration': 141000},
+                    'status': {'review_result': {'review_status': 0}},
+                    'statistics': {'play_count': 300},
+                }],
+                'has_more': False,
+                'max_cursor': 0,
+            },
+        }
+
+        def fake_crp(items, cookie_str, ua='', proxy='', region='US'):
+            self.assertEqual(cookie_str, 'tool-ck')
+            items[0]['is_crp_punished'] = True
+            items[0]['is_dup'] = True
+            items[0]['crp_appeal_status'] = 4
+            items[0]['crp_penalty_details'] = 'Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT (Creator Rewards · Kháng xịt)'
+
+        with patch.object(dedup_provider, '_resolve_tool_account_auth', return_value=(True, 'tool-ck', 'ua', '')), \
+             patch.object(dedup_provider.core_dedup, 'sync_items_crp_punishment_data', side_effect=fake_crp) as crp_mock:
+            result = dedup_provider.format_native(payload, allow_tool_self_cookies=True)
+        crp_mock.assert_called_once()
+        row = result['list'][0]
+        self.assertTrue(row['is_crp_punished'])
+        self.assertTrue(row['is_dup'])
+        self.assertEqual(row['appeal_status'], 4)
+        self.assertEqual(row['appeal_label'], 'Kháng xịt')
+        self.assertEqual(result['stats_summary']['duplicate_count'], 1)
+        self.assertEqual(result['stats_summary']['clean_count'], 0)
+        self.assertTrue(result['user_info']['is_self'])
+
+    def test_crp_sync_error_does_not_fail_native_read(self):
+        payload = native_payload()
+        payload['data']['aweme_list'][0]['video'] = {'duration': 120000}
+        with patch.object(dedup_provider.core_dedup, 'sync_items_crp_punishment_data', side_effect=RuntimeError('boom')):
+            result = dedup_provider.format_native(payload, cookie_str='synthetic-owner-cookie')
+        self.assertTrue(result['success'])
+        self.assertFalse(result['list'][0]['is_crp_punished'])
+
 
 class SessionTests(unittest.TestCase):
     def setUp(self):
@@ -245,6 +438,39 @@ class SessionTests(unittest.TestCase):
         for code in ['target_unavailable','geo_restricted','profile_not_found']:
             manager._update(state='healthy');manager.read_failure(code)
             self.assertEqual(manager.view()['state'],'healthy')
+
+
+    def test_same_channel_different_duration_series_not_marked_dup(self):
+        payload={'success':True,'profile':{'username':'lawyer','secUid':'synthetic','videoCount':3},
+            'data':{'status_code':0,'aweme_list':[
+                {'aweme_id':'300','group_id':'200','create_time':30,'video':{'duration':261851,'play_addr':{'data_size':22694720}},'status':{'review_result':{'review_status':0}},'statistics':{'play_count':5}},
+                {'aweme_id':'200','group_id':'200','create_time':20,'video':{'duration':221844,'play_addr':{'data_size':19051173}},'status':{'review_result':{'review_status':0}},'statistics':{'play_count':5}},
+                {'aweme_id':'100','group_id':'100','create_time':10,'video':{'duration':180000,'play_addr':{'data_size':15000000}},'status':{'review_result':{'review_status':0}},'statistics':{'play_count':5}},
+                {'aweme_id':'101','group_id':'100','create_time':11,'video':{'duration':180100,'play_addr':{'data_size':15050000}},'status':{'review_result':{'review_status':0}},'statistics':{'play_count':5}},
+            ],'has_more':False,'max_cursor':0}}
+        res=dedup_provider.format_native(payload)
+        by_id={r['aweme_id']:r for r in res['list']}
+        self.assertFalse(by_id['300']['is_dup'])
+        self.assertFalse(by_id['300']['is_same_channel_dup'])
+        self.assertTrue(by_id['101']['is_dup'])
+        self.assertTrue(by_id['101']['is_same_channel_dup'])
+
+    def test_extra_by_id_detects_older_same_channel_origin(self):
+        payload={'success':True,'profile':{'username':'paint','secUid':'synthetic','videoCount':3},
+            'data':{'status_code':0,'aweme_list':[
+                {'aweme_id':'501','group_id':'400','create_time':30,'video':{'duration':153019,'play_addr':{'data_size':15397557}},'status':{'review_result':{'review_status':0}},'statistics':{'play_count':5}},
+                {'aweme_id':'502','group_id':'401','create_time':29,'video':{'duration':150000,'play_addr':{'data_size':15000000}},'status':{'review_result':{'review_status':0}},'statistics':{'play_count':5}},
+            ],'has_more':False,'max_cursor':0}}
+        extra={
+            '400':{'aweme_id':'400','group_id':'400','video':{'duration':228200,'play_addr':{'data_size':18745351}}},
+            '401':{'aweme_id':'401','group_id':'401','video':{'duration':150050,'play_addr':{'data_size':15010000}}},
+        }
+        res=dedup_provider.format_native(payload, extra_by_id=extra)
+        by_id={r['aweme_id']:r for r in res['list']}
+        self.assertFalse(by_id['501']['is_dup'])
+        self.assertTrue(by_id['502']['is_dup'])
+        self.assertTrue(by_id['502']['is_same_channel_dup'])
+        self.assertEqual(by_id['502']['origin_url'], 'https://www.tiktok.com/@paint/video/401')
 
 
 if __name__=='__main__':unittest.main()

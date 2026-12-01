@@ -35,6 +35,7 @@ import hashlib
 import time
 import datetime
 import json
+import copy
 from sync_transport import ConditionalJSONSnapshot, content_hash, wire_response, decode_body, pull_peer, push_peer
 import base64
 import secrets
@@ -591,6 +592,10 @@ def _compact_history_video(v: Dict[str, Any]) -> Dict[str, Any]:
         "is_crp_punished": bool(v.get("is_crp_punished", False)),
         "is_fyp_restricted": bool(v.get("is_fyp_restricted", False)),
         "has_penalty": bool(v.get("has_penalty", False)),
+        "appeal_status": int(v.get("appeal_status") or 0),
+        "crp_appeal_status": int(v.get("crp_appeal_status") or 0),
+        "appeal_label": str(v.get("appeal_label") or ""),
+        "is_restored": bool(v.get("is_restored", False)),
         "is_copyright": bool(v.get("is_copyright", False)),
         "is_takedown": bool(v.get("is_takedown", False)),
         "status_code": int(v.get("status_code") or 0),
@@ -918,6 +923,7 @@ def _record_account_check_history_for_user(
             "avatar": str(item.get("avatar") or ""),
             "create_date": str(item.get("create_date") or "—"),
             "region": str(item.get("region") or ""),
+            "country_source": str(item.get("country_source") or ""),
             "region_display": str(item.get("region_display") or "Không rõ"),
             "followers": int(item.get("followers") or 0),
             "followers_fmt": str(item.get("followers_fmt") or "0"),
@@ -2238,6 +2244,18 @@ if STATIC_DIR.exists():
 
 _MAIL_CLIENT_INIT_LOCK = threading.Lock()
 _MAIL_CLIENT_READY = False
+_MAIL_READONLY_FALLBACK = None
+
+
+def _mail_readonly_snapshot(folder=''):
+    global _MAIL_READONLY_FALLBACK
+    with _MAIL_CLIENT_INIT_LOCK:
+        if _MAIL_READONLY_FALLBACK is None:
+            from outlook_client_worker import MailCloudStore
+            from mail_readonly_snapshot import MailReadonlySnapshot
+            store = MailCloudStore(_get_supabase_sync_config(), SUPABASE_SYNC_BUCKET)
+            _MAIL_READONLY_FALLBACK = MailReadonlySnapshot(store.load)
+    return _MAIL_READONLY_FALLBACK.snapshot(folder)
 
 
 def _prepare_client_mail_service():
@@ -2272,6 +2290,15 @@ async def client_mail_cloud_owner(req: Request, call_next):
             try:
                 target=RENDER_SYNC_BASE + req.url.path + ('?'+req.url.query if req.url.query else '')
                 response=requests.request(req.method,target,headers=headers,data=body,timeout=85,allow_redirects=False)
+                if (response.status_code in (502, 503, 504) and req.method == 'GET'
+                        and req.url.path == '/api/outlook-oauth/state'
+                        and _is_strict_tuandzvcc(_extract_vip_user(req))):
+                    try:
+                        return JSONResponse(content=_mail_readonly_snapshot(req.query_params.get('folder','')),
+                            headers={'Cache-Control':'no-store'})
+                    except Exception:
+                        return JSONResponse(status_code=503, content={'success':False,
+                            'error':'Quản Lý Mail đang mất kết nối với Render. Dữ liệu chưa tải được; không có thao tác xóa mail.'})
                 safe_headers={key:response.headers[key] for key in ('content-type','content-disposition','x-mail-worker-id') if key in response.headers}
                 content = response.content
                 if response.status_code == 200 and _is_strict_tuandzvcc(_extract_vip_user(req)) and 'application/json' in response.headers.get('content-type',''):
@@ -2284,6 +2311,13 @@ async def client_mail_cloud_owner(req: Request, call_next):
                         content = json.dumps(snapshot, ensure_ascii=False).encode('utf-8')
                 return Response(content,status_code=response.status_code,headers={**safe_headers,'Cache-Control':'no-store'})
             except requests.RequestException:
+                if (req.method == 'GET' and req.url.path == '/api/outlook-oauth/state'
+                        and _is_strict_tuandzvcc(_extract_vip_user(req))):
+                    try:
+                        return JSONResponse(content=_mail_readonly_snapshot(req.query_params.get('folder','')),
+                            headers={'Cache-Control':'no-store'})
+                    except Exception:
+                        pass
                 return JSONResponse(status_code=503,content={'success':False,'error':'Chưa kết nối được quản lý Mail trên Render. PC không chạy trình duyệt thay máy khách.'})
         return await run_in_threadpool(forward)
     # Check access before loading a private store. Worker credentials are verified
@@ -2528,6 +2562,11 @@ def on_startup():
             logger.info(f"[UsageBackfill] Đã cộng bù lượt Check trùng cho: {', '.join(bf_raised)}")
     except Exception as e_bf:
         logger.warning(f"[UsageBackfill] Bỏ qua cộng bù: {e_bf}")
+
+    try:
+        _migrate_saved_account_checks()
+    except (OSError, ValueError, TypeError):
+        logger.warning('[AccountCache] Saved-result migration will retry on the next check.')
 
     # Only Render owns YouTube scheduling and its separate private cloud object.
     global _YOUTUBE_MONITOR
@@ -3524,6 +3563,7 @@ async def api_internal_get_sync_state(req: Request):
     return Response(body, status_code=status, headers=headers, media_type='application/json')
 
 
+
 @app.post("/api/internal/sync-state")
 async def api_internal_post_sync_state(req: Request):
     x_tok = (req.headers.get("x-sync-token") or "").strip()
@@ -4314,6 +4354,59 @@ async def api_check_channel(req: Request, background_tasks: BackgroundTasks):
 _ACCOUNT_STREAM_TASKS = set()
 
 
+def _migrate_saved_account_checks():
+    """Account-check result caching is disabled; keep startup fast without migrating cache."""
+    return
+
+
+def _prepare_saved_account_checks(username, inputs):
+    """Saved account-check cache is disabled; every re-check runs fresh and bills normally."""
+    return {}
+
+
+def _run_saved_account_batch(inputs, saved, workers=6, on_result=None):
+    results = [None] * len(inputs)
+    for index, original in saved.items():
+        row = dict(original, input=inputs[index], from_cache=True, ok=True)
+        country = core_dedup._get_cached_account_country(row['unique_id'], str(row.get('uid') or ''))
+        source = 'verified_cache' if country else ''
+        if not country and row.get('country_source') in ('author_profile', 'profile', 'euler', 'verified_cache'):
+            country = core_dedup.valid_country(row.get('region'))
+            source = row['country_source'] if country else ''
+        if not country:
+            country, source = core_dedup.resolve_account_country(row['unique_id'], str(row.get('uid') or ''))
+        row.update(region=country, country_source=source,
+            region_display=core_dedup.format_full_country_display(country) if country else 'Không rõ')
+        results[index] = row
+        if on_result:
+            on_result({'index':index, 'total':len(inputs), 'result':row,
+                'api_calls':0, 'cached_country_hits':int(bool(country))})
+    missing = [i for i in range(len(inputs)) if i not in saved]
+    def completed(event):
+        index = missing[event['index']]
+        row = dict(event['result'], from_cache=False, checked_at=int(time.time()))
+        results[index] = row
+        if on_result:
+            on_result(dict(event, index=index, total=len(inputs), result=row))
+    fresh = {'api_calls':0, 'cached_country_hits':0, 'cost_usd':0, 'duplicate_lines_skipped':0}
+    if missing:
+        args = ([inputs[i] for i in missing], workers)
+        if on_result:
+            fresh = check_accounts_batch_tikhub(*args, completed)
+        else:
+            fresh = check_accounts_batch_tikhub(*args)
+        for index, row in zip(missing, fresh.get('results') or []):
+            if results[index] is None:
+                results[index] = dict(row, from_cache=False, checked_at=int(time.time()))
+    rows = [row for row in results if row is not None]
+    return dict(fresh, success=True, results=rows, saved_result_hits=len(saved),
+        summary={'total':len(rows),
+            'ok_count':sum(bool(r.get('ok')) and r.get('recommend_status') not in ('warning','not_recommended') for r in rows),
+            'not_recommended_count':sum(bool(r.get('ok')) and r.get('recommend_status') == 'not_recommended' for r in rows),
+            'warning_count':sum(bool(r.get('ok')) and r.get('recommend_status') == 'warning' for r in rows),
+            'error_count':sum(not r.get('ok') for r in rows)})
+
+
 async def _stream_account_checks(username, unique_inputs, pre_dup_skipped):
     """Keep the existing per-user wallet lock until all authorized work finishes.
 
@@ -4324,13 +4417,14 @@ async def _stream_account_checks(username, unique_inputs, pre_dup_skipped):
     await user_lock.acquire()
     ready = False
     try:
+        saved = await asyncio.to_thread(_prepare_saved_account_checks, username, unique_inputs)
         with _VIP_LOCK:
             user = _load_vip_users_unlocked().get(username)
             if not isinstance(user, dict):
                 return JSONResponse(status_code=401, content={'success': False, 'login_required': True, 'error': 'Tài khoản không tồn tại.'})
             admin = user.get('role') == 'admin'
             balance = max(0, int(user.get('account_balance_vnd') or 0))
-            required = len(unique_inputs) * ACCOUNT_CHECK_UNIT_PRICE_VND
+            required = (len(unique_inputs) - len(saved)) * ACCOUNT_CHECK_UNIT_PRICE_VND
             if not admin and balance < required:
                 return JSONResponse(status_code=402, content={'success': False, 'insufficient_balance': True,
                     'balance_vnd': balance, 'checks_left': _calc_account_checks_left(balance),
@@ -4345,7 +4439,7 @@ async def _stream_account_checks(username, unique_inputs, pre_dup_skipped):
 
     queue = asyncio.Queue()
     loop = asyncio.get_running_loop()
-    totals = {'completed': 0, 'charged_count': 0, 'error_count': 0, 'calls': 0, 'cached': 0}
+    totals = {'completed': 0, 'charged_count': 0, 'error_count': 0, 'calls': 0, 'cached': 0, 'saved': 0}
 
     def publish(event):
         loop.call_soon_threadsafe(queue.put_nowait, event)
@@ -4353,8 +4447,10 @@ async def _stream_account_checks(username, unique_inputs, pre_dup_skipped):
     def completed(event):
         result = event['result']
         ok = result.get('ok') is True
+        fresh = not result.get('from_cache')
+        totals['saved'] += int(not fresh)
         totals['completed'] += 1
-        totals['charged_count'] += int(ok)
+        totals['charged_count'] += int(ok and fresh)
         totals['error_count'] += int(not ok)
         totals['calls'] += event['api_calls']
         totals['cached'] += event['cached_country_hits']
@@ -4363,14 +4459,15 @@ async def _stream_account_checks(username, unique_inputs, pre_dup_skipped):
             user = users.get(username)
             if not isinstance(user, dict):
                 raise RuntimeError('Tài khoản không còn tồn tại; đã dừng ghi kết quả.')
-            if not admin and ok:
+            if not admin and ok and fresh:
                 user['account_balance_vnd'] = max(0, int(user.get('account_balance_vnd') or 0) - ACCOUNT_CHECK_UNIT_PRICE_VND)
                 user['account_balance_updated_at'] = int(time.time())
-            record_account_results(user, int(ok), 1)
+            record_account_results(user, int(ok and fresh), int(fresh))
             user['updated_at'] = int(time.time())
             _save_vip_users_unlocked(users)
             balance = max(0, int(user.get('account_balance_vnd') or 0))
             billing = {'is_admin_free': admin, 'unit_price_vnd': ACCOUNT_CHECK_UNIT_PRICE_VND,
+                'cached_count': totals['saved'],
                 'charged_count': totals['charged_count'], 'error_skipped_count': totals['error_count'],
                 'charged_vnd': 0 if admin else totals['charged_count'] * ACCOUNT_CHECK_UNIT_PRICE_VND,
                 'balance_vnd': balance, 'checks_left': _calc_account_checks_left(balance),
@@ -4386,7 +4483,7 @@ async def _stream_account_checks(username, unique_inputs, pre_dup_skipped):
 
     async def run():
         try:
-            result = await asyncio.to_thread(check_accounts_batch_tikhub, unique_inputs, 6, completed)
+            result = await asyncio.to_thread(_run_saved_account_batch, unique_inputs, saved, 6, completed)
             result['duplicate_lines_skipped'] = int(result.get('duplicate_lines_skipped') or 0) + pre_dup_skipped
             if admin:
                 info = await asyncio.to_thread(_get_tikhub_live_balance, totals['calls'] > 0)
@@ -4460,8 +4557,8 @@ async def api_check_accounts(req: Request, background_tasks: BackgroundTasks):
 
     if not unique_inputs:
         return JSONResponse(status_code=400, content={"success": False, "error": "Vui lòng dán ít nhất 1 @username hoặc link TikTok!"})
-    if len(unique_inputs) > 50:
-        return JSONResponse(status_code=400, content={"success": False, "error": "Mỗi lần kiểm tra tối đa 50 tài khoản. Vui lòng chia nhỏ danh sách!"})
+    if len(unique_inputs) > 500:
+        return JSONResponse(status_code=400, content={"success": False, "error": "Mỗi lần kiểm tra tối đa 500 tài khoản. Vui lòng chia nhỏ danh sách!"})
 
     vip_user = _extract_vip_user(req, body)
     dev_id, dev_label, client_ip_chk = _extract_device_info(req, body)
@@ -4508,6 +4605,9 @@ async def api_check_accounts(req: Request, background_tasks: BackgroundTasks):
         return await _stream_account_checks(checked_username, unique_inputs, pre_dup_skipped)
 
     async with _get_user_account_check_lock(checked_username):
+        saved = await asyncio.to_thread(_prepare_saved_account_checks, checked_username, unique_inputs)
+        req_count = len(unique_inputs) - len(saved)
+        required_vnd = (len(unique_inputs) - len(saved)) * ACCOUNT_CHECK_UNIT_PRICE_VND
         with _VIP_LOCK:
             users_db = _load_vip_users_unlocked()
             u_rec = users_db.get(checked_username)
@@ -4538,14 +4638,14 @@ async def api_check_accounts(req: Request, background_tasks: BackgroundTasks):
                     },
                 )
 
-        batch_res = await asyncio.to_thread(check_accounts_batch_tikhub, unique_inputs, 6)
+        batch_res = await asyncio.to_thread(_run_saved_account_batch, unique_inputs, saved, 6)
         batch_res["duplicate_lines_skipped"] = int(batch_res.get("duplicate_lines_skipped") or 0) + pre_dup_skipped
         if not batch_res.get("success"):
             return JSONResponse(status_code=400, content=batch_res)
 
         results_list = batch_res.get("results") or []
-        ok_count = sum(1 for r in results_list if isinstance(r, dict) and r.get("ok") is True)
-        error_count = max(0, len(results_list) - ok_count)
+        ok_count = sum(1 for r in results_list if isinstance(r, dict) and r.get("ok") is True and not r.get("from_cache"))
+        error_count = sum(1 for r in results_list if not isinstance(r, dict) or not r.get("ok"))
         charged_vnd = 0 if is_admin_user else (ok_count * ACCOUNT_CHECK_UNIT_PRICE_VND)
 
         with _VIP_LOCK:
@@ -4559,7 +4659,7 @@ async def api_check_accounts(req: Request, background_tasks: BackgroundTasks):
                     u_rec["account_balance_updated_at"] = now_bal_ts
                     u_rec["updated_at"] = now_bal_ts
                 new_bal = max(0, int(u_rec.get("account_balance_vnd") or 0))
-                record_account_results(u_rec, ok_count, len(results_list))
+                record_account_results(u_rec, ok_count, sum(not r.get("from_cache") for r in results_list))
                 u_rec['updated_at'] = int(time.time())
                 _save_vip_users_unlocked(users_db)
                 user_has_vip = _has_vip_privilege(u_rec)
@@ -4568,6 +4668,7 @@ async def api_check_accounts(req: Request, background_tasks: BackgroundTasks):
                 user_has_vip = False
 
         batch_res["user_billing"] = {
+            "cached_count": len(saved),
             "is_admin_free": is_admin_user,
             "unit_price_vnd": ACCOUNT_CHECK_UNIT_PRICE_VND,
             "charged_count": ok_count,
@@ -4687,6 +4788,86 @@ def api_get_channel_groups(req: Request):
                         "clean": int(st_h.get("clean") or 0),
                     }
     return JSONResponse(content={"success": True, **state})
+
+
+@app.post("/api/channel-groups/media")
+def api_channel_group_media(req: Request, username: str = ""):
+    vip_user = _extract_vip_user(req)
+    if not channel_groups_store.is_authenticated_user(vip_user):
+        return JSONResponse(status_code=401, content={"success": False})
+    acct = str(vip_user.get('username') or '').strip().lower()
+    handle = str(username).lstrip('@').lower()
+    with _HISTORY_LOCK:
+        entry = (_load_check_history_unlocked().get(acct) or {}).get('entries', {}).get(handle)
+        if not isinstance(entry, dict):
+            return JSONResponse(status_code=404, content={"success": False})
+    try:
+        response = dedup_provider.ROUTER._bridge('/internal/channel', {'query': handle, 'count': 30, 'cursor': 0})
+        response.raise_for_status()
+        payload = response.json()
+        profile = payload.get('profile') or {}
+        if str(profile.get('username') or '').lower() != handle:
+            raise ValueError('Wrong profile')
+        covers = {}
+        for post in (payload.get('data') or {}).get('aweme_list') or []:
+            video = post.get('video') or {}
+            url = dedup_provider._first_url(video.get('cover'), video.get('origin_cover'), video.get('dynamic_cover'))
+            if url.startswith('https://'):
+                covers[str(post.get('aweme_id'))] = url
+        avatar = str(profile.get('avatar') or '')
+    except Exception:
+        return JSONResponse(status_code=503, content={"success": False})
+    with _HISTORY_LOCK:
+        history = _load_check_history_unlocked()
+        entry = (history.get(acct) or {}).get('entries', {}).get(handle)
+        if isinstance(entry, dict):
+            for video in entry.get('videos') or []:
+                cover = covers.get(str(video.get('aweme_id')))
+                if cover:
+                    video['cover_url'] = cover
+            if avatar.startswith('https://'):
+                entry['avatar'] = avatar
+            _save_check_history_unlocked(history)
+    return JSONResponse(content={"success": True, "covers": covers, "avatar": avatar})
+
+
+@app.post("/api/channel-groups/profile")
+def api_channel_group_profile(req: Request, username: str = ""):
+    vip_user = _extract_vip_user(req)
+    if not channel_groups_store.is_authenticated_user(vip_user):
+        return JSONResponse(status_code=401, content={"success": False})
+    acct = str(vip_user.get("username") or "").strip().lower()
+    handle = str(username).lstrip('@').lower()
+    if not re.fullmatch(r'[a-z0-9._]{1,64}', handle):
+        return JSONResponse(status_code=400, content={"success": False})
+    with _CHANNEL_GROUPS_LOCK:
+        board = channel_groups_store.get_user_board_from_store(_load_channel_groups_unlocked(), acct)
+        if not any(str(ch.get('username') or '').lower() == handle
+                   for g in board.get('groups', []) for ch in g.get('channels', [])):
+            return JSONResponse(status_code=404, content={"success": False})
+    try:
+        response = dedup_provider.ROUTER._bridge('/internal/profile', {'query': handle})
+        response.raise_for_status()
+        profile = response.json().get('profile') or {}
+        avatar = str(profile.get('avatar') or '')
+        if str(profile.get('username') or '').lower() != handle or not avatar.startswith('https://'):
+            raise ValueError('Profile missing')
+    except Exception:
+        return JSONResponse(status_code=503, content={"success": False})
+    # Reload after network I/O so adding/deleting groups in another tab is preserved.
+    with _CHANNEL_GROUPS_LOCK:
+        store = _load_channel_groups_unlocked()
+        board = channel_groups_store.get_user_board_from_store(store, acct)
+        found = False
+        for group in board.get('groups', []):
+            for ch in group.get('channels', []):
+                if str(ch.get('username') or '').lower() == handle:
+                    ch['avatarUrl'] = avatar
+                    found = True
+        if found:
+            updated = channel_groups_store.set_user_board_in_store(store, acct, board, now_ts=int(time.time()))
+            _save_channel_groups_unlocked(updated, schedule_sync=True)
+    return JSONResponse(content={"success": True, "avatar": avatar})
 
 
 @app.post("/api/channel-groups")
@@ -4883,10 +5064,23 @@ def api_get_check_history(req: Request):
             (v for v in acc_entries.values() if isinstance(v, dict)),
             key=lambda x: -int(x.get("checked_at") or 0),
         ) if can_acc_hist else []
-    # Fill missing countries from evidence already read by the channel checker.
-    # This is a read-only enrichment: no paid recheck, quota change or new date.
-    from account_country_evidence import honest_history_country
-    items = [honest_history_country(item, core_dedup._get_cached_account_country(item.get('username'), (item.get('user_info') or {}).get('uid'))) for item in items]
+    # History entries keep their recorded check snapshot without using country cache.
+    refreshed = []
+    for item in items:
+        fixed = dict(item)
+        ch = fixed.get('channel') if isinstance(fixed.get('channel'), dict) else {}
+        country = core_dedup.valid_country(fixed.get('region') or ch.get('region'))
+        if country:
+            disp = core_dedup.format_full_country_display(country)
+            fixed['region'] = country
+            if not fixed.get('region_display') or len(str(fixed.get('region_display') or '').strip()) <= 3:
+                fixed['region_display'] = disp
+            if ch:
+                fixed['channel'] = dict(ch, region=country, region_display=disp)
+            if isinstance(fixed.get('user_info'), dict):
+                fixed['user_info'] = dict(fixed['user_info'], country=disp)
+        refreshed.append(fixed)
+    items = refreshed
     account_items = [dict(item) for item in account_items]
     for item in account_items:
         if int(item.get('account_labels_version') or 0) < core_dedup.ACCOUNT_LABELS_VERSION:
@@ -4896,11 +5090,13 @@ def api_get_check_history(req: Request):
                 item.update(recommend_status='warning', recommend_label='Kết quả cũ cần xác minh',
                     is_not_recommended=False,
                     recommend_note='Kết quả dùng bộ phân loại cũ, chưa lưu nhãn gốc. Không đủ bằng chứng để tiếp tục xếp vào nhóm không được đề xuất.')
-        if not core_dedup._is_valid_country_code(item.get('region')):
-            country = core_dedup._get_cached_account_country(item.get('unique_id') or item.get('username'), item.get('uid'))
-            if country:
-                item['region'] = country
+        country = core_dedup.valid_country(item.get('region'))
+        item['region'] = country or ''
+        if country:
+            if not item.get('region_display') or len(str(item.get('region_display') or '').strip()) <= 3:
                 item['region_display'] = core_dedup.format_full_country_display(country)
+        else:
+            item['region_display'] = 'Không rõ'
     return JSONResponse(content={
         "success": True,
         "ttl_days": 7,
@@ -5062,7 +5258,8 @@ async def api_export_accounts_excel(req: Request):
 @app.get("/api/proxy/image")
 def proxy_image(
     url: str = Query(..., description="TikTok CDN image URL"),
-    cookie: str = Query("", description="Chuỗi Cookie tài khoản (cần thiết cho video riêng tư / private CDN)")
+    cookie: str = Query("", description="Chuỗi Cookie tài khoản (cần thiết cho video riêng tư / private CDN)"),
+    strict: bool = False,
 ):
     """
     Proxy tải ảnh đại diện và ảnh bìa từ TikTok CDN tránh lỗi CORS / 403 Forbidden của TikTok.
@@ -5144,13 +5341,13 @@ def proxy_image(
                 fallback_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><circle cx="48" cy="48" r="48" fill="#0284c7"/><path d="M48 24a14 14 0 100 28 14 14 0 000-28zm0 34c-16 0-26 10-26 18v2h52v-2c0-8-10-18-26-18z" fill="#ffffff"/></svg>'
             else:
                 fallback_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="128" viewBox="0 0 96 128"><rect width="100%" height="100%" fill="#0f172a"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="28" fill="#38bdf8">🎬</text></svg>'
-            return Response(content=fallback_svg.encode("utf-8"), media_type="image/svg+xml", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+            return Response(content=fallback_svg.encode("utf-8"), status_code=502 if strict else 200, media_type="image/svg+xml", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
     except Exception as e:
         if "avt-" in url or "avatar" in url or "cropcenter" in url:
             fallback_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><circle cx="48" cy="48" r="48" fill="#0284c7"/><path d="M48 24a14 14 0 100 28 14 14 0 000-28zm0 34c-16 0-26 10-26 18v2h52v-2c0-8-10-18-26-18z" fill="#ffffff"/></svg>'
         else:
             fallback_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="128" viewBox="0 0 96 128"><rect width="100%" height="100%" fill="#0f172a"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="28" fill="#38bdf8">🎬</text></svg>'
-        return Response(content=fallback_svg.encode("utf-8"), media_type="image/svg+xml", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+        return Response(content=fallback_svg.encode("utf-8"), status_code=502 if strict else 200, media_type="image/svg+xml", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
 @app.get("/api/debug_worker")
 def debug_worker():

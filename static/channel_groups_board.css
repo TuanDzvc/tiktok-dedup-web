@@ -37,6 +37,21 @@
   width: min(100%, 568px);
 }
 
+/* Scale the populated board uniformly, preserving four channel cards per row. */
+.tt-cg-board-card:not(.tt-cg-notice-card) {
+  zoom: 1.25;
+  max-width: 80%;
+}
+
+.tt-cg-board-card.tt-cg-full-rows {
+  zoom: 1;
+  max-width: 100%;
+}
+
+.tt-cg-board-card.tt-cg-full-rows.cols-1 {
+  width: min(100%, 640px);
+}
+
 .tt-cg-board-card.cols-2 {
   width: min(100%, 936px);
 }
@@ -61,6 +76,14 @@
   color: #ffd428;
   font: 900 15.5px/1.15 "Be Vietnam Pro", "Segoe UI", Inter, Arial, sans-serif;
 }
+.tt-cg-heading { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.tt-cg-in-tool { padding: 3px 7px; border: 1px solid #0e7490; border-radius: 7px; background: #083344; color: #67e8f9; font-size: 10px; font-weight: 800; white-space: nowrap; }
+.tt-cg-switcher-menu { position: fixed; z-index: 999998; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; padding: 5px; border: 1px solid #0891b2; border-radius: 10px; background: #0b1329; color: white; font-family: inherit; box-shadow: 0 12px 35px #000a; }
+.tt-cg-switcher-group { padding: 5px 7px; background: #172554; color: #fcd34d; font-size: 12px; font-weight: 800; }
+.tt-cg-switcher-option { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 4px; background: transparent; color: #fff; font-family: inherit; font-size: 12px; font-weight: 700; line-height: 1.4; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.tt-cg-switcher-option:hover { background: transparent; color: #fff; }
+.tt-cg-switcher-option[aria-selected="true"], .tt-cg-switcher-option[aria-selected="true"]:hover { background: #155e75; color: #fff; }
+.tt-cg-switcher-option:focus-visible { outline: 2px solid #22d3ee; outline-offset: -2px; }
 
 /* Reserve the same header slot when idle so scanning never pushes the board down. */
 .tt-cg-progress-slot {
@@ -182,6 +205,13 @@
   border-radius: 6px;
   font-size: 9.5px;
 }
+
+.tt-cg-board-card.tt-cg-full-rows .tt-cg-header .tt-cg-toolbar .tt-cg-btn {
+  height: 28px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+.tt-cg-board-card.tt-cg-full-rows .tt-cg-toolbar { flex-wrap: wrap; }
 
 .tt-cg-btn:hover:not(:disabled) {
   filter: brightness(1.15);
@@ -760,8 +790,57 @@
 .tt-cg-empty {
   padding: 20px;
   color: #9fb0cf;
-  font: 700 13px/1.4 "Segoe UI", Inter, Arial, sans-serif;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.6;
   text-align: center;
+}
+
+/* Signed-out and empty-board notices share the site's font and larger frame. */
+.tt-cg-notice-card {
+  width: min(100%, 900px);
+  min-height: 320px;
+  padding: 20px 24px;
+  font-family: inherit;
+}
+.tt-cg-notice-card .tt-cg-title {
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+.tt-cg-notice-card .tt-cg-notice-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 32px 12px;
+  font-family: inherit;
+  font-weight: 500;
+}
+.tt-cg-notice-card > .tt-cg-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.tt-cg-notice-title { font-size: 17px; line-height: 1.6; font-weight: 700; }
+.tt-cg-notice-description { max-width: 760px; font-size: 14px; line-height: 1.7; font-weight: 500; }
+.tt-cg-notice-card > .tt-cg-body .tt-cg-notice-title { font-size: 20px; }
+.tt-cg-notice-card > .tt-cg-body .tt-cg-notice-description { font-size: 16px; }
+.tt-cg-notice-card .tt-cg-btn {
+  min-height: 36px;
+  padding: 8px 14px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+@media (max-width: 600px) {
+  .tt-cg-notice-card { padding: 18px 16px; }
+  .tt-cg-notice-card .tt-cg-notice-content { padding: 24px 0; }
 }
 
 /* Floating Detail Modal — Fit exact 2 grid rows and exact 7 table rows without bottom clipping */

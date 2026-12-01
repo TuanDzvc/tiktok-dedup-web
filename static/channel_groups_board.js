@@ -39,6 +39,54 @@
   }
   window.canUseChannelGroupsBoard = canUseChannelGroupsBoard;
 
+  const avatarAttempts = new Set();
+  const avatarFailures = new Set();
+  function needsAvatarRefresh(channel) {
+    if (!channel.avatarUrl) return true;
+    try {
+      const expires = Number(new URL(channel.avatarUrl).searchParams.get('x-expires'));
+      return expires > 0 && expires * 1000 < Date.now() + 60000;
+    } catch (_) { return true; }
+  }
+  window.refreshCgFailedAvatar = function (handle) {
+    if (!canUseChannelGroupsBoard()) return;
+    const key = String(currentVipUser.username).toLowerCase() + ':' + handle;
+    if (avatarFailures.has(key)) return;
+    avatarFailures.add(key);
+    avatarAttempts.delete(key);
+    for (const g of state.groups) for (const ch of g.channels || []) {
+      if (String(ch.username).toLowerCase() === handle) ch.avatarUrl = '';
+    }
+    void loadMissingAvatars();
+  };
+  let avatarLoading = false;
+  async function loadMissingAvatars() {
+    if (avatarLoading || state.scanning || !canUseChannelGroupsBoard()) return;
+    avatarLoading = true;
+    const owner = String(currentVipUser.username).toLowerCase();
+    try {
+      while (!state.scanning && canUseChannelGroupsBoard() && String(currentVipUser.username).toLowerCase() === owner) {
+        const ch = state.groups.flatMap(g => g.channels || []).find(c => needsAvatarRefresh(c) && !avatarAttempts.has(owner + ':' + c.username));
+        if (!ch) break;
+        const handle = String(ch.username).toLowerCase();
+        avatarAttempts.add(owner + ':' + ch.username);
+        try {
+          const response = await fetch('/api/channel-groups/profile?username=' + encodeURIComponent(handle), {
+            method: 'POST', headers: typeof getDeviceHeaders === 'function' ? getDeviceHeaders(true) : {},
+          });
+          const data = await response.json();
+          if (!canUseChannelGroupsBoard() || String(currentVipUser.username).toLowerCase() !== owner) break;
+          if (response.ok && data.success && data.avatar) {
+            for (const group of state.groups) for (const item of group.channels || []) {
+              if (String(item.username).toLowerCase() === handle) item.avatarUrl = data.avatar;
+            }
+            renderChannelGroupsBoard();
+          }
+        } catch (_) { /* Keep the channel and placeholder; retry on the next page load. */ }
+      }
+    } finally { avatarLoading = false; }
+  }
+
   function esc(val) {
     if (typeof escapeHtml === 'function') return escapeHtml(String(val ?? ''));
     return String(val ?? '')
@@ -351,6 +399,7 @@
       state.loading = false;
       updateNavBadge();
       renderChannelGroupsBoard();
+      void loadMissingAvatars();
     }
   }
   window.loadChannelGroupsBoard = loadChannelGroupsBoard;
@@ -598,6 +647,7 @@
 
     state.selectedTopKey = topKeyFromName(targetGroup.topGroupName || inferTopGroupName(targetGroup.name));
     await persistChannelGroups(false);
+    void loadMissingAvatars();
     if (bulkIn) bulkIn.value = '';
     if (customNameIn) customNameIn.value = '';
     if (newGrpIn) newGrpIn.value = '';
@@ -933,6 +983,36 @@
   }
 
   // ==================== FLOATING CHANNEL DETAIL MODAL (CHECK-POST STYLE) ====================
+  const mediaRefreshes = new Set();
+  window.cgVideoCoverPlaceholder = () => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160"><rect width="120" height="160" fill="#111827"/><text x="60" y="68" text-anchor="middle" fill="#94a3b8" font-family="Arial" font-size="12">Chưa tải</text><text x="60" y="88" text-anchor="middle" fill="#94a3b8" font-family="Arial" font-size="12">được ảnh</text></svg>');
+  window.cgVideoCoverImage = function (video) {
+    if (needsAvatarRefresh({avatarUrl: video.cover_url})) return window.cgVideoCoverPlaceholder();
+    const url = typeof getProxiedImage === 'function' ? getProxiedImage(video.cover_url, 'Video', '') : video.cover_url;
+    return url.startsWith('/api/proxy/image?') ? url + '&strict=true' : url;
+  };
+  window.refreshCgChannelMedia = handle => { void refreshSavedChannelMedia(handle); };
+  async function refreshSavedChannelMedia(handle) {
+    const owner = String(currentVipUser?.username || '').toLowerCase();
+    const key = owner + ':' + handle;
+    if (!owner || mediaRefreshes.has(key)) return;
+    mediaRefreshes.add(key);
+    try {
+      const response = await fetch('/api/channel-groups/media?username=' + encodeURIComponent(handle), {
+        method: 'POST', headers: typeof getDeviceHeaders === 'function' ? getDeviceHeaders(true) : {},
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success || String(currentVipUser?.username || '').toLowerCase() !== owner) return;
+      const entry = findFullResultEntry(handle);
+      if (!entry) return;
+      for (const video of entry.videos || []) {
+        if (data.covers?.[String(video.aweme_id)]) video.cover_url = data.covers[String(video.aweme_id)];
+      }
+      if (data.avatar) entry.avatar = data.avatar;
+      state.sessionResults.set(handle, entry);
+      syncEntryIntoHistoryMemory(entry);
+      if (state.detailHandle === handle) renderCgChannelDetailModal();
+    } catch (_) { /* Keep saved check results if the reader is unavailable. */ }
+  }
   function getNavigationChannelList(currentHandle) {
     const topTabs = deriveTopTabs();
     const visGroups = getVisibleGroups(topTabs);
@@ -981,7 +1061,7 @@
       centerBadge = `<span class="${isSameChDup ? comboBadgeCls : bigBadgeCls} bg-rose-600/95 border-rose-200">${isSameChDup ? '🔴 TRÙNG CHÍNH KÊNH' : '🔴 TRÙNG'}</span>`;
     }
 
-    const coverProxied = (typeof getProxiedImage === 'function') ? getProxiedImage(v.cover_url, 'Video', '') : (v.cover_url || '');
+    const coverProxied = window.cgVideoCoverImage(v);
     const flagHtml = (typeof getCountryFlag === 'function') ? getCountryFlag(v.region) : '';
     const regCode = (typeof formatCountryCode === 'function') ? formatCountryCode(v.region) : (v.region || '');
     const descTxt = (v.desc && v.desc.trim()) ? v.desc.trim() : '(không có mô tả)';
@@ -991,7 +1071,7 @@
       <div class="tt-cg-modal-card glass-card rounded-2xl overflow-hidden flex flex-col justify-between group transition-all duration-200 ${borderClass}">
         <div class="tt-cg-modal-thumb relative bg-black overflow-hidden cursor-pointer" onclick="openModal('${esc(v.aweme_id)}', '${esc(handle)}')">
           <img src="${coverProxied}" alt="Cover" loading="lazy" referrerpolicy="no-referrer" class="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-               onerror="this.src='https://placehold.co/300x400/111726/38bdf8?text=TikTok'" />
+               onerror="this.onerror=null;this.src=cgVideoCoverPlaceholder();refreshCgChannelMedia('${esc(handle)}')" />
           <span class="absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-black/80 flex items-center gap-1 text-[10px] text-white font-bold border border-slate-700/60">
             ${flagHtml}<span>${esc(regCode)}</span>
           </span>
@@ -1018,7 +1098,47 @@
       </div>`;
   }
 
+  let cgChannelMenu = null;
+  function closeCgChannelSwitcher() {
+    cgChannelMenu?.remove();
+    cgChannelMenu = null;
+    document.getElementById('cgChannelSwitcherButton')?.setAttribute('aria-expanded', 'false');
+  }
+  window.toggleCgChannelSwitcher = function (event) {
+    event?.stopPropagation();
+    if (cgChannelMenu) { closeCgChannelSwitcher(); return; }
+    const button = document.getElementById('cgChannelSwitcherButton');
+    const template = document.getElementById('cgChannelSwitcherOptions');
+    if (!button || !template) return;
+    const menu = document.createElement('div');
+    menu.className = 'tt-cg-switcher-menu';
+    menu.setAttribute('role', 'listbox');
+    menu.setAttribute('aria-label', 'Chọn kênh trong danh sách');
+    menu.innerHTML = template.innerHTML;
+    document.body.appendChild(menu);
+    cgChannelMenu = menu;
+    button.setAttribute('aria-expanded', 'true');
+    const rect = button.getBoundingClientRect();
+    const width = Math.min(Math.max(340, rect.width), innerWidth - 16);
+    menu.style.width = width + 'px';
+    menu.style.left = Math.max(8, Math.min(innerWidth - width - 8, rect.left + rect.width / 2 - width / 2)) + 'px';
+    menu.style.top = rect.bottom + 6 + 'px';
+    menu.style.maxHeight = Math.max(100, Math.min(440, innerHeight - rect.bottom - 14)) + 'px';
+    menu.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});
+  };
+  document.addEventListener('click', event => {
+    if (cgChannelMenu && !cgChannelMenu.contains(event.target) && !event.target.closest('#cgChannelSwitcherButton')) closeCgChannelSwitcher();
+  });
+  document.addEventListener('keydown', event => {
+    if (cgChannelMenu && event.key === 'Escape') {
+      closeCgChannelSwitcher();event.preventDefault();event.stopImmediatePropagation();
+      document.getElementById('cgChannelSwitcherButton')?.focus();
+    }
+  }, true);
+  window.addEventListener('resize', closeCgChannelSwitcher);
+
   function renderCgChannelDetailModal() {
+    closeCgChannelSwitcher();
     const modal = document.getElementById('cgChannelDetailModal');
     const content = document.getElementById('cgChannelDetailContent');
     if (!modal || !content || !state.detailHandle) return;
@@ -1041,7 +1161,10 @@
     }
 
     const dispName = (entry && entry.nickname) || (savedCard && savedCard.name) || h;
-    const rawAv = (entry && entry.avatar) || (savedCard && savedCard.avatarUrl) || '';
+    const toolAccounts = typeof getSavedStudioAccounts === 'function' ? getSavedStudioAccounts() : [];
+    const inTool = Boolean(entry?.user_info?.is_self) || toolAccounts.some(account =>
+      String(account.uniqueId || account.username || '').replace(/^@+/, '').toLowerCase() === h);
+    const rawAv = (savedCard && savedCard.avatarUrl) || (entry && entry.avatar) || '';
     const avSrc = rawAv && typeof getProxiedImage === 'function'
       ? getProxiedImage(rawAv, dispName, '')
       : `https://ui-avatars.com/api/?name=${encodeURIComponent(dispName)}&background=0d111a&color=38bdf8&size=96`;
@@ -1055,9 +1178,8 @@
       navigationGroups.get(key).items.push(item);
     }
     const switcherOpts = Array.from(navigationGroups.values()).map(group => `
-      <optgroup label="${esc(group.name)} (${group.items.length} kênh)">
-        ${group.items.map((item, i) => `<option value="${esc(item.handle)}" ${item.handle === h ? 'selected' : ''}>${i + 1}. ${esc(item.name)} (@${esc(item.handle)})</option>`).join('')}
-      </optgroup>`).join('');
+      <div class="tt-cg-switcher-group">${esc(group.name)} (${group.items.length} kênh)</div>
+        ${group.items.map((item, i) => `<button type="button" role="option" aria-selected="${item.handle === h}" class="tt-cg-switcher-option" onclick="openCgChannelModal('${esc(item.handle)}', false)">${i + 1}. ${esc(item.name)} (@${esc(item.handle)})</button>`).join('')}`).join('');
     const currentGroupItems = navigationGroups.get(grpInfo?.groupId || grpInfo?.groupName)?.items || [];
     const localChannelIndex = currentGroupItems.findIndex(item => item.handle === h);
     const switcherLabel = grpInfo ? `${grpInfo.groupName} · ${localChannelIndex + 1}. ${grpInfo.name} (@${h})` : `@${h}`;
@@ -1185,15 +1307,16 @@
             <div class="tt-cg-detail-info min-w-0 space-y-0.5">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-extrabold text-[15px] text-amber-300 break-words">${esc(dispName)}</span>
+                ${inTool ? '<span class="tt-cg-in-tool">⭐ Nick trong Tool</span>' : ''}
                 <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-200">${flagHtml}<span>${esc(regCode)}</span></span>
                 ${grpInfo ? `<span class="px-2 py-0.5 rounded-md bg-indigo-950 text-indigo-200 border border-indigo-500/50 text-[10px] font-extrabold">${esc(grpInfo.groupName)}</span>` : ''}
                 ${navList.length > 1 ? `
                   <div class="tt-cg-channel-nav">
                     <button type="button" onclick="openCgChannelModal('${esc(prevHandle)}', false)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-300 text-xs font-bold" data-tip="Kênh trước trong danh sách">◀</button>
-                    <div class="tt-cg-channel-switcher">
-                      <span class="tt-cg-channel-switcher-label" aria-hidden="true">${esc(switcherLabel)}</span>
-                      <select onchange="openCgChannelModal(this.value, false)" aria-label="Chọn kênh trong danh sách" title="${esc(switcherLabel)}">${switcherOpts}</select>
-                    </div>
+                    <button type="button" id="cgChannelSwitcherButton" class="tt-cg-channel-switcher" onclick="toggleCgChannelSwitcher(event)" aria-haspopup="listbox" aria-expanded="false" aria-label="Chọn kênh trong danh sách">
+                      <span class="tt-cg-channel-switcher-label">${esc(switcherLabel)}</span>
+                    </button>
+                    <template id="cgChannelSwitcherOptions">${switcherOpts}</template>
                     <button type="button" onclick="openCgChannelModal('${esc(nextHandle)}', false)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-300 text-xs font-bold" data-tip="Kênh tiếp theo trong danh sách">▶</button>
                   </div>` : ''}
               </div>
@@ -1251,6 +1374,9 @@
     if (existing && !forceRescan) {
       state.detailLoading = false;
       renderCgChannelDetailModal();
+      if ((existing.videos || []).some(v => needsAvatarRefresh({avatarUrl: v.cover_url}))) {
+        void refreshSavedChannelMedia(h);
+      }
       return;
     }
 
@@ -1277,6 +1403,7 @@
   window.onCgStatusPillClick = window.openCgChannelModal;
 
   window.closeCgChannelModal = function () {
+    closeCgChannelSwitcher();
     state.detailHandle = '';
     state.detailLoading = false;
     document.getElementById('cgChannelDetailModal')?.classList.add('hidden');
@@ -1379,6 +1506,7 @@
     state.scanningNowHandle = '';
     state.scanningGroupId = '';
     renderChannelGroupsBoard();
+    void loadMissingAvatars();
 
     if (typeof loadCheckHistory === 'function') {
       loadCheckHistory(false);
@@ -1625,7 +1753,7 @@
         host.innerHTML = '';
       }
       root.innerHTML = `
-        <div class="tt-cg-board-card">
+        <div class="tt-cg-board-card tt-cg-notice-card">
           <div class="tt-cg-header">
             <div class="tt-cg-title">Danh sách nhóm kênh</div>
             <div class="tt-cg-toolbar">
@@ -1634,9 +1762,9 @@
               </button>
             </div>
           </div>
-          <div class="tt-cg-empty py-12 space-y-3">
-            <div class="text-base text-amber-300 font-extrabold">Đăng nhập tài khoản để tạo &amp; lưu nhóm kênh TikTok riêng của bạn</div>
-            <div class="text-xs text-slate-300">Mỗi tài khoản có một bảng danh sách nhóm kênh riêng biệt để Check Trùng &amp; FYP hàng loạt nhanh chóng.</div>
+          <div class="tt-cg-empty tt-cg-notice-content">
+            <div class="tt-cg-notice-title text-amber-300">Đăng nhập tài khoản để tạo &amp; lưu nhóm kênh TikTok riêng của bạn</div>
+            <div class="tt-cg-notice-description text-slate-300">Mỗi tài khoản có một bảng danh sách nhóm kênh riêng biệt để Check Trùng &amp; FYP hàng loạt nhanh chóng.</div>
             <div class="pt-1">
               <button type="button" onclick="if(typeof openVipModal==='function') openVipModal(true, 'register')" class="tt-cg-btn tt-cg-btn-add">
                 <i class="fa-solid fa-user-check text-yellow-200"></i><span>Đăng nhập / Đăng ký ngay</span>
@@ -1728,9 +1856,10 @@
           pillTip = 'Click vào ô để mở bảng nổi xem video (Shift + Click để quét mới lại)';
         }
 
-        const avImg = ch.avatarUrl
+        let avImg = ch.avatarUrl
           ? ((typeof getProxiedImage === 'function') ? getProxiedImage(ch.avatarUrl, ch.name || h, '') : ch.avatarUrl)
           : '';
+        if (avImg.startsWith('/api/proxy/image?')) avImg += '&strict=true';
         const initial = String(ch.name || h || '?').replace(/^@/, '').trim().charAt(0).toUpperCase() || '?';
 
         return `
@@ -1750,7 +1879,7 @@
                 <span class="tt-cg-order">${idx + 1}</span>
               </div>
               <div class="tt-cg-avatar">
-                ${avImg ? `<img src="${avImg}" alt="@${esc(h)}" onerror="this.remove();this.parentElement.textContent='${esc(initial)}'" />` : esc(initial)}
+                ${avImg ? `<img src="${avImg}" alt="@${esc(h)}" onerror="this.onerror=null;this.parentElement.textContent='${esc(initial)}';refreshCgFailedAvatar('${esc(h)}')" />` : esc(initial)}
               </div>
               <button type="button" class="tt-cg-remove" data-tip="Xóa @${esc(h)} khỏi nhóm"
                       onclick="removeCgChannel('${esc(grp.id)}', '${esc(ch.id)}', event)">×</button>
@@ -1760,7 +1889,7 @@
               <span class="${pillCls}" data-tip="${esc(pillTip)}">${esc(pillText)}</span>
             </div>
           </div>`;
-      }).join('') : `<div class="tt-cg-empty col-span-full !py-4 !text-xs">Nhóm trống · <button type="button" onclick="openCgSettingsModal('${esc(grp.id)}', event)" class="text-emerald-300 underline font-extrabold">Bấm thêm kênh vào nhóm</button></div>`;
+      }).join('') : `<div class="tt-cg-empty col-span-full !py-4">Nhóm trống · <button type="button" onclick="openCgSettingsModal('${esc(grp.id)}', event)" class="text-emerald-300 underline font-extrabold">Bấm thêm kênh vào nhóm</button></div>`;
 
       return `
         <section class="tt-cg-group" data-group-id="${esc(grp.id)}" style="--cg-col:${colNum};--cg-row:${rowNum};">
@@ -1785,13 +1914,13 @@
     };
 
     // Dùng chung CSS Grid (grid-auto-flow: column + grid-template-rows: repeat(nRows, auto)) để các hàng US1-US5-US9-US13 thẳng hàng ngang tuyệt đối
-    let boardColsClass = 'cols-1';
+    let boardColsClass = 'tt-cg-notice-card';
     let nCols = 0;
     let bodyHtml = '';
     if (visGroups.length) {
       nCols = Math.ceil(visGroups.length / 4);
       const nRows = Math.min(4, visGroups.length);
-      boardColsClass = nCols <= 4 ? `cols-${nCols}` : 'cols-many';
+      boardColsClass = (nCols <= 4 ? `cols-${nCols}` : 'cols-many') + (nRows === 4 ? ' tt-cg-full-rows' : '');
       const stripCls = nCols <= 4 ? `has-${nCols}-cols` : 'has-many-cols';
       bodyHtml = `
         <div class="tt-cg-columns-strip rows-${nRows} ${stripCls}">
@@ -1799,9 +1928,9 @@
         </div>`;
     } else {
       bodyHtml = `
-        <div class="tt-cg-empty py-10 space-y-3">
-          <div class="text-base text-amber-300 font-extrabold">Chưa có nhóm kênh TikTok nào được lưu.</div>
-          <div class="text-xs text-slate-300">Bấm nút <button type="button" onclick="openCgSettingsModal()" class="text-emerald-300 underline font-extrabold">⚙ Cài đặt</button> ở góc phải trên để tạo nhóm &amp; thêm kênh.</div>
+        <div class="tt-cg-empty tt-cg-notice-content">
+          <div class="tt-cg-notice-title text-amber-300">Chưa có nhóm kênh TikTok nào được lưu.</div>
+          <div class="tt-cg-notice-description text-slate-300">Bấm nút <button type="button" onclick="openCgSettingsModal()" class="text-emerald-300 underline font-bold">Thêm nhóm</button> để tạo nhóm &amp; thêm kênh.</div>
         </div>`;
     }
     state.currentBoardCols = nCols;
@@ -1810,12 +1939,14 @@
     root.innerHTML = `
       <div class="tt-cg-board-card ${boardColsClass}">
         <div class="tt-cg-header">
+          <div class="tt-cg-heading">
           <div class="tt-cg-title">Danh sách nhóm kênh</div>
           <span class="tt-cg-count-pill">
             <span class="tt-cg-count-groups">${totalGroups} nhóm</span>
             <span class="tt-cg-count-sep">-</span>
             <span class="tt-cg-count-channels">${totalCh} kênh</span>
           </span>
+          </div>
           ${progressHtml}
           <div class="tt-cg-toolbar">
             ${tabChCount > 0 ? `
@@ -1838,7 +1969,7 @@
               <i class="fa-solid fa-rocket text-amber-200"></i><span>Check tất cả (${totalCh})</span>
             </button>
             <button type="button" onclick="openCgSettingsModal()" class="tt-cg-btn tt-cg-btn-add" data-tip="Mở Cài đặt nhóm, thêm kênh TikTok &amp; Xuất/Nhập JSON">
-              <i class="fa-solid fa-sliders text-yellow-200"></i><span>Cài đặt</span>
+              <i class="fa-solid fa-plus text-yellow-200"></i><span>Thêm nhóm</span>
             </button>
           </div>
         </div>

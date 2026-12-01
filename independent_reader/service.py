@@ -12,6 +12,7 @@ import reader
 STATE_FILE=reader.ROOT/'.private/android-official-official47.json'
 PUBLIC_CACHE=reader.ROOT/'.private/public-profiles.json'
 LOCK=threading.RLock()
+MOBILE_SLOTS=threading.BoundedSemaphore(4)
 
 
 def username_from_input(value):
@@ -35,6 +36,20 @@ class ProfileLookupFailure(ValueError):
 
 def resolve(value):
     username=username_from_input(value)
+    # Warm identities do not wait behind another channel's browser/profile lookup.
+    try:
+        cache=json.loads(PUBLIC_CACHE.read_text('utf-8'))
+        entry=cache.get(username.lower(),{})
+        if entry.get('cachedAt',0)>time.time()-600 and entry.get('profile') and 'followers' in entry['profile']:
+            return entry['profile']
+    except (OSError,ValueError,TypeError):
+        pass
+    with LOCK:
+        return _resolve_locked(username)
+
+
+def _resolve_locked(value):
+    username=username_from_input(value)
     cache=json.loads(PUBLIC_CACHE.read_text('utf-8')) if PUBLIC_CACHE.exists() else {}
     entry=cache.get(username.lower(),{})
     if entry.get('cachedAt',0)>time.time()-600 and entry.get('profile') and 'followers' in entry['profile']:
@@ -46,7 +61,9 @@ def resolve(value):
     if proc.returncode or not result.get('secUid'):
         raise ProfileLookupFailure(result.get('error','Không tìm được kênh.'), result.get('code'))
     cache[username.lower()]={'cachedAt':time.time(),'profile':result}
-    PUBLIC_CACHE.write_text(json.dumps(cache,ensure_ascii=False,indent=2),'utf-8')
+    tmp=PUBLIC_CACHE.with_suffix('.tmp')
+    tmp.write_text(json.dumps(cache,ensure_ascii=False,indent=2),'utf-8')
+    tmp.replace(PUBLIC_CACHE)
     return result
 
 
@@ -56,9 +73,10 @@ class ReadFailure(ValueError):
 
 
 def fetch_raw(value,count=18,cursor=0,state_override=None):
-    # Serialize use of the isolated browser and local cache.
-    with LOCK:
-        profile=resolve(value)
+    profile=resolve(value)
+    # Network reads have independent signed request state; bound concurrency without
+    # making a scan wait for unrelated avatar/profile browser operations.
+    with MOBILE_SLOTS:
         state=state_override if state_override is not None else json.loads(STATE_FILE.read_text('utf-8'))
         cookies=state.get('cookies',[])
         domains={c['domain'] for c in cookies if c['name']=='sessionid'}
@@ -72,8 +90,18 @@ def fetch_raw(value,count=18,cursor=0,state_override=None):
             'sort_type':0,'user_avatar_shrink':'144_144','video_cover_shrink':'372_495','sov_client_enable':1})
         try:data=response.json()
         except ValueError:raise ReadFailure(f'TikTok không trả dữ liệu (HTTP {response.status_code}). Chưa thể kết luận trùng.') from None
-        if response.status_code!=200 or data.get('status_code')!=0 or not isinstance(data.get('aweme_list'),list):
+        if response.status_code!=200 or data.get('status_code')!=0:
             raise ReadFailure(f"TikTok từ chối lượt đọc (HTTP {response.status_code}, mã {data.get('status_code')}).")
+        if data.get('aweme_list') is None:
+            if profile.get('videoCount') == 0:
+                # TikTok uses null or omits the list for channels with no public posts.
+                data['aweme_list'] = []
+                data['has_more'] = False
+                data['max_cursor'] = 0
+            else:
+                raise ReadFailure('TikTok không trả danh sách video cho kênh này; chưa thể kết luận kênh không có video.', 'target_unavailable')
+        if not isinstance(data.get('aweme_list'),list):
+            raise ReadFailure('TikTok trả danh sách video sai định dạng; chưa thể kết luận kết quả.', 'incomplete_data')
         if any(not isinstance(p,dict) or p.get('group_id') is None for p in data['aweme_list']):
             raise ReadFailure('Dữ liệu thiếu group_id; chưa thể kết luận trùng.','incomplete_data')
         if not data['aweme_list'] and not cursor and profile.get('videoCount',0):

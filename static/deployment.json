@@ -1,6 +1,6 @@
 {
-  "release": "2026-11-29.sync1",
-  "group_assets": "20261127_1",
+  "release": "2026-12-01.1",
+  "group_assets": "20261130_groups1",
   "features": [
     "channel_groups",
     "split_payments",
@@ -23,6 +23,17 @@
     "youtube_settings_dialog",
     "centered_youtube_settings_with_blurred_backdrop",
     "client_windows_mail_worker",
-    "conditional_compressed_snapshot_sync"
+    "verified_account_country_with_euler_fallback",
+    "account_country_filter_buttons",
+    "saved_account_results_without_repeat_charges",
+    "account_batch_limit_500",
+    "fixed_single_line_scan_steps",
+    "balanced_origin_tooltip",
+    "mail_readonly_saved_snapshot_fallback",
+    "conditional_compressed_snapshot_sync",
+    "dedup_usage_warning",
+    "group_board_layout_and_media_refresh",
+    "combined_account_country_filters",
+    "reader_connection_reuse_and_short_page_results"
   ]
 }

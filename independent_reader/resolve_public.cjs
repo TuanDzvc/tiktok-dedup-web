@@ -28,7 +28,7 @@ function failureCode(error,title=''){
 function failureMessage(error,stage,title='',httpStatus=0){
   const code=Number.isFinite(Number(error.profileStatus)) ? ` (TikTok statusCode=${Number(error.profileStatus)})` : '';
   if(failureCode(error,title)==='profile_not_found')
-    return 'Kênh không tồn tại hoặc không khả dụng trên TikTok'+code+'. Đây là lỗi kênh, không phải lỗi reader. Vui lòng kiểm tra lại username.';
+    return 'Kênh không tồn tại hoặc không khả dụng trên TikTok. Vui lòng kiểm tra lại username.';
   if(/captcha|security check|verify to continue/i.test(title))
     return 'Trang hồ sơ TikTok đang yêu cầu xác minh trình duyệt. Chưa đọc được hồ sơ kênh.';
   if(stage==='launch')return 'Không mở được Chrome đọc hồ sơ kênh. Cần kiểm tra tiến trình/profile Chrome của reader.';
@@ -50,8 +50,9 @@ async function run(username){
   try{
     context=await chromium.launchPersistentContext(path.join(__dirname,'.private','public-browser'),
       {channel:'chrome',headless:true,locale:'en-US',timezoneId:'Asia/Ho_Chi_Minh',viewport:{width:1280,height:900}});
+    await context.route('**/*',route=>['image','media','font'].includes(route.request().resourceType()) ? route.abort() : route.continue());
     page=await context.newPage();stage='navigation';
-    const response=await page.goto('https://www.tiktok.com/@'+encodeURIComponent(username),{waitUntil:'domcontentloaded',timeout:30000});
+    const response=await page.goto('https://www.tiktok.com/@'+encodeURIComponent(username),{waitUntil:'commit',timeout:30000});
     httpStatus=response?.status()||0;stage='profile_data';
     const script=page.locator('#__UNIVERSAL_DATA_FOR_REHYDRATION__');
     await script.waitFor({state:'attached',timeout:15000});

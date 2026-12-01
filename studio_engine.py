@@ -891,6 +891,18 @@ def get_studio_post_list(cookie_str: str, proxy: str = "", count: int = 50, max_
                         _f2 = _pool.submit(_sync_crp_fn)
                         _f1.result()
                         _f2.result()
+                    resolve_fn = getattr(_cd, "resolve_item_appeal_status", None)
+                    for _it in sync_targets:
+                        if _it.get("is_crp_punished"):
+                            _it["is_restored"] = False
+                            _it["isRestored"] = False
+                            if _it.get("crp_penalty_details") and not _it.get("has_penalty"):
+                                _it["penalty_details"] = _it["crp_penalty_details"]
+                        if resolve_fn:
+                            _st_val, _lbl_val, _rest_val = resolve_fn(_it)
+                            _it["appeal_status"] = _st_val
+                            _it["appeal_label"] = _lbl_val
+                            _it["is_restored"] = _rest_val
             except Exception:
                 pass
 
@@ -1037,6 +1049,14 @@ def get_studio_post_list(cookie_str: str, proxy: str = "", count: int = 50, max_
                 or is_dup
             )
 
+            crp_appeal_st = int(it.get("crp_appeal_status") or 0)
+            appeal_st = int(it.get("appeal_status") or 0)
+            appeal_lbl = str(it.get("appeal_label") or "")
+            is_restored_flag = bool(it.get("is_restored", False))
+            if crp_appeal_st == 0 and appeal_st == 0 and in_rev:
+                appeal_st = 3
+                appeal_lbl = "Đang xét"
+
             parsed_list.append({
                 "item_id": aid,
                 "aweme_id": aid,
@@ -1067,6 +1087,10 @@ def get_studio_post_list(cookie_str: str, proxy: str = "", count: int = 50, max_
                     else (f"https://www.tiktok.com/@tiktok/video/{group_id}" if is_group_dup else "")
                 ),
                 "has_penalty": has_penalty,
+                "appeal_status": appeal_st,
+                "crp_appeal_status": crp_appeal_st,
+                "appeal_label": appeal_lbl,
+                "is_restored": is_restored_flag,
                 "share_url": f"https://www.tiktok.com/@{item_author}/video/{aid}" if item_author else f"https://www.tiktok.com/video/{aid}"
             })
 

@@ -31,3 +31,6 @@ independent_reader/output/
 youtube_monitor*.json
 outlook_oauth_data.json
 outlook_oauth_data.tmp
+
+saved_account_checks.json
+saved_account_checks.tmp

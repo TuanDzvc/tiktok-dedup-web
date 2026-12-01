@@ -40,6 +40,15 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/internal/check-session':
                 threading.Thread(target=MANAGER.check_current,daemon=True).start()
                 return self.respond(202,{'success':True,'message':'Đang kiểm tra phiên hiện tại.'})
+            if self.path=='/internal/profile':
+                try:
+                    length=int(self.headers.get('Content-Length','0'))
+                    if not 0<length<=4096:raise ValueError('Invalid input')
+                    data=json.loads(self.rfile.read(length))
+                    profile=service.resolve(data.get('query',''))
+                    return self.respond(200,{'success':True,'profile':profile})
+                except Exception:
+                    return self.respond(503,{'success':False,'error':'Profile unavailable'})
             if self.path=='/internal/channel':
                 try:
                     length=int(self.headers.get('Content-Length','0'))

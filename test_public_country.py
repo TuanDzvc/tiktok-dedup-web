@@ -45,7 +45,7 @@ class PublicCountryTests(unittest.TestCase):
 
     def test_new_profile_evidence_is_preserved(self):
         item = {'region': 'VN', 'country_source': 'profile', 'videos': []}
-        self.assertEqual(honest_history_country(item), item)
+        self.assertEqual(honest_history_country(item, 'VN')['region'], 'VN')
 
 
 if __name__ == '__main__':

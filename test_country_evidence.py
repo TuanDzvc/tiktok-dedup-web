@@ -15,8 +15,8 @@ class EvidenceTests(unittest.TestCase):
     def test_author_country_has_priority_over_storage_hint(self):
         self.assertEqual(country_evidence([{'author':{'region':'VN'},'cover_url':TEXAS}]), ('VN','author_profile'))
 
-    def test_existing_us_media_inference_is_shared(self):
-        self.assertEqual(country_evidence([{'cover_url':TEXAS}]), ('US','media_storage_us'))
+    def test_media_storage_is_not_account_country(self):
+        self.assertEqual(country_evidence([{'cover_url':TEXAS}]), ('',''))
 
     def test_unknown_or_display_default_is_not_evidence(self):
         for row in ({'region':'US'}, {'cover_url':'https://evil.test/tos-useast8/x.jpg'},
@@ -37,28 +37,31 @@ class SharedCacheTests(unittest.TestCase):
             item.start()
             self.addCleanup(item.stop)
         history = {'fixture':{'entries':{
-            'netflixfixture':{'region':'US','videos':[{'cover_url':TEXAS}], 'user_info':{'uid':'7493008561440261166'}},
+            'netflixfixture':{'region':'US','videos':[{'author':{'region':'US'},'cover_url':TEXAS}], 'user_info':{'uid':'7493008561440261166'}},
             'unknownfixture':{'region':'US','videos':[{'region':'US'}]}}}}
         (root/'check_history.json').write_text(json.dumps(history),encoding='utf-8')
 
-    def test_country_restored_by_handle_and_uid_without_copying_default_us(self):
-        self.assertEqual(core_dedup._get_cached_account_country('netflixfixture'),'US')
-        self.assertEqual(core_dedup._get_cached_account_country('', '7493008561440261166'),'US')
-        self.assertEqual(core_dedup._get_cached_account_country('unknownfixture'),'')
+    def test_country_cache_is_disabled_and_always_returns_empty(self):
+        core_dedup._set_cached_account_country('netflixfixture', '7493008561440261166', 'US', 'author_profile')
+        self.assertEqual(core_dedup._get_cached_account_country('netflixfixture'), '')
+        self.assertEqual(core_dedup._get_cached_account_country('', '7493008561440261166'), '')
+        self.assertEqual(core_dedup._get_cached_account_country('unknownfixture'), '')
 
-    def test_account_check_uses_channel_country_without_extra_paid_or_cookie_calls(self):
+    def test_account_check_rescans_country_live_instead_of_using_cache(self):
+        core_dedup._set_cached_account_country('netflixfixture', '7493008561440261166', 'US', 'author_profile')
         response = Mock(status_code=200,content=b'json')
         response.json.return_value = {'code':200,'data':{'user':{
             'uid':'7493008561440261166','unique_id':'netflixfixture','aweme_count':5,'sec_uid':'synthetic'}}}
         with patch.object(core_dedup,'_resolve_bulk_account_handle',return_value='netflixfixture'), \
              patch.object(core_dedup.requests,'get',return_value=response) as request, \
-             patch.object(core_dedup,'_fetch_account_country_free_borrowed') as borrowed:
+             patch.object(core_dedup,'_fetch_account_country_free_borrowed',return_value='VN') as borrowed:
             result = core_dedup.check_single_account_profile_tikhub('netflixfixture',api_key='synthetic')
-        self.assertEqual(result['region'],'US')
+        self.assertEqual(result['region'],'VN')
+        self.assertEqual(result['country_source'],'profile')
         self.assertEqual(result['_api_calls'],1)
-        self.assertTrue(result['_cached_country_hit'])
+        self.assertFalse(result['_cached_country_hit'])
         request.assert_called_once()
-        borrowed.assert_not_called()
+        borrowed.assert_called_once()
 
 
 class GeoFilterTests(unittest.TestCase):
@@ -79,23 +82,21 @@ class GeoFilterTests(unittest.TestCase):
 
 
 class HistoryCountryTests(unittest.TestCase):
-    def test_missing_country_is_enriched_without_new_check_or_timestamp_change(self):
+    def test_history_preserves_recorded_country_without_background_or_paid_calls(self):
         import server
         from starlette.requests import Request
         checked_at = int(server.time.time())
         saved = {'username':'netflixfixture','unique_id':'netflixfixture','uid':'123',
-                 'region':'','region_display':'Không rõ','checked_at':checked_at}
+                 'region':'US','region_display':'🇺🇸 Mỹ (US)','checked_at':checked_at}
         history = {'fixture':{'entries':{},'deleted':{},'account_entries':{'netflixfixture':saved},'account_deleted':{}}}
         with patch.object(server,'_extract_vip_user',return_value={'username':'fixture'}), \
              patch.object(server,'_load_check_history_unlocked',return_value=history), \
              patch.object(server,'_save_check_history_unlocked') as save, \
-             patch.object(core_dedup,'_get_cached_account_country',return_value='US'), \
              patch.object(server,'check_accounts_batch_tikhub') as paid:
             response = server.api_get_check_history(Request({'type':'http','headers':[]}))
         item = json.loads(response.body)['account_items'][0]
         self.assertEqual(item['region'],'US')
         self.assertEqual(item['checked_at'],checked_at)
-        self.assertEqual(saved['region'],'')
         paid.assert_not_called()
         save.assert_not_called()
 

@@ -23,7 +23,7 @@
         tabBtn.id = 'tabMainOutlookMail';
         tabBtn.type = 'button';
         tabBtn.className = 'hidden px-5 py-2.5 rounded-xl bg-transparent hover:bg-slate-800/90 text-slate-300 hover:text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition whitespace-nowrap';
-        tabBtn.setAttribute('data-tip', 'Đăng nhập Mail trên máy khách, lưu OAuth2 và đọc thư/code trên web (riêng tuandzvcc)');
+        tabBtn.setAttribute('data-tip', 'Đăng nhập Mail trên máy khách, lưu OAuth2\nvà đọc thư/code trên web');
         tabBtn.innerHTML = `
             <i class="fa-solid fa-envelope-open-text text-sky-400"></i>
             <span>Quản Lý Mail</span>
@@ -42,6 +42,10 @@
         sec.style.cssText = 'width: min(98.8vw, 1900px); margin-left: 50%; transform: translateX(-50%);';
         sec.innerHTML = `
             <div class="rounded-2xl border border-slate-700/80 bg-[#16181d] p-4 sm:p-5 shadow-2xl text-slate-200">
+                <div id="omConnectionWarning" role="status" class="hidden mb-3 rounded-xl border border-amber-500/60 bg-amber-950/60 p-3 text-xs text-amber-200">
+                    <span id="omConnectionWarningText"></span>
+                    <button type="button" id="omRetryConnection" class="ml-2 font-bold underline">Thử kết nối lại</button>
+                </div>
                 <div class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-sky-700/50 bg-sky-950/20 p-3">
                     <button type="button" id="omDownloadWorker" class="rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3 py-2 text-xs font-bold text-white">⬇ Tải worker máy khách (.bat)</button>
                     <select id="omWorkerSelect" aria-label="Máy chạy trình duyệt Mail" class="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-xs text-slate-200"><option value="">Chọn máy chạy</option></select>
@@ -258,7 +262,10 @@
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.success === false) {
-            throw new Error(data.error || `HTTP ${res.status}`);
+            throw new Error(data.error || `Không kết nối được dịch vụ Mail (HTTP ${res.status}). Dữ liệu chưa tải được.`);
+        }
+        if (path === 'state' && (!Array.isArray(data.folders) || !Array.isArray(data.rows))) {
+            throw new Error('Dịch vụ Mail chưa trả danh sách. Giữ nguyên dữ liệu đang hiển thị.');
         }
         return data;
     }
@@ -313,9 +320,10 @@
     }
 
     function applySnapshot(snap, syncInputs = false) {
+        setMailReadOnly(false);
         omState = snap;
         const workerSelect = byId('omWorkerSelect');
-        if (workerSelect) {
+        if (workerSelect && !snap.read_only) {
             const previous = selectedWorkerId || workerSelect.value;
             const workers = (snap.workers || []).map((worker, order) => ({...worker, order})).filter(worker => !worker.revoked && worker.id !== snap.dev_worker_id)
                 .sort((a,b) => Number(b.created_at || 0) - Number(a.created_at || 0) || b.order - a.order);
@@ -367,6 +375,8 @@
         renderTable();
         renderProgressAndLogs();
         syncActionButtons();
+        showMailConnectionWarning(snap.connection_warning || '');
+        setMailReadOnly(Boolean(snap.read_only));
 
         if (!pollTimer) {
             pollTimer = setInterval(() => {
@@ -504,9 +514,37 @@
             const snap = await omApi('state');
             applySnapshot(snap, syncInputs);
         } catch (err) {
-            toast('Lỗi tải Quản Lý Mail: ' + err.message);
+            showMailConnectionWarning('Không tải được Quản Lý Mail: ' + err.message + ' Danh sách chưa tải được không có nghĩa là mail đã bị xóa.');
+        } finally {
+            if (!pollTimer && isTuandzvcc() && !byId('outlookMailWorkspace')?.classList.contains('hidden')) {
+                pollTimer = setInterval(() => {
+                    if (!isTuandzvcc() || byId('outlookMailWorkspace')?.classList.contains('hidden')) {
+                        clearInterval(pollTimer); pollTimer = null; return;
+                    }
+                    refreshState(false);
+                }, 5000);
+            }
         }
     }
+
+    function showMailConnectionWarning(message) {
+        byId('omConnectionWarningText').textContent = message;
+        byId('omConnectionWarning').classList.toggle('hidden', !message);
+    }
+
+    function setMailReadOnly(readOnly) {
+        byId('outlookMailWorkspace')?.querySelectorAll('button,input,textarea,select').forEach(control => {
+            if (['omRetryConnection','omSearchInput'].includes(control.id)) return;
+            if (readOnly) {
+                control.dataset.omReadonlyDisabled = control.disabled ? '1' : '0';
+                control.disabled = true;
+            } else if ('omReadonlyDisabled' in control.dataset) {
+                control.disabled = control.dataset.omReadonlyDisabled === '1';
+                delete control.dataset.omReadonlyDisabled;
+            }
+        });
+    }
+    byId('omRetryConnection')?.addEventListener('click', () => refreshState(false));
 
     async function triggerGetCode(rowIds, autoCopySingle = false) {
         if (!rowIds.length) return;

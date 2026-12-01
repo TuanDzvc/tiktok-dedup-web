@@ -45,8 +45,36 @@
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
     <!-- Font Awesome -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="/static/channel_groups_board.css?v=20261126_27">
+    <link rel="stylesheet" href="/static/channel_groups_board.css?v=20261130_groups1">
     <style>
+        #accountCheckSummaryActions { grid-template-columns: 1.4fr 1fr 1fr; }
+        #accountCheckSummaryActions > * {
+            height: 30px;
+            min-width: 0;
+            white-space: nowrap;
+            align-items: center;
+            justify-content: center;
+        }
+        #accountCheckCostInfo { overflow: hidden; }
+        #accountCheckFilterGroup button {
+            box-sizing: border-box;
+            height: 30px;
+            padding-top: 0;
+            padding-bottom: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            white-space: nowrap;
+            line-height: 1;
+        }
+        #accountCheckFilterGroup button.hidden { display: none; }
+        #accountCountryFilters button > .text-base { font-size: 12px; line-height: 1; }
+        #scanProgressSteps { width: max-content; max-width: 100%; grid-template-columns: repeat(3, minmax(150px, 1fr)); }
+        #scanProgressSteps > div { box-sizing: border-box; height: 66px; border-width: 2px; transform: none; }
+        #scanProgressSteps span { white-space: nowrap; }
+        @media (max-width: 639px) {
+            #accountCheckSummaryActions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
         .notice-feature-list b { font-weight: inherit; }
         ::-webkit-scrollbar {
             width: 8px;
@@ -223,7 +251,7 @@
                     id="tabMainAccountCheck"
                     onclick="switchMainWorkspaceTab('account_check')"
                     class="px-5 py-2.5 rounded-xl bg-transparent hover:bg-slate-800/90 text-slate-300 hover:text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition whitespace-nowrap"
-                    data-tip="Check hàng loạt trạng thái đề xuất (tài khoản không được đề xuất), ngày tạo, quốc gia &amp; follower (250đ / tài khoản)"
+                    data-tip="Check hàng loạt trạng thái đề xuất, ngày tạo, quốc gia &amp; follower&#10;(Tài khoản không được đề xuất)"
                 >
                     <i class="fa-solid fa-user-shield text-rose-400"></i>
                     <span>Check Tài Khoản</span>
@@ -234,7 +262,7 @@
                     id="tabMainChannelGroups"
                     onclick="switchMainWorkspaceTab('channel_groups')"
                     class="px-5 py-2.5 rounded-xl bg-transparent hover:bg-slate-800/90 text-slate-300 hover:text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition whitespace-nowrap"
-                    data-tip="Lưu danh sách nhóm kênh TikTok riêng của bạn để Check Trùng &amp; FYP hàng loạt"
+                    data-tip="Lưu nhóm kênh TikTok riêng của bạn&#10;Check Trùng &amp; FYP hàng loạt nhanh chóng"
                 >
                     <i class="fa-solid fa-layer-group text-amber-300"></i>
                     <span>Check Nhóm Kênh</span>
@@ -301,7 +329,7 @@
                                 id="btnChannelAccountPicker" 
                                 onclick="toggleChannelAccountPicker(event)" 
                                 class="hidden px-2.5 py-1.5 rounded-xl bg-cyan-950/90 hover:bg-cyan-900 border border-cyan-500/50 text-cyan-300 text-xs font-bold items-center gap-1.5 transition active:scale-95 shadow-sm whitespace-nowrap"
-                                title="Bấm để chọn nhanh nick TikTok đã thêm vào tool"
+                                data-tip="Chọn nick TikTok đã thêm vào tool&#10;Bấm vào nick để quét nhanh"
                             >
                                 <i class="fa-solid fa-users text-cyan-400"></i>
                                 <span id="channelAccountPickerLabel">Chọn nick</span>
@@ -415,7 +443,7 @@
                 </p>
             </div>
             <!-- Progress steps (Animated 1 -> 2 -> 3) -->
-            <div class="max-w-md mx-auto grid grid-cols-3 gap-2 text-xs font-medium">
+            <div id="scanProgressSteps" class="mx-auto grid grid-cols-3 gap-2 text-xs font-medium overflow-x-auto">
                 <div id="scanStep1Box" class="p-2.5 rounded-xl bg-cyan-950/80 border-2 border-cyan-400 text-cyan-300 shadow-lg shadow-cyan-500/20 flex flex-col items-center gap-1.5 transition-all duration-300 scale-105">
                     <i id="scanStep1Icon" class="fa-solid fa-spinner animate-spin text-sm text-cyan-400"></i>
                     <span id="scanStep1Text" class="font-bold">1. Passport & UID</span>
@@ -594,28 +622,28 @@
                     <div id="userDedupScanCostBanner" class="hidden rounded-2xl px-4 py-2.5 bg-emerald-950/45 border border-emerald-500/35 shadow-md flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-200"></div>
 
                     <!-- Channel Overview Card + 4 Summary Stat Cards -->
-                    <div class="glass-panel rounded-3xl p-6 sm:p-7 border border-slate-700/80 shadow-2xl relative overflow-hidden space-y-6">
-                        <div class="flex flex-col sm:flex-row items-center sm:items-start text-center sm:text-left gap-5">
+                    <div class="glass-panel rounded-3xl p-5 sm:p-6 border border-slate-700/80 shadow-2xl relative overflow-hidden space-y-5">
+                        <div class="flex flex-col sm:flex-row items-center sm:items-stretch text-center sm:text-left gap-4 sm:gap-5">
                             <div class="relative group flex-shrink-0">
                                 <img 
                                     id="chAvatar" 
                                     src="" 
                                     alt="Avatar" 
-                                    class="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover border-2 border-cyan-500/50 shadow-xl shadow-cyan-500/10 group-hover:scale-105 transition duration-300"
+                                    class="w-28 h-28 sm:w-[120px] sm:h-[120px] rounded-2xl object-cover border-2 border-cyan-500/50 shadow-xl shadow-cyan-500/10 group-hover:scale-105 transition duration-300"
                                     onerror="this.src='https://ui-avatars.com/api/?name=TikTok&background=0d111a&color=38bdf8&size=128'"
                                 />
-                                <div class="absolute -bottom-2 -right-2 px-2 py-0.5 rounded-md bg-dark-900 border border-slate-700 text-[10px] font-bold text-cyan-400 shadow">
+                                <div class="absolute -bottom-1.5 -right-1.5 px-2 py-0.5 rounded-md bg-dark-900 border border-slate-700 text-[10px] font-bold text-cyan-400 shadow">
                                     HD
                                 </div>
                             </div>
 
-                            <div class="space-y-2 flex-grow">
+                            <div class="flex flex-col justify-between gap-2 sm:gap-1.5 flex-grow min-w-0">
                                 <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
-                                    <h2 id="chNickname" class="text-2xl font-black text-white tracking-tight"></h2>
+                                    <h2 id="chNickname" class="text-xl sm:text-2xl leading-none font-black text-white tracking-tight"></h2>
                                     <span id="chRegionBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-blue-900/80 border border-blue-600/80 text-blue-200 font-bold"></span>
                                 </div>
 
-                                <div class="flex items-center justify-center sm:justify-start gap-2 text-amber-400 font-mono text-sm font-bold">
+                                <div class="flex items-center justify-center sm:justify-start gap-2 text-amber-400 font-mono text-sm leading-tight font-bold">
                                     <span id="chUniqueId"></span>
                                     <button onclick="copyText(document.getElementById('chUniqueId').innerText)" title="Copy username" class="text-slate-400 hover:text-white transition">
                                         <i class="fa-regular fa-copy text-xs"></i>
@@ -626,22 +654,27 @@
                                 </div>
 
                                 <!-- Channel Metadata Badges -->
-                                <div class="flex flex-wrap items-center justify-center sm:justify-start gap-3 pt-2 text-xs font-semibold">
-                                    <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700/80 text-emerald-400">
+                                <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs leading-tight font-semibold">
+                                    <div class="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-800/80 border border-slate-700/80 text-emerald-400">
                                         <i class="fa-regular fa-calendar-check text-emerald-400"></i>
                                         <span>Ngày tạo:</span>
                                         <span id="chCreateDate" class="text-white font-mono font-bold">—</span>
                                     </div>
-                                    <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700/80 text-sky-400">
+                                    <div class="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-800/80 border border-slate-700/80 text-sky-400">
                                         <i class="fa-solid fa-globe text-sky-400"></i>
                                         <span>Quốc gia:</span>
                                         <span id="chCountryText" class="text-white font-medium">—</span>
                                     </div>
-                                    <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700/80 text-purple-400">
+                                    <div class="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-800/80 border border-slate-700/80 text-purple-400">
                                         <i class="fa-solid fa-user-group text-purple-400"></i>
                                         <span id="chFollowers" class="text-white font-bold">0</span>
                                         <span>followers</span>
                                     </div>
+                                </div>
+
+                                <div class="inline-flex sm:self-start items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-950/35 border border-amber-500/30 text-[11px] leading-tight text-amber-200/95 text-left">
+                                    <i class="fa-solid fa-circle-info text-amber-400 flex-shrink-0"></i>
+                                    <span><b class="text-amber-300">Lưu ý:</b> Quốc gia hiển thị chỉ mang tính tham khảo (dựa theo dữ liệu API trả về). Một số tài khoản báo Việt Nam vẫn có Chương trình Creator Rewards.</span>
                                 </div>
                             </div>
                         </div>
@@ -832,7 +865,7 @@
                         </h1>
                         <p class="text-sm sm:text-base text-slate-400 leading-relaxed">
                             Soi nhanh cảnh báo đỏ <b class="text-rose-300">⚠️ Tài khoản không được đề xuất</b>, ngày tạo, quốc gia và lượt follower hàng loạt.<br id="accountCheckHeroPricingBr" />
-                            <span id="accountCheckHeroPricingLine" class="text-emerald-300 font-semibold">Phí: 250đ / 1 tài khoản check thành công (50.000đ = ~200 lượt check tài khoản · Acc lỗi 0đ · Lịch sử 0đ).</span>
+                            <span id="accountCheckHeroPricingLine" class="text-emerald-300 font-semibold">Phí: 250đ / 1 tài khoản check thành công (50.000đ = ~200 lượt check tài khoản · Acc lỗi 0đ).</span>
                         </p>
                     </div>
 
@@ -855,7 +888,7 @@
                                         <span id="accWalletChecksLeft" class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-extrabold text-[11px] tabular-nums">~0 lượt check tài khoản</span>
                                     </div>
                                     <div class="text-[11px] text-slate-400">
-                                        Phí: <b class="text-slate-200">250đ / 1 tài khoản check thành công</b> · <b id="accWalletConversionSummary" class="text-cyan-300">0đ = ~0 lượt</b> · Acc lỗi <b>0đ</b> · Lịch sử <b>0đ</b>
+                                        Phí: <b class="text-slate-200">250đ / 1 tài khoản check thành công</b> · <b id="accWalletConversionSummary" class="text-cyan-300">0đ = ~0 lượt</b> · Acc lỗi <b>0đ</b>
                                     </div>
                                 </div>
                             </div>
@@ -913,7 +946,7 @@
                                     Đơn giá: 250đ / tài khoản
                                 </span>
                                 <span id="accountCheckDupHint" class="hidden px-2.5 py-1 rounded-xl bg-amber-950/70 border border-amber-600/40 text-amber-300 font-semibold"></span>
-                                <span class="text-slate-400 text-[11px]">Tối đa 50 tài khoản / lần (Ctrl + Enter để check nhanh)</span>
+                                <span class="text-slate-400 text-[11px]">Tối đa 500 tài khoản / lần (Ctrl + Enter để check nhanh)</span>
                             </div>
 
                             <div class="flex items-center gap-2.5 w-full sm:w-auto justify-center sm:justify-end">
@@ -951,16 +984,22 @@
 
             <!-- Summary, Filters & Export Bar -->
             <div id="accountCheckSummaryBar" class="hidden glass-panel rounded-2xl p-3.5 sm:p-4 border border-slate-700/80 shadow-xl flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
-                <div class="flex flex-wrap items-center gap-2 text-xs">
+                <div id="accountCheckFilterGroup" class="flex flex-wrap items-center gap-2 text-xs min-w-0 flex-1">
                     <button type="button" id="btnAccFilterAll" onclick="setAccountCheckFilter('all')" class="px-3 py-1.5 rounded-xl font-bold bg-cyan-500 text-dark-950 transition">Tất cả (0)</button>
                     <button type="button" id="btnAccFilterNotRec" onclick="setAccountCheckFilter('not_recommended')" class="px-3 py-1.5 rounded-xl font-bold bg-slate-800/90 border border-rose-600/50 text-rose-300 hover:bg-rose-950/80 transition">⚠️ Không được đề xuất (0)</button>
                     <button type="button" id="btnAccFilterOk" onclick="setAccountCheckFilter('ok')" class="px-3 py-1.5 rounded-xl font-bold bg-slate-800/90 border border-emerald-600/50 text-emerald-300 hover:bg-emerald-950/80 transition">✅ Đề xuất bình thường (0)</button>
                     <button type="button" id="btnAccFilterWarning" onclick="setAccountCheckFilter('warning')" class="hidden px-3 py-1.5 rounded-xl font-bold border border-amber-600/50 text-amber-300">⚠️ Cảnh báo khác (0)</button>
                     <button type="button" id="btnAccFilterErr" onclick="setAccountCheckFilter('error')" class="hidden px-3 py-1.5 rounded-xl font-bold bg-slate-800/90 border border-slate-600 text-slate-300 hover:bg-slate-700 transition">❌ Lỗi (0)</button>
+                    <div id="accountCheckCountryRow" class="basis-full w-full flex flex-wrap items-center gap-2">
+                    <span id="accountCountryFilters" class="contents"></span>
+                    <button type="button" id="btnCopyFilteredAccounts" onclick="copyFilteredAccountHandles()" class="hidden px-3 py-1.5 rounded-xl border border-violet-400 bg-violet-600 hover:bg-violet-500 text-white shadow-md shadow-violet-950/40 font-bold transition inline-flex items-center gap-1.5 whitespace-nowrap" title="Copy toàn bộ username đang hiển thị, mỗi tài khoản một dòng">
+                        <i class="fa-regular fa-copy"></i><span>Copy acc đang lọc</span>
+                    </button>
+                    </div>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-2 text-xs w-full lg:w-auto justify-start lg:justify-end">
-                    <span id="accountCheckCostInfo" class="hidden px-3 py-1.5 rounded-xl bg-slate-900/90 border border-amber-500/40 text-amber-300 font-bold tabular-nums"></span>
+                <div id="accountCheckSummaryActions" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs w-full lg:w-[540px] lg:max-w-[48%] lg:flex-shrink-0">
+                    <span id="accountCheckCostInfo" class="hidden col-span-2 sm:col-span-1 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-amber-500/40 text-amber-300 font-bold tabular-nums flex items-center justify-center"></span>
                     <button
                         type="button"
                         onclick="exportAccountCheckCSV('current', 'not_recommended')"
@@ -1679,23 +1718,23 @@
     <div id="checkPostModal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-1 sm:p-3 transition-all duration-300 hidden">
         <div class="relative max-w-[1580px] w-[97vw] max-h-[96vh] bg-dark-900 border border-slate-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden mx-auto">
             <!-- Header: Kênh Profile, Đổi Nick & Nút điều khiển -->
-            <div class="p-3.5 sm:p-4 border-b border-slate-800 bg-dark-950/90 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 flex-shrink-0">
-                <div class="flex items-center gap-3">
+            <div class="px-3.5 py-2 sm:px-4 sm:py-2 border-b border-slate-800 bg-dark-950/90 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 flex-shrink-0">
+                <div class="flex items-center gap-2.5">
                     <div class="relative flex-shrink-0">
-                        <img id="studioAvatar" src="https://ui-avatars.com/api/?name=User" class="w-12 h-12 rounded-2xl object-cover border-2 border-cyan-500/50 shadow-md flex-shrink-0" alt="Avatar" referrerpolicy="no-referrer" onerror="handleStudioAvatarError(this)" />
+                        <img id="studioAvatar" src="https://ui-avatars.com/api/?name=User" class="w-10 h-10 rounded-xl object-cover border-2 border-cyan-500/50 shadow-md flex-shrink-0" alt="Avatar" referrerpolicy="no-referrer" onerror="handleStudioAvatarError(this)" />
                     </div>
-                    <div>
+                    <div class="leading-tight">
                         <div class="flex items-center gap-2 flex-wrap">
-                            <span id="studioNickname" class="font-extrabold text-base text-white">Channel Name</span>
+                            <span id="studioNickname" class="font-extrabold text-base text-white leading-tight">Channel Name</span>
                             <span id="studioCountryFlag" class="inline-block"></span>
-                            <span class="px-2 py-0.5 rounded-md bg-cyan-950 text-cyan-400 border border-cyan-800/60 text-[10px] font-black uppercase">STUDIO</span>
+                            <span class="px-1.5 py-0.5 rounded-md bg-cyan-950 text-cyan-400 border border-cyan-800/60 text-[10px] font-black uppercase">STUDIO</span>
 
                             <!-- Đổi Nick Dropdown -->
-                            <div class="relative inline-block ml-1">
+                            <div class="relative inline-block ml-0.5">
                                 <button 
                                     type="button" 
                                     onclick="toggleAccountDropdown()" 
-                                    class="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 hover:text-white transition flex items-center gap-1.5 shadow-sm active:scale-95"
+                                    class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 hover:text-white transition flex items-center gap-1.5 shadow-sm active:scale-95"
                                     title="Chuyển đổi giữa các tài khoản đã đăng nhập"
                                 >
                                     <i class="fa-solid fa-users text-cyan-400"></i>
@@ -1734,13 +1773,13 @@
                     </div>
                 </div>
 
-                <div class="flex items-center gap-2 self-end sm:self-auto flex-wrap">
+                <div class="flex items-center gap-1.5 self-end sm:self-auto flex-wrap">
                     <button 
                         type="button" 
                         onclick="loadStudioPosts(true)" 
                         id="btnStudioRefresh"
                         title="Tải lại toàn bộ danh sách video từ TikTok" 
-                        class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition flex items-center gap-1.5 border border-slate-700 shadow-sm active:scale-95"
+                        class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition flex items-center gap-1.5 border border-slate-700 shadow-sm active:scale-95"
                     >
                         <i class="fa-solid fa-arrows-rotate"></i>
                         <span>Làm mới</span>
@@ -1749,7 +1788,7 @@
                         type="button" 
                         onclick="openAuthModal()" 
                         title="Đăng nhập thêm nick khác" 
-                        class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-extrabold transition flex items-center gap-1.5 shadow-md active:scale-95"
+                        class="px-2.5 py-1 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-extrabold transition flex items-center gap-1.5 shadow-md active:scale-95"
                     >
                         <i class="fa-solid fa-user-plus text-amber-300"></i>
                         <span>Thêm nick</span>
@@ -1757,7 +1796,7 @@
                     <button 
                         type="button" 
                         onclick="closeCheckPostModal()" 
-                        class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition border border-slate-700 shadow-sm"
+                        class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition border border-slate-700 shadow-sm"
                     >
                         <i class="fa-solid fa-xmark text-sm"></i>
                     </button>
@@ -1898,16 +1937,16 @@
                 </div>
                 <div class="flex items-center gap-2 flex-wrap">
                     <button type="button" onclick="handleBatchVisibility(2)" class="px-2.5 py-1 rounded-lg bg-rose-900 hover:bg-rose-800 text-rose-200 font-bold transition flex items-center gap-1 shadow-sm">
-                        <i class="fa-solid fa-lock"></i> Ẩn tất cả
+                        <i class="fa-solid fa-lock"></i> <span id="batchHideLabel">Ẩn 0 video</span>
                     </button>
                     <button type="button" onclick="handleBatchVisibility(3)" class="px-2.5 py-1 rounded-lg bg-amber-900 hover:bg-amber-800 text-amber-200 font-bold transition flex items-center gap-1 shadow-sm">
-                        <i class="fa-solid fa-user-group"></i> Chuyển bạn bè
+                        <i class="fa-solid fa-user-group"></i> <span id="batchFriendsLabel">Chuyển bạn bè (0)</span>
                     </button>
                     <button type="button" onclick="handleBatchVisibility(1)" class="px-2.5 py-1 rounded-lg bg-emerald-900 hover:bg-emerald-800 text-emerald-200 font-bold transition flex items-center gap-1 shadow-sm">
-                        <i class="fa-solid fa-earth-americas"></i> Công khai tất cả
+                        <i class="fa-solid fa-earth-americas"></i> <span id="batchPublicLabel">Công khai 0 video</span>
                     </button>
                     <button type="button" onclick="confirmBatchDelete()" class="px-2.5 py-1 rounded-lg bg-red-700 hover:bg-red-600 text-white font-bold transition flex items-center gap-1 shadow-sm">
-                        <i class="fa-solid fa-trash-can"></i> Xóa tất cả
+                        <i class="fa-solid fa-trash-can"></i> <span id="batchDeleteLabel">Xóa 0 video</span>
                     </button>
                     <button type="button" onclick="clearStudioSelection()" class="text-slate-400 hover:text-white px-2 py-1 text-[11px] underline">
                         Bỏ chọn
@@ -1930,7 +1969,7 @@
                 </div>
 
                 <!-- Video Table: Landscape Full Columns like Desktop Tool -->
-                <table class="w-full text-left border-collapse text-xs whitespace-nowrap table-fixed min-w-[1250px]">
+                <table class="w-full text-left border-collapse text-xs whitespace-nowrap table-fixed min-w-[1340px]">
                     <thead class="bg-slate-950 sticky top-0 z-10 border-b border-slate-800 text-slate-300 font-bold text-[11px] uppercase tracking-wider select-none shadow-sm">
                         <tr>
                             <th class="py-1.5 px-2 w-11 text-center border-r border-slate-800">
@@ -1946,8 +1985,8 @@
                             <th class="py-1.5 px-1 w-28 text-center border-r border-slate-800">Chỉ số phụ</th>
                             <th class="py-1.5 px-1 w-16 text-center border-r border-slate-800">Quốc gia</th>
                             <th class="py-1.5 px-1 w-20 text-center border-r border-slate-800">Shadowban</th>
-                            <th class="py-1.5 px-1 w-20 text-center border-r border-slate-800">Án phạt</th>
-                            <th class="py-1.5 px-1 w-24 text-center border-r border-slate-800">Trạng thái</th>
+                            <th class="py-1.5 px-2 w-36 text-center border-r border-slate-800">Án phạt</th>
+                            <th class="py-1.5 px-2 w-28 text-center border-r border-slate-800">Trạng thái</th>
                             <th class="py-1.5 px-1 w-36 text-center border-r border-slate-800">aweme_id</th>
                             <th class="py-1.5 px-2 w-32 text-center">Thao tác</th>
                         </tr>
@@ -2116,7 +2155,7 @@
                         </div>
                         <h3 class="text-base sm:text-lg font-black text-white tracking-tight">Thông Báo Chế Độ Sử Dụng Hệ Thống</h3>
                     </div>
-                    <p class="text-[11px] sm:text-xs text-slate-400">Quy định sử dụng Miễn Phí & Tài khoản VIP</p>
+                    <p class="text-[11px] sm:text-xs text-slate-400">Quy định sử dụng <span class="text-emerald-400">Miễn Phí</span> &amp; <span class="text-amber-300">Tài khoản VIP</span></p>
                 </div>
                 <button type="button" onclick="closeNoticeModal()" class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1.5 rounded-xl hover:bg-slate-800/80 transition" title="Đóng">
                     <i class="fa-solid fa-xmark text-base"></i>
@@ -2190,6 +2229,11 @@
 
                 <div class="text-xs text-slate-300 bg-slate-950/80 border border-slate-800 rounded-xl px-4 py-2.5 text-center space-y-1">
                     <p>💡 Nạp <b class="text-amber-300">50.000đ</b> để có <b class="text-emerald-300">VIP Kiểm Tra Kênh không giới hạn trong 30 ngày</b>.</p>
+                    <div id="dedupUsageWarning" class="mt-2 border-t border-rose-500/25 pt-2 space-y-1.5 leading-relaxed">
+                        <p class="text-slate-200">TÍNH NĂNG CHECK TRÙNG CHỈ PHÁT HIỆN VIDEO TRÙNG LẶP, KHÔNG KẾT LUẬN VIDEO CÓ BỊ GẬY “KHÔNG NGUYÊN TÁC” HAY KHÔNG.</p>
+                        <p class="text-amber-300 font-bold">⚠️ NẾU THẤY BÁO TRÙNG, HÃY XÓA VIDEO NGAY ĐỂ HẠN CHẾ NGUY CƠ BỊ ĂN GẬY.</p>
+                        <p class="text-rose-300 font-bold">KHÔNG BẢO ĐẢM ĐỘ CHÍNH XÁC 100% KHI QUÉT TRÙNG LẶP. VUI LÒNG CÂN NHẮC TRƯỚC KHI SỬ DỤNG.</p>
+                    </div>
                 </div>
 
                 <!-- Hàng nút dưới cùng: Tắt thông báo + Zalo + Facebook + Đăng Ký trên cùng 1 hàng -->
@@ -3151,10 +3195,10 @@
                 <button
                     type="button"
                     onclick="openNoticeModal()"
-                    class="px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 hover:border-amber-400/50 text-amber-300 text-xs sm:text-sm transition"
-                    title="Xem lại Bảng Thông Báo Chế Độ Sử Dụng"
+                    class="w-[38px] h-[38px] flex-shrink-0 p-0 inline-flex items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-500/60 transition"
+                    data-tip="Xem lại bảng thông báo&#10;Chế độ sử dụng hệ thống"
                 >
-                    <i class="fa-solid fa-bullhorn"></i>
+                    <span class="text-[20px] leading-none" aria-hidden="true">📢</span>
                 </button>
             `;
             const bannerBtnLbl = document.getElementById('freeModeBannerBtnLabel');
@@ -5261,8 +5305,10 @@
 
         function showToast(msg) {
             const toast = document.createElement('div');
-            toast.className = "tikflow-toast fixed left-1/2 -translate-x-1/2 z-[999999] px-4 py-0.5 rounded-xl bg-dark-950/95 border border-cyan-500/70 text-cyan-100 text-[11px] font-bold shadow-2xl backdrop-blur-md flex items-center gap-2 transition-all duration-300 max-w-[92vw] sm:whitespace-nowrap pointer-events-none select-none";
-            toast.style.top = `${(document.querySelector('header')?.getBoundingClientRect().bottom || 64) + 4}px`;
+            toast.className = "tikflow-toast fixed left-1/2 -translate-x-1/2 z-[999999] px-4 rounded-xl bg-dark-950/95 border border-cyan-500/70 text-cyan-100 text-[12px] font-bold shadow-2xl backdrop-blur-md flex items-center gap-2 transition-all duration-300 max-w-[92vw] sm:whitespace-nowrap pointer-events-none select-none";
+            toast.style.paddingTop = '4px';
+            toast.style.paddingBottom = '5px';
+            toast.style.top = `${(document.querySelector('header')?.getBoundingClientRect().bottom || 64) + 1}px`;
             toast.style.transform = 'translate(-50%, 0)';
             toast.style.opacity = '0';
             toast.innerHTML = `<i class="fa-solid fa-circle-check text-cyan-400 text-sm flex-shrink-0"></i> <span class="leading-tight">${msg}</span>`;
@@ -6097,8 +6143,8 @@
 
         function getVideoPenaltyDetails(video) {
             const detail = String(video.penalty_details || video.shadowReason || '').trim();
-            if (detail === 'Không lên FYP') {
-                return 'Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Hạn chế FYP · Cần cookie chính chủ để xem chi tiết lý do)';
+            if (detail === 'Không lên FYP' || /Cần cookie chính chủ để xem chi tiết lý do/i.test(detail)) {
+                return 'Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Hạn chế FYP)\nVào phân tích video đó trên phone để kiểm tra';
             }
             return detail;
         }
@@ -6114,7 +6160,7 @@
             const safeOrigLink = String(origLink || '').replace(/'/g, '%27');
             const origTip = isSameChDup
                 ? 'Bấm để mở xem Video Gốc (bài đăng trước đó trên CHÍNH KÊNH NÀY)&#10;💡 Cùng kênh nhưng khác ID bài đăng &amp; lượt xem'
-                : 'Bấm để mở xem Video Gốc trên TikTok&#10;💡 Nếu hiện &quot;Video hiện không khả dụng&quot; tức là video gốc đã bị xóa hoặc ẩn riêng tư';
+                : 'Bấm để mở xem Video Gốc trên TikTok&#10;💡 Nếu hiện &quot;Video hiện không khả dụng&quot;&#10;thì video gốc đã bị xóa hoặc chuyển sang riêng tư.';
             let origBtn = '';
             if (origLink) {
                 origBtn = `
@@ -6163,9 +6209,11 @@
                     </div>
                 `;
             } else if (v.is_crp_punished) {
+                const crpApp = Number(v.crp_appeal_status || v.appeal_status || 0);
+                const crpAppTag = crpApp === 4 ? ' (Kháng xịt)' : ((crpApp === 2 || crpApp === 3) ? ' (Đang xét)' : '');
                 dupBadge = `
                     <div class="inline-flex flex-col items-center justify-center gap-1.5">
-                        <span data-tip="Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT&#10;(Hiện KHÔNG bị mất đề xuất FYP)" class="h-7 px-2.5 rounded-lg bg-rose-950 border border-rose-700 text-rose-300 font-bold text-[11px] whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-help leading-normal shadow-sm"><i class="fa-solid fa-triangle-exclamation text-rose-400"></i> Không nguyên tác</span>
+                        <span data-tip="Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT${crpAppTag}&#10;(Hiện KHÔNG bị mất đề xuất FYP)" class="h-7 px-2.5 rounded-lg bg-rose-950 border border-rose-700 text-rose-300 font-bold text-[11px] whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-help leading-normal shadow-sm"><i class="fa-solid fa-triangle-exclamation text-rose-400"></i> Không nguyên tác</span>
                         ${origBtn}
                     </div>
                 `;
@@ -6223,7 +6271,8 @@
                 `;
             }
 
-            const coverProxied = getProxiedImage(v.cover_url, 'Video', imgCookie || '');
+            const coverProxied = historyChannelKey && typeof cgVideoCoverImage === 'function'
+                ? cgVideoCoverImage(v) : getProxiedImage(v.cover_url, 'Video', imgCookie || '');
             const safeRawCover = String(v.cover_url || '').replace(/'/g, '%27');
             const cookieArgExpr = historyChannelKey ? "''" : "currentCheckCookie";
             const playCountNum = Number(v.play_count || 0);
@@ -6232,7 +6281,7 @@
                 <td class="p-3 text-center text-slate-500 font-mono font-bold w-11">${index + 1}</td>
                 <td class="p-2.5 text-center w-[78px] min-w-[78px]">
                     <div onclick="openModal('${safeAweme}', '${safeHistKey}')" class="relative group cursor-pointer inline-block w-12 h-16 min-w-[48px] rounded-lg overflow-hidden border border-slate-700">
-                        <img src="${coverProxied}" alt="Thumb" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-12 h-16 min-w-[48px] max-w-none object-cover group-hover:scale-110 transition duration-300" onerror="if (!this.dataset.retried) { this.dataset.retried = '1'; this.src = getProxiedImage('${safeRawCover}', 'Video', ${cookieArgExpr}); } else { this.src='https://placehold.co/120x160/111726/38bdf8?text=TikTok'; }" />
+                        <img src="${coverProxied}" alt="Thumb" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-12 h-16 min-w-[48px] max-w-none object-cover group-hover:scale-110 transition duration-300" onerror="if ('${safeHistKey}' && typeof cgVideoCoverPlaceholder === 'function') { this.onerror=null;this.src=cgVideoCoverPlaceholder();refreshCgChannelMedia('${safeHistKey}'); } else if (!this.dataset.retried) { this.dataset.retried = '1'; this.src = getProxiedImage('${safeRawCover}', 'Video', ${cookieArgExpr}); } else { this.src='https://placehold.co/120x160/111726/38bdf8?text=TikTok'; }" />
                         ${isCopyright ? `
                             <div class="absolute inset-x-0 bottom-0 py-0.5 bg-rose-950/95 border-t border-rose-700/80 text-[8px] font-black text-rose-200 text-center tracking-tighter leading-none shadow">
                                 Bản quyền
@@ -6474,7 +6523,7 @@
                                 <button onclick="event.stopPropagation(); copyText('${v.origin_url || `https://www.tiktok.com/@tiktok/video/${v.group_id}`}')" data-tip="Sao chép link video gốc" class="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white transition">
                                     <i class="fa-regular fa-copy"></i>
                                 </button>
-                                <a href="${v.origin_url || `https://www.tiktok.com/@tiktok/video/${v.group_id}`}" target="_blank" onclick="event.stopPropagation()" rel="noopener noreferrer" data-tip="Bấm để mở xem Video Gốc trên TikTok&#10;💡 Nếu hiện &quot;Video hiện không khả dụng&quot; tức là video gốc đã bị xóa hoặc ẩn riêng tư" class="px-2 py-0.5 rounded bg-sky-950 hover:bg-sky-900 border border-sky-600/70 text-sky-300 hover:text-white font-bold flex items-center gap-1 transition shadow-sm">
+                                <a href="${v.origin_url || `https://www.tiktok.com/@tiktok/video/${v.group_id}`}" target="_blank" onclick="event.stopPropagation()" rel="noopener noreferrer" data-tip="Bấm để mở xem Video Gốc trên TikTok&#10;💡 Nếu hiện &quot;Video hiện không khả dụng&quot;&#10;thì video gốc đã bị xóa hoặc chuyển sang riêng tư." class="px-2 py-0.5 rounded bg-sky-950 hover:bg-sky-900 border border-sky-600/70 text-sky-300 hover:text-white font-bold flex items-center gap-1 transition shadow-sm">
                                     <span>Gốc</span> <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
                                 </a>
                             </div>
@@ -6547,7 +6596,7 @@
             if (penAlert && penText) {
                 const reason = getVideoPenaltyDetails(video);
                 if (reason) {
-                    penText.innerText = reason;
+                    penText.innerText = reason.replace(/[ \t]*·?[ \t]*(Loại khỏi Quỹ BKT)/g, '\n$1');
                     penAlert.classList.remove('hidden');
                 } else {
                     penAlert.classList.add('hidden');
@@ -6612,6 +6661,7 @@
 
         let accountCheckResults = [];
         let accountCheckFilter = 'all';
+        const accountCheckCountries = new Set();
         let accountCheckLoading = false;
 
         function switchMainWorkspaceTab(tabName) {
@@ -6776,7 +6826,7 @@
             const priceEl = document.getElementById('accountCheckPricePreview');
             if (cntEl) {
                 cntEl.innerText = `${unique.length} tài khoản`;
-                cntEl.className = unique.length > 50
+                cntEl.className = unique.length > 500
                     ? 'px-3 py-1 rounded-xl bg-rose-950/80 border border-rose-500/70 text-rose-200 font-bold tabular-nums'
                     : 'px-3 py-1 rounded-xl bg-slate-900/90 border border-slate-700/80 text-cyan-300 font-bold tabular-nums';
             }
@@ -6797,17 +6847,8 @@
                             priceEl.innerText = `Phí dự kiến: ${est.toLocaleString('vi-VN')}đ (${unique.length} × ${unitPrice}đ) · Bấm đăng nhập`;
                             priceEl.onclick = () => openVipModal(true, 'register');
                         } else {
-                            const bal = (typeof getUserAccountBalanceVnd === 'function') ? getUserAccountBalanceVnd() : Number(currentVipUser.account_balance_vnd || 0);
-                            if (est > bal) {
-                                const deficit = est - bal;
-                                const sug = Math.max(50000, Math.ceil(deficit / 50000) * 50000);
-                                priceEl.className = 'px-2.5 py-1 rounded-xl bg-rose-950/85 border border-rose-500/70 text-rose-200 font-extrabold tabular-nums cursor-pointer hover:bg-rose-900/90 transition';
-                                priceEl.innerText = `Phí ${est.toLocaleString('vi-VN')}đ · Thiếu ${deficit.toLocaleString('vi-VN')}đ — Bấm nạp tiền`;
-                                priceEl.onclick = () => openVipQrModal(null, sug);
-                            } else {
-                                priceEl.className = 'px-2.5 py-1 rounded-xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-300 font-bold tabular-nums';
-                                priceEl.innerText = `Phí dự kiến: ${est.toLocaleString('vi-VN')}đ (${unique.length} × ${unitPrice}đ)`;
-                            }
+                            priceEl.className = 'px-2.5 py-1 rounded-xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-300 font-bold tabular-nums';
+                            priceEl.innerText = `Acc mới: ${unitPrice}đ / acc · Acc đã lưu: 0đ`;
                         }
                     }
                 }
@@ -6836,6 +6877,7 @@
         function clearAccountCheckResults() {
             accountCheckResults = [];
             accountCheckFilter = 'all';
+            accountCheckCountries.clear();
             document.getElementById('accountCheckSummaryBar')?.classList.add('hidden');
             document.getElementById('accountCheckCostInfo')?.classList.add('hidden');
             const listEl = document.getElementById('accountCheckResultsList');
@@ -6848,7 +6890,16 @@
         }
 
         function setAccountCheckFilter(mode) {
-            accountCheckFilter = mode || 'all';
+            if (mode?.startsWith('country:')) {
+                const code = mode.slice(8);
+                if (accountCheckCountries.has(code)) accountCheckCountries.delete(code);
+                else accountCheckCountries.add(code);
+            } else if (!mode || mode === 'all') {
+                accountCheckFilter = 'all';
+                accountCheckCountries.clear();
+            } else {
+                accountCheckFilter = accountCheckFilter === mode ? 'all' : mode;
+            }
             renderAccountCheckResults();
         }
 
@@ -6877,7 +6928,34 @@
         }
 
         function copyAccountCheckHandles(mode) {
-            _copyAccountHandlesFromList(accountCheckResults, mode);
+            const items = visibleAccountCheckResults();
+            _copyAccountHandlesFromList(items, mode);
+        }
+
+        function visibleAccountCheckResults() {
+            return accountCheckResults.filter(it => {
+                if (accountCheckCountries.size && (!it?.ok || !accountCheckCountries.has(accountCountryFilterKey(it)))) return false;
+                if (accountCheckFilter === 'not_recommended') return it?.ok && it.recommend_status === 'not_recommended';
+                if (accountCheckFilter === 'warning') return it?.ok && it.recommend_status === 'warning';
+                if (accountCheckFilter === 'ok') return it?.ok && it.recommend_status === 'ok';
+                if (accountCheckFilter === 'error') return !it || !it.ok;
+                return true;
+            });
+        }
+
+        function filteredAccountHandles() {
+            return [...new Set(visibleAccountCheckResults()
+                .map(item => String(item?.unique_id || item?.username || '').replace(/^@+/, '').trim())
+                .filter(handle => /^[A-Za-z0-9._-]+$/.test(handle)))];
+        }
+
+        function copyFilteredAccountHandles() {
+            const handles = filteredAccountHandles();
+            if (!handles.length) return showToast('Không có tài khoản nào trong bộ lọc để copy.');
+            const text = handles.map(handle => '@' + handle).join('\n');
+            navigator.clipboard.writeText(text).then(() => {
+                showToast(`📋 Đã copy ${handles.length} tài khoản đang lọc.`);
+            }).catch(() => prompt('Sao chép danh sách đang lọc:', text));
         }
 
         function _csvCell(val) {
@@ -6897,7 +6975,7 @@
 
         async function exportAccountCheckCSV(source, mode) {
             if (!canCurrentUserUseAccountCheck()) return;
-            const srcList = (source === 'history') ? accountCheckHistoryItems : accountCheckResults;
+            const srcList = (source === 'history') ? accountCheckHistoryItems : visibleAccountCheckResults();
             const matches = _filterAccountsByMode(srcList, mode);
             if (!matches.length) {
                 showToast(mode === 'not_recommended' ? 'Không có tài khoản bị đỏ nào để xuất file.' : 'Không có tài khoản sạch nào để xuất file.');
@@ -6983,7 +7061,8 @@
                 const cost = Number(event.scan_cost_usd || 0);
                 el.innerText = `Chi phí: $${cost.toFixed(4)} (~${Number(event.scan_cost_vnd || 0).toLocaleString('vi-VN')}đ)`;
             } else if (billing && !billing.is_admin_free) {
-                el.innerText = `Đã trừ ${Number(billing.charged_vnd || 0).toLocaleString('vi-VN')}đ (${billing.charged_count} acc thành công · ${billing.error_skipped_count} acc lỗi 0đ) · Còn: ${Number(billing.balance_vnd || 0).toLocaleString('vi-VN')}đ`;
+                const cachedPart = Number(billing.cached_count || 0) > 0 ? ` · ${billing.cached_count} acc đã lưu 0đ` : '';
+                el.innerText = `Đã trừ ${Number(billing.charged_vnd || 0).toLocaleString('vi-VN')}đ (${billing.charged_count} acc${cachedPart} · ${billing.error_skipped_count} acc lỗi 0đ) · Còn: ${Number(billing.balance_vnd || 0).toLocaleString('vi-VN')}đ`;
             } else return;
             el.classList.remove('hidden');
         }
@@ -6996,6 +7075,7 @@
             const decoder = new TextDecoder();
             let buffer = '', final = null, lastBilling = null;
             const results = [];
+            let renderFrame = null;
             function consume(line) {
                 if (!line.trim()) return;
                 const event = JSON.parse(line);
@@ -7005,7 +7085,7 @@
                     accountCheckResults = results.filter(Boolean);
                     applyAccountCheckBilling(event);
                     updateAccountCheckLiveCost(event);
-                    renderAccountCheckResults();
+                    if (renderFrame === null) renderFrame = requestAnimationFrame(() => { renderFrame = null; renderAccountCheckResults(); });
                     onProgress(event.completed, event.total);
                 } else if (event.type === 'done') {
                     final = {...event, user_billing: lastBilling};
@@ -7028,6 +7108,8 @@
                 if (!final) throw Error('Kết nối bị ngắt trước khi kiểm tra xong. Các kết quả đã hiện vẫn được giữ; xem lịch sử trước khi chạy lại.');
                 return final;
             } finally {
+                if (renderFrame !== null) cancelAnimationFrame(renderFrame);
+                renderAccountCheckResults();
                 reader.releaseLock();
             }
         }
@@ -7058,25 +7140,12 @@
                 showAccErr('Vui lòng dán ít nhất 1 @username hoặc link TikTok!');
                 return;
             }
-            if (unique.length > 50) {
-                showAccErr(`Bạn đã nhập ${unique.length} tài khoản. Mỗi lần chỉ kiểm tra tối đa 50 tài khoản!`);
+            if (unique.length > 500) {
+                showAccErr(`Bạn đã nhập ${unique.length} tài khoản. Mỗi lần chỉ kiểm tra tối đa 500 tài khoản!`);
                 return;
             }
 
-            const isAdminUser = currentVipUser && currentVipUser.role === 'admin';
-            const reqCostVnd = unique.length * ACCOUNT_CHECK_UNIT_PRICE_VND;
-            const curBalVnd = getUserAccountBalanceVnd();
-            if (!isAdminUser && curBalVnd < reqCostVnd) {
-                const deficit = reqCostVnd - curBalVnd;
-                const sug = Math.max(50000, Math.ceil(deficit / 50000) * 50000);
-                showAccErr(
-                    `Số dư ví không đủ! Cần ${reqCostVnd.toLocaleString('vi-VN')}đ (${unique.length} acc × ${ACCOUNT_CHECK_UNIT_PRICE_VND}đ), số dư hiện có ${curBalVnd.toLocaleString('vi-VN')}đ (thiếu ${deficit.toLocaleString('vi-VN')}đ). Vui lòng nạp thêm số dư qua VietQR (từ 50.000đ)!`,
-                    true,
-                    sug
-                );
-                return;
-            }
-
+            // Only the server knows which profiles are saved and actually billable.
             accountCheckLoading = true;
             const btn = document.getElementById('btnRunAccountCheck');
             const btnIcon = document.getElementById('btnRunAccountCheckIcon');
@@ -7087,6 +7156,7 @@
             accountCheckResults = [];
             accountCheckFilter = 'all';
             renderAccountCheckResults();
+            accountCheckCountries.clear();
             document.getElementById('accountCheckCostInfo')?.classList.add('hidden');
 
             try {
@@ -7141,6 +7211,7 @@
 
                 accountCheckResults = Array.isArray(data.results) ? data.results : [];
                 accountCheckFilter = 'all';
+                accountCheckCountries.clear();
 
                 const costEl = document.getElementById('accountCheckCostInfo');
                 if (costEl) {
@@ -7161,7 +7232,10 @@
                         const remBal = Number(ub.balance_vnd || 0);
                         const remLeft = Number(ub.checks_left ?? Math.floor(remBal / ACCOUNT_CHECK_UNIT_PRICE_VND));
                         const errNote = errSkip > 0 ? `, ${errSkip} acc lỗi 0đ` : '';
-                        costEl.innerText = `Đã trừ ${chVnd.toLocaleString('vi-VN')}đ (${chCnt} acc × ${ACCOUNT_CHECK_UNIT_PRICE_VND}đ${errNote}) · Còn: ${remBal.toLocaleString('vi-VN')}đ (~${remLeft.toLocaleString('vi-VN')} lượt check tài khoản)`;
+                        const cachedCnt = Number(ub.cached_count || 0);
+                        const cachedNote = cachedCnt > 0 ? ` · ${cachedCnt} acc đã lưu 0đ` : '';
+                        costEl.innerText = `Đã trừ ${chVnd.toLocaleString('vi-VN')}đ · ${chCnt} acc${cachedNote}${errNote}`;
+                        costEl.title = `Số dư còn ${remBal.toLocaleString('vi-VN')}đ (${remLeft.toLocaleString('vi-VN')} lượt check tài khoản mới)`;
                         costEl.classList.remove('hidden');
                     } else {
                         costEl.classList.add('hidden');
@@ -7287,30 +7361,30 @@
 
             return `
                 <div class="${cardCls}">
-                    <div class="flex flex-col sm:flex-row items-center sm:items-start text-center sm:text-left gap-3 sm:gap-4">
+                    <div class="flex flex-col sm:flex-row items-center sm:items-stretch text-center sm:text-left gap-3.5 sm:gap-4">
                         <div class="relative group flex-shrink-0">
                             <img
                                 src="${avatarSrc}"
                                 alt="${nickSafe}"
-                                class="w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-2xl object-cover border-2 ${st === 'not_recommended' ? 'border-rose-500/70' : 'border-cyan-500/50'} shadow-xl group-hover:scale-105 transition duration-300"
+                                class="w-24 h-24 sm:w-[120px] sm:h-[120px] rounded-2xl object-cover border-2 ${st === 'not_recommended' ? 'border-rose-500/70' : 'border-cyan-500/50'} shadow-xl group-hover:scale-105 transition duration-300"
                                 onerror="this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(rawUidClean || 'TikTok')}&background=0d111a&color=38bdf8&size=128'"
                             />
-                            <div class="absolute -bottom-2 -right-2 px-2 py-0.5 rounded-md bg-dark-900 border border-slate-700 text-[10px] font-bold text-cyan-400 shadow">
+                            <div class="absolute -bottom-1.5 -right-1.5 px-2 py-0.5 rounded-md bg-dark-900 border border-slate-700 text-[10px] font-bold text-cyan-400 shadow">
                                 HD
                             </div>
                         </div>
 
-                        <div class="space-y-0.5 flex-grow min-w-0 w-full">
+                        <div class="flex flex-col justify-between gap-1.5 flex-grow min-w-0 w-full">
                             <div class="flex flex-wrap items-center justify-center sm:justify-between gap-2">
                                 <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
-                                    <h3 class="text-lg sm:text-xl font-black text-white tracking-tight">${nickSafe}</h3>
+                                    <h3 class="text-lg sm:text-xl leading-none font-black text-white tracking-tight">${nickSafe}</h3>
                                     <span class="text-xs px-2.5 py-0.5 rounded-full bg-blue-900/80 border border-blue-600/80 text-blue-200 font-bold inline-flex items-center gap-1.5">${flagHtml} <span>${escapeHtml(regFull)}</span></span>
                                     ${item.is_private ? `<span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-600 text-slate-300 font-bold">🔒 Riêng tư</span>` : ''}
                                 </div>
                                 ${rightActionsHtml}
                             </div>
 
-                            <div class="account-handle-line flex flex-wrap items-center justify-center sm:justify-start gap-2 text-amber-400 text-xs font-bold">
+                            <div class="account-handle-line flex flex-wrap items-center justify-center sm:justify-start gap-2 text-amber-400 text-xs leading-tight font-bold">
                                 <span class="font-mono">${escapeHtml(cleanHandle)}</span>
                                 <button type="button" onclick="copyText('${escapeHtml(cleanHandle)}')" title="Copy username" class="text-slate-400 hover:text-white transition">
                                     <i class="fa-regular fa-copy text-xs"></i>
@@ -7319,24 +7393,30 @@
                                     <i class="fa-solid fa-arrow-up-right-from-square text-xs"></i>
                                 </a>
                                 ${statusBadgeHtml}
+                                ${item.from_cache ? `<span class="text-[10px] text-slate-400" title="${escapeHtml(formatHistoryTime(item.checked_at))}">Đã lưu · Không trừ tiền</span>` : ''}
                             </div>
 
-                            <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-0.5 text-[11px] font-semibold">
-                                <div class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700/80 text-emerald-400">
+                            <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs leading-tight font-semibold">
+                                <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-800/80 border border-slate-700/80 text-emerald-400">
                                     <i class="fa-regular fa-calendar-check text-emerald-400"></i>
                                     <span>Ngày tạo:</span>
                                     <span class="text-white font-mono font-bold">${createDate}</span>
                                 </div>
-                                <div class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700/80 text-sky-400">
+                                <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-800/80 border border-slate-700/80 text-sky-400">
                                     <i class="fa-solid fa-globe text-sky-400"></i>
                                     <span>Quốc gia:</span>
                                     <span class="text-white font-medium inline-flex items-center gap-1.5">${flagHtml} <span>${escapeHtml(regFull)}</span></span>
                                 </div>
-                                <div class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700/80 text-purple-400">
+                                <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-800/80 border border-slate-700/80 text-purple-400">
                                     <i class="fa-solid fa-user-group text-purple-400"></i>
                                     <span class="text-white font-bold">${folFmt}</span>
                                     <span>followers</span>
                                 </div>
+                            </div>
+
+                            <div class="inline-flex sm:self-start items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-950/35 border border-amber-500/30 text-[11px] leading-tight text-amber-200/95 text-left">
+                                <i class="fa-solid fa-circle-info text-amber-400 flex-shrink-0"></i>
+                                <span><b class="text-amber-300">Lưu ý:</b> Quốc gia hiển thị chỉ mang tính tham khảo (dựa theo dữ liệu API trả về). Một số tài khoản báo Việt Nam vẫn có Chương trình Creator Rewards.</span>
                             </div>
                         </div>
                     </div>
@@ -7344,11 +7424,49 @@
             `;
         }
 
+        function accountCountryFilterKey(item) {
+            const code = formatCountryCode(item?.region);
+            return code && code !== 'EU' ? code : 'unknown';
+        }
+
+        function balanceAccountFilterRows() {
+            const group = document.getElementById('accountCheckFilterGroup');
+            if (group) group.style.maxWidth = '';
+        }
+        window.addEventListener('resize', () => requestAnimationFrame(balanceAccountFilterRows));
+        document.fonts?.ready.then(balanceAccountFilterRows);
+
+        function renderAccountCountryFilters() {
+            const container = document.getElementById('accountCountryFilters');
+            if (!container) return;
+            const counts = new Map();
+            for (const item of accountCheckResults) {
+                if (!item?.ok) continue;
+                const code = accountCountryFilterKey(item);
+                counts.set(code, (counts.get(code) || 0) + 1);
+            }
+            for (const code of accountCheckCountries) if (!counts.has(code)) accountCheckCountries.delete(code);
+            const codes = [...counts.keys()].sort((a, b) => {
+                if (a === 'unknown') return 1;
+                if (b === 'unknown') return -1;
+                return formatCountryFull(a).localeCompare(formatCountryFull(b), 'vi');
+            });
+            container.innerHTML = codes.map(code => {
+                const active = accountCheckCountries.has(code);
+                const label = code === 'unknown' ? 'Không rõ' : formatCountryFull(code);
+                const style = active
+                    ? 'bg-cyan-500 text-dark-950 border border-cyan-400 shadow'
+                    : 'bg-slate-800/90 border border-cyan-700/60 text-cyan-200 hover:bg-cyan-950/80';
+                return `<button type="button" data-account-country="${code}" aria-pressed="${active}" onclick="setAccountCheckFilter('country:${code}')" class="px-3 py-1.5 rounded-xl font-bold transition inline-flex items-center gap-1.5 whitespace-nowrap ${style}">${getCountryFlag(code === 'unknown' ? '' : code)}<span>${escapeHtml(label)} (${counts.get(code)})</span></button>`;
+            }).join('');
+        }
+
         function renderAccountCheckResults() {
             const listEl = document.getElementById('accountCheckResultsList');
             const barEl = document.getElementById('accountCheckSummaryBar');
             const navBadge = document.getElementById('accountCheckNavCount');
             if (!listEl || !barEl) return;
+            renderAccountCountryFilters();
 
             if (!accountCheckResults.length) {
                 barEl.classList.add('hidden');
@@ -7376,13 +7494,14 @@
                 const el = document.getElementById(id);
                 if (!el) return;
                 el.innerText = label;
+                el.setAttribute('aria-pressed', String(active));
                 el.className = active
-                    ? 'px-3 py-1.5 rounded-xl font-extrabold bg-cyan-500 text-dark-950 transition shadow'
+                    ? `px-3 py-1.5 rounded-xl font-extrabold bg-cyan-500 border border-cyan-400 ${id === 'btnAccFilterOk' ? 'text-white' : 'text-dark-950'} transition shadow`
                     : `px-3 py-1.5 rounded-xl font-bold transition ${baseStyle}`;
             };
-            setPill('btnAccFilterAll', `Tất cả (${totalCnt})`, accountCheckFilter === 'all', 'bg-slate-800/90 border border-slate-600/70 text-slate-200 hover:bg-slate-700');
+            setPill('btnAccFilterAll', `Tất cả (${totalCnt})`, accountCheckFilter === 'all' && !accountCheckCountries.size, 'bg-slate-800/90 border border-slate-600/70 text-slate-200 hover:bg-slate-700');
             setPill('btnAccFilterNotRec', `⚠️ Không được đề xuất (${notRecCnt})`, accountCheckFilter === 'not_recommended', 'bg-slate-800/90 border border-rose-600/50 text-rose-300 hover:bg-rose-950/80');
-            setPill('btnAccFilterOk', `✅ Đề xuất bình thường (${okCnt})`, accountCheckFilter === 'ok', 'bg-slate-800/90 border border-emerald-600/50 text-emerald-300 hover:bg-emerald-950/80');
+            setPill('btnAccFilterOk', `✅ Đề xuất bình thường (${okCnt})`, accountCheckFilter === 'ok', 'bg-slate-800/90 border border-emerald-600/50 text-white hover:bg-emerald-950/80');
             setPill('btnAccFilterWarning', `⚠️ Cảnh báo khác (${warningCnt})`, accountCheckFilter === 'warning', 'bg-slate-800/90 border border-amber-600/50 text-amber-300 hover:bg-amber-950/80');
             document.getElementById('btnAccFilterWarning')?.classList.toggle('hidden', warningCnt === 0);
             const errBtn = document.getElementById('btnAccFilterErr');
@@ -7391,13 +7510,15 @@
                 errBtn.classList.toggle('hidden', errCnt === 0);
             }
 
-            const visible = accountCheckResults.filter(it => {
-                if (accountCheckFilter === 'not_recommended') return it && it.ok && it.recommend_status === 'not_recommended';
-                if (accountCheckFilter === 'warning') return it && it.ok && it.recommend_status === 'warning';
-                if (accountCheckFilter === 'ok') return it && it.ok && it.recommend_status === 'ok';
-                if (accountCheckFilter === 'error') return !it || !it.ok;
-                return true;
-            });
+            const visible = visibleAccountCheckResults();
+            const copyButton = document.getElementById('btnCopyFilteredAccounts');
+            if (copyButton) {
+                const count = filteredAccountHandles().length;
+                copyButton.querySelector('span').textContent = `Copy acc đang lọc (${count})`;
+                copyButton.disabled = count === 0;
+                copyButton.classList.toggle('hidden', !accountCheckCountries.size && accountCheckFilter === 'all');
+            }
+            requestAnimationFrame(balanceAccountFilterRows);
 
             if (!visible.length) {
                 listEl.innerHTML = `<div class="glass-panel rounded-2xl p-8 text-center text-slate-400 text-sm border border-slate-800">Không có tài khoản nào trong bộ lọc này.</div>`;
@@ -8665,6 +8786,16 @@
             const isHidden = menu.classList.contains('hidden');
             if (isHidden) {
                 menu.classList.remove('hidden');
+                menu.onclick = e => e.stopPropagation();
+                menu.onwheel = e => {
+                    const list = document.getElementById('channelAccountPickerList');
+                    if (!list || list.scrollHeight <= list.clientHeight) return;
+                    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? list.clientHeight : 1;
+                    list.scrollTop += e.deltaY * unit;
+                    e.preventDefault();
+                    e.stopPropagation();
+                };
+                positionChannelAccountPicker();
                 const inp = document.getElementById('pickerFilterInput');
                 if (inp) {
                     inp.value = '';
@@ -8675,6 +8806,45 @@
                 menu.classList.add('hidden');
             }
         }
+
+        function positionChannelAccountPicker() {
+            const menu = document.getElementById('channelAccountPickerMenu');
+            if (!menu || menu.classList.contains('hidden')) return;
+            const row = document.getElementById('quickAccountPillsRow');
+            const anchor = row && !row.classList.contains('hidden') ? row : document.getElementById('channelAccountPickerContainer');
+            if (!anchor) return;
+            const bounds = anchor.getBoundingClientRect();
+            const width = Math.min(320, window.innerWidth - 24);
+            const fitsRight = bounds.right + width + 24 <= window.innerWidth;
+            menu.style.marginTop = '0';
+            menu.style.right = 'auto';
+            menu.style.width = width + 'px';
+            if (fitsRight) {
+                if (menu.parentElement !== document.body) document.body.appendChild(menu);
+                menu.style.position = 'absolute';
+                menu.style.left = Math.round(window.scrollX + bounds.right + 12) + 'px';
+                menu.style.maxHeight = Math.max(160, Math.min(440, window.innerHeight - 24)) + 'px';
+            } else {
+                // On narrow screens reserve space below the cards rather than cover them.
+                if (anchor.nextElementSibling !== menu) anchor.after(menu);
+                menu.style.position = 'relative';
+                menu.style.left = 'auto';
+                menu.style.top = 'auto';
+                menu.style.width = '100%';
+                menu.style.maxHeight = '440px';
+            }
+            menu.style.display = '';
+            menu.style.overflow = 'hidden';
+            menu.style.flexDirection = 'column';
+            const list = document.getElementById('channelAccountPickerList');
+            if (list) list.style.maxHeight = Math.max(80, Math.min(350, (parseFloat(menu.style.maxHeight) || 440) - 90)) + 'px';
+            if (fitsRight) {
+                const hero = document.querySelector('#checkerWorkspace > section');
+                const heroBounds = hero ? hero.getBoundingClientRect() : bounds;
+                menu.style.top = Math.max(12, Math.round(window.scrollY + heroBounds.top + (heroBounds.height - menu.offsetHeight) / 2)) + 'px';
+            }
+        }
+        window.addEventListener('resize', positionChannelAccountPicker);
 
         function filterChannelPickerAccounts(query) {
             const list = document.getElementById('channelAccountPickerList');
@@ -8690,6 +8860,7 @@
                     el.classList.add('hidden');
                 }
             });
+            positionChannelAccountPicker();
         }
 
         function closeChannelAccountPicker() {
@@ -8793,7 +8964,7 @@
 
                 if (hasMore) {
                     pillsHtml += `
-                        <button type="button" onclick="toggleChannelAccountPicker(event)" class="col-span-2 sm:col-span-4 flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-cyan-950/60 hover:bg-cyan-900/80 border border-cyan-500/40 text-cyan-300 text-xs font-bold transition shadow-sm" title="Xem tất cả ${accounts.length} nick đã thêm">
+                        <button type="button" onclick="toggleChannelAccountPicker(event)" class="col-span-2 sm:col-span-4 flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-cyan-950/60 hover:bg-cyan-900/80 border border-cyan-500/40 text-cyan-300 text-xs font-bold transition shadow-sm" data-tip="Xem tất cả ${accounts.length} nick đã thêm&#10;Chọn nick trong danh sách để quét nhanh">
                             <i class="fa-solid fa-users text-xs"></i>
                             <span>Xem thêm +${accounts.length - maxShortcuts} nick khác trong danh sách</span>
                             <i class="fa-solid fa-chevron-down text-[10px] text-cyan-400"></i>
@@ -9965,17 +10136,12 @@
                                         <i class="fa-solid fa-copyright text-rose-400 text-[8px]"></i>
                                         <span>Khiếu nại bản quyền</span>
                                     </div>
-                                ` : (item.is_crp_punished ? `
-                                    <div class="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-700/80 text-rose-300 font-bold shadow-sm" title="${escapeHtml(item.penalty_details || 'Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT')}">
-                                        <i class="fa-solid fa-triangle-exclamation text-rose-400 text-[8px]"></i>
-                                        <span>Không nguyên bản${(item.group_id && item.group_id !== item.item_id) ? ` · ${isStudioSameChDup ? 'Trùng chính kênh' : 'Trùng'} #${item.group_id}` : ''}</span>
-                                    </div>
-                                ` : ((item.is_dup && item.group_id && item.group_id !== item.item_id) ? `
+                                ` : ((item.group_id && item.group_id !== item.item_id && (item.is_dup || item.is_crp_punished)) ? `
                                     <div class="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.2 rounded bg-rose-950/80 border border-rose-800 text-rose-300 font-bold">
                                         <i class="fa-solid fa-triangle-exclamation text-[8px]"></i>
                                         <span>${isStudioSameChDup ? 'Trùng chính kênh' : 'Trùng'} (#${item.group_id})</span>
                                     </div>
-                                ` : ''))}
+                                ` : '')}
                             </div>
                         </td>
 
@@ -10024,7 +10190,7 @@
                                     <i class="fa-solid fa-ban text-[8px] text-rose-400"></i> Mất FYP
                                 </span>
                             ` : ((item.is_fyp_restricted || (item.has_penalty && !item.is_dup && !item.is_crp_punished)) ? `
-                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-help" title="${escapeHtml(item.penalty_details || 'Bị hạn chế đề xuất Xu hướng (FYP)')}">
+                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-help" data-tip="${escapeHtml(item.penalty_details || 'Bị hạn chế đề xuất Xu hướng (FYP)')}">
                                     <i class="fa-solid fa-ban text-[8px]"></i> Có
                                 </span>
                             ` : `
@@ -10035,17 +10201,17 @@
                         </td>
 
                         <!-- Án phạt -->
-                        <td class="py-1 px-1 text-center border-r border-slate-800/80">
+                        <td class="py-1 px-2 w-36 text-center border-r border-slate-800/80">
                             ${(item.is_copyright || item.status_code === 141) ? `
-                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1 shadow-sm">
+                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1 shadow-sm" data-tip="${escapeHtml(item.penalty_details || 'Vi phạm bản quyền âm thanh / hình ảnh (TikTok tự khóa Riêng tư)')}">
                                     <i class="fa-solid fa-copyright text-[8px] text-rose-400"></i> Bản quyền
                                 </span>
                             ` : (item.is_crp_punished ? `
-                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-700 text-[10px] font-bold inline-flex items-center gap-1 cursor-help whitespace-nowrap shadow-sm" title="${escapeHtml(item.penalty_details || 'Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT')}">
+                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-700 text-[10px] font-bold inline-flex items-center gap-1 cursor-help whitespace-nowrap shadow-sm" data-tip="${escapeHtml(item.penalty_details || 'Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT')}">
                                     <i class="fa-solid fa-triangle-exclamation text-[8px] text-amber-300"></i> Không nguyên bản
                                 </span>
                             ` : (item.has_penalty ? `
-                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-help whitespace-nowrap" title="${escapeHtml(item.penalty_details || 'Đang dính án phạt kiểm duyệt TikTok')}">
+                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-help whitespace-nowrap" data-tip="${escapeHtml(item.penalty_details || 'Đang dính án phạt kiểm duyệt TikTok')}">
                                     <i class="fa-solid fa-triangle-exclamation text-[8px]"></i> Mất FYP
                                 </span>
                             ` : `
@@ -10056,7 +10222,7 @@
                         </td>
 
                         <!-- Trạng thái: Thêm icon Khóa cho Riêng tư, căn giữa rõ nét -->
-                        <td class="py-1 px-1 text-center border-r border-slate-800/80">
+                        <td class="py-1 px-2 w-28 text-center border-r border-slate-800/80">
                             <div class="flex flex-col items-center justify-center leading-tight">
                                 ${(item.is_copyright || item.status_code === 141) ? `
                                     <span id="visBadge_${item.item_id}" class="text-[11px] font-bold text-rose-400 inline-flex items-center justify-center gap-1">
@@ -10081,7 +10247,21 @@
                                         <span>Công khai</span>
                                     </span>
                                 `))}
-                                ${(item.has_penalty && isPub) ? '<span class="text-[9px] text-rose-400 font-mono font-semibold">[Chưa kháng]</span>' : ''}
+                                ${(() => {
+                                    const appSt = Number(item.appeal_status || item.crp_appeal_status || 0);
+                                    const hasStrike = Boolean(item.has_penalty || item.is_crp_punished || item.is_fyp_restricted || item.is_restored || appSt > 0);
+                                    if (!hasStrike) return '';
+                                    if (appSt === 1 || item.is_restored) {
+                                        return '<span class="text-[9px] text-emerald-400 font-mono font-semibold cursor-help" data-tip="Đã kháng nghị thành công (TikTok đã gỡ án phạt)">[Kháng về]</span>';
+                                    }
+                                    if (appSt === 2 || appSt === 3) {
+                                        return '<span class="text-[9px] text-amber-400 font-mono font-semibold cursor-help" data-tip="Đã gửi khiếu nại lên TikTok · Đang chờ xét duyệt">[Đang xét]</span>';
+                                    }
+                                    if (appSt === 4) {
+                                        return '<span class="text-[9px] text-rose-400 font-mono font-bold cursor-help" data-tip="Đã gửi khiếu nại nhưng TikTok không phê duyệt (Kháng xịt)">[Kháng xịt]</span>';
+                                    }
+                                    return isPub ? '<span class="text-[9px] text-rose-400 font-mono font-semibold">[Chưa kháng]</span>' : '';
+                                })()}
                             </div>
                         </td>
 
@@ -10423,11 +10603,21 @@
             const cnt = document.getElementById('batchSelectedCount');
             const bottomCnt = document.getElementById('bottomSelectedCount');
             const selectAll = document.getElementById('studioSelectAll');
+            const selN = selectedStudioItemIds.size;
 
-            if (cnt) cnt.innerText = selectedStudioItemIds.size;
-            if (bottomCnt) bottomCnt.innerText = `${selectedStudioItemIds.size}/${filteredStudioPosts.length}`;
+            if (cnt) cnt.innerText = selN;
+            if (bottomCnt) bottomCnt.innerText = `${selN}/${filteredStudioPosts.length}`;
 
-            if (selectedStudioItemIds.size > 0) {
+            const hideLbl = document.getElementById('batchHideLabel');
+            const friendsLbl = document.getElementById('batchFriendsLabel');
+            const pubLbl = document.getElementById('batchPublicLabel');
+            const delLbl = document.getElementById('batchDeleteLabel');
+            if (hideLbl) hideLbl.innerText = `Ẩn ${selN} video`;
+            if (friendsLbl) friendsLbl.innerText = `Chuyển bạn bè (${selN})`;
+            if (pubLbl) pubLbl.innerText = `Công khai ${selN} video`;
+            if (delLbl) delLbl.innerText = `Xóa ${selN} video`;
+
+            if (selN > 0) {
                 if (bar) bar.classList.remove('hidden');
                 if (selectAll) selectAll.checked = isAllStudioSelected();
             } else {
@@ -10909,7 +11099,7 @@
     <!-- Tooltip nổi căn chính giữa bên dưới nhãn trạng thái -->
     <div id="tikCenteredTooltip" class="fixed z-[999999] pointer-events-none hidden transition-opacity duration-100" style="left:0;top:0;width:max-content;">
         <div id="tikCenteredTooltipArrow" class="w-2.5 h-2.5 bg-[#0b1326] border-l border-t border-cyan-400/65 rotate-45 -mb-1.5 mx-auto"></div>
-        <div id="tikCenteredTooltipBody" class="px-2.5 py-1.5 rounded-xl bg-[#0b1326] border border-cyan-400/65 text-white text-xs font-bold shadow-[0_10px_30px_rgba(0,0,0,0.9)] text-center whitespace-pre-line leading-relaxed" style="text-wrap:pretty;"></div>
+        <div id="tikCenteredTooltipBody" class="px-2.5 py-1.5 rounded-xl bg-[#0b1326] border border-cyan-400/65 text-white text-[11px] font-bold shadow-[0_10px_30px_rgba(0,0,0,0.9)] text-center whitespace-pre-line leading-relaxed" style="text-wrap:pretty;"></div>
     </div>
     <script>
         (function initCenteredTooltip() {
@@ -10932,12 +11122,19 @@
                     tipWrap.classList.add('hidden');
                     return;
                 }
-                const formattedMsg = msg.replace(/[ \t]+(\([^)\n]{10,}\))/g, '\n$1');
+                let formattedMsg = msg;
+                if (!formattedMsg.includes('\n')) {
+                    if (/\s*·\s*Loại khỏi Quỹ BKT/i.test(formattedMsg)) {
+                        formattedMsg = formattedMsg.replace(/\s*·\s*(Loại khỏi Quỹ BKT)/i, '\n$1');
+                    } else {
+                        formattedMsg = formattedMsg.replace(/[ \t]+(\([^)\n]{10,}\))/g, '\n$1');
+                    }
+                }
                 tipBody.textContent = formattedMsg;
-                const maxAllowed = Math.min(396, window.innerWidth - 20);
+                const maxAllowed = Math.min(formattedMsg.includes('\n') ? 480 : 420, window.innerWidth - 20);
                 tipWrap.style.left = '0px';
                 tipWrap.style.top = '0px';
-                tipBody.style.textWrap = 'pretty';
+                tipBody.style.textWrap = formattedMsg.includes('\n') ? 'wrap' : 'pretty';
                 tipBody.style.width = 'auto';
                 tipBody.style.maxWidth = `${maxAllowed}px`;
                 tipWrap.classList.remove('hidden');
@@ -10965,10 +11162,14 @@
                 if (left < pad) left = pad;
                 if (left + tw > window.innerWidth - pad) left = window.innerWidth - pad - tw;
 
-                const top = r.bottom + 7;
+                const th = tipWrap.offsetHeight;
+                let top = r.bottom + 7;
+                const flipAbove = (top + th > window.innerHeight - 8) && (r.top - th - 7 >= 8);
+                if (flipAbove) top = r.top - th - 7;
                 tipWrap.style.left = `${Math.round(left)}px`;
                 tipWrap.style.top = `${Math.round(top)}px`;
                 if (tipArrow) {
+                    tipArrow.classList.toggle('hidden', flipAbove);
                     const arrowOffset = Math.max(10, Math.min(tw - 14, centerX - left - 5));
                     tipArrow.style.marginLeft = `${Math.round(arrowOffset)}px`;
                     tipArrow.style.marginRight = '0px';
@@ -11000,8 +11201,8 @@
     >
         <i class="fa-solid fa-arrow-up group-hover:-translate-y-0.5 transition duration-200"></i>
     </button>
-    <script src="/static/channel_groups_board.js?v=20261127_1"></script>
-    <script src="/static/youtube_monitor.js?v=20261127_11"></script>
-    <script src="/static/outlook_oauth_tab.js?v=20261128_4"></script>
+    <script src="/static/channel_groups_board.js?v=20261130_groups1"></script>
+    <script src="/static/youtube_monitor.js?v=20261129_tooltips1"></script>
+    <script src="/static/outlook_oauth_tab.js?v=20261129_1"></script>
 </body>
 </html>

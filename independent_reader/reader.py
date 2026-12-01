@@ -2,6 +2,7 @@
 import argparse
 import gzip
 import json
+import queue
 import re
 import secrets
 import sys
@@ -24,6 +25,29 @@ sys.addaudithook(independence_guard)
 sys.path.insert(0, str(ROOT / 'vendor' / 'tiktok-signer'))
 from tiktok_signer import DeviceProfile, TikTokSigner
 from curl_cffi import requests
+
+# Reuse TLS connections across the reader's short-lived HTTP handler threads.
+# A checked-out session is exclusive; account cookies are supplied by the signed
+# request headers and response cookies are never retained between calls.
+_MOBILE_HTTP_POOL = queue.LifoQueue(maxsize=4)
+for _ in range(4):
+    _MOBILE_HTTP_POOL.put(None)
+
+
+def mobile_get(url, headers):
+    session = _MOBILE_HTTP_POOL.get()
+    try:
+        if session is None:
+            session = requests.Session(use_thread_local_curl=False)
+        session.cookies.clear()
+        return session.get(url, headers=headers, timeout=25, allow_redirects=False, discard_cookies=True)
+    except Exception:
+        if session is not None:
+            session.close()
+        session = None
+        raise
+    finally:
+        _MOBILE_HTTP_POOL.put(session)
 
 STATE = ROOT / '.private' / 'session.json'
 PROFILE = 'android37'
@@ -179,7 +203,7 @@ def mobile(state, host, path, extra):
                     'x-tt-store-region-src': 'uid' if 'sessionid=' in state.get('cookie','') else 'did',
                     'x-tt-dm-status': 'login=1;ct=1;rt=1' if 'sessionid=' in state.get('cookie','') else 'login=0;ct=1;rt=7',
                     'x-ss-dp':str(client_spec(state).get('aid',1233))})
-    response = requests.get(f'https://{host}{path}?{query}', headers=headers, timeout=25,allow_redirects=False)
+    response = mobile_get(f'https://{host}{path}?{query}', headers)
     return response
 
 

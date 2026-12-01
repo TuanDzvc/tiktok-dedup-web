@@ -18,7 +18,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, Any, List, Optional, Tuple, Union
 
 import requests
-from account_country_evidence import country_evidence, public_profile_country, borrowed_profile_country
+from account_country_evidence import country_evidence, public_profile_country, borrowed_profile_country, valid_country
+from euler_country import client as euler_country_client
 from pathlib import Path
 
 # Cố gắng import các hàm trích xuất chuyên sâu & bảo mật từ tool (khi chạy local)
@@ -322,6 +323,7 @@ def api_get_penalty_details_native(cookie_str: str, ua: str = "", proxy: str = "
                     "success": True,
                     "hasPenalty": has_pen,
                     "isRestored": is_restored,
+                    "appealStatus": (app_st_int if active_pen else (1 if is_restored else 0)),
                     "reasonCodes": rc_list,
                     "penalty_reason_info_list": reason_info_list,
                     "penalties": penalties,
@@ -343,8 +345,11 @@ def sync_items_penalty_data_native(pen_items: list, cookie_str: str, ua: str = "
             c_time = int(p.get("create_time", 0) or p.get("post_time", 0) or p.get("video_posted_date", 0) or 0)
             p_res = api_get_penalty_details_native(cookie_str, ua, proxy, vid, c_time, region)
             if p_res.get("success"):
+                app_st = int(p_res.get("appealStatus") or 0)
+                p["appeal_status"] = app_st
                 if p_res.get("isRestored"):
                     p["is_restored"] = True
+                    p["appeal_status"] = 1
                     p["penalty_details"] = "Đã gỡ án phạt (Kháng về thành công)"
                 has_pen = bool(p_res.get("hasPenalty"))
                 if has_pen:
@@ -372,10 +377,208 @@ def sync_items_penalty_data_native(pen_items: list, cookie_str: str, ua: str = "
     with ThreadPoolExecutor(max_workers=min(24, len(pen_items))) as executor:
         list(executor.map(_sync_one, pen_items))
 
+def _classify_crp_notice(it: dict) -> Tuple[List[str], int, int]:
+    """Phân loại thông báo CRP từ /api/notice/multi/ (group=62) sang (video_ids, appeal_status, create_time)."""
+    if not isinstance(it, dict):
+        return [], 0, 0
+    tid = str(it.get("template_id") or "").strip()
+    tn = it.get("template_notice") if isinstance(it.get("template_notice"), dict) else {}
+    notice = tn.get("notice") if isinstance(tn.get("notice"), dict) else {}
+    tcm = it.get("tcm_notice") if isinstance(it.get("tcm_notice"), dict) else {}
+    txt = it.get("text") if isinstance(it.get("text"), dict) else {}
+    schema = str(
+        tn.get("schema_url")
+        or notice.get("schema_url")
+        or tcm.get("schema_url")
+        or txt.get("schema_url")
+        or ""
+    )
+    raw_title = notice.get("title") or tcm.get("title") or txt.get("title") or ""
+    if isinstance(raw_title, dict):
+        title = str(raw_title.get("title") or "")
+    else:
+        title = str(raw_title or "")
+    content = str(notice.get("content") or tcm.get("content") or txt.get("content") or "")
+
+    is_crp_item_notice = (
+        tid in ("Tpl_TikTok_7331", "Tpl_TikTok_7335", "Tpl_TikTok_7348", "Tpl_TikTok_8598", "Tpl_TikTok_8599")
+        or "tiktok_creator_crp_item_moderation" in schema
+        or "tiktok_crp_video_detail_lynx" in schema
+        or "/creator-incentive/video-revenue/" in schema
+    )
+    if not is_crp_item_notice:
+        return [], 0, 0
+
+    vids: List[str] = []
+    for cand_v in re.findall(r"(?:item_id|vid|video_id)=(\d{10,})", schema) + re.findall(r"/video-revenue/(\d{10,})", schema):
+        if cand_v not in vids:
+            vids.append(cand_v)
+    if not vids:
+        return [], 0, 0
+
+    ct = int(it.get("create_time") or 0)
+    t_low = title.lower()
+    c_low = content.lower()
+    # 4 = Kháng xịt, 1 = Kháng về, 0 = Chưa kháng (bị loại)
+    if tid in ("Tpl_TikTok_7335", "Tpl_TikTok_8599") or "not approved" in t_low or "không được phê duyệt" in t_low:
+        st = 4
+    elif tid == "Tpl_TikTok_7331" or (
+        ("approved" in t_low or "phê duyệt" in t_low)
+        and ("reward" in c_low or "phần thưởng" in c_low or "payout" in c_low or "thanh toán" in c_low)
+    ):
+        st = 1
+    elif tid in ("Tpl_TikTok_7348", "Tpl_TikTok_8598"):
+        st = 0
+    else:
+        return [], 0, 0
+    return vids, st, ct
+
+
+def _fetch_crp_notice_appeals(
+    sess: requests.Session,
+    ck_header: str,
+    ua_val: str,
+    proxies: Optional[Dict[str, str]],
+    start_max_time: int = 0,
+    start_min_time: int = 0,
+    max_pages: int = 1,
+    target_vids: Optional[set] = None,
+    stop_below_ts: int = 0,
+) -> Dict[str, Any]:
+    """Đọc lịch sử thông báo CRP (group=62, is_mark_read=0) để lấy trạng thái Kháng xịt / Kháng về theo video."""
+    notice_map: Dict[str, Tuple[int, int]] = {}
+    has_more = False
+    next_max_time = int(start_max_time or 0)
+    next_min_time = int(start_min_time or 0)
+    oldest_ct = 0
+
+    hdrs = {
+        "User-Agent": ua_val,
+        "Cookie": ck_header,
+        "Referer": "https://www.tiktok.com/",
+        "Accept": "application/json, text/plain, */*",
+    }
+    pending_vids = set(target_vids or ())
+
+    for _pg in range(max_pages):
+        g_obj: Dict[str, Any] = {"count": 50, "is_mark_read": 0, "group": 62}
+        if next_max_time > 0:
+            g_obj["max_time"] = next_max_time
+            g_obj["min_time"] = next_min_time
+        req_params = {
+            "aid": "1988",
+            "app_language": "en",
+            "group_list": json.dumps([g_obj]),
+        }
+        try:
+            try:
+                resp = sess.get(
+                    "https://www.tiktok.com/api/notice/multi/",
+                    params=req_params,
+                    headers=hdrs,
+                    proxies=proxies,
+                    timeout=6 if proxies else 8,
+                )
+            except Exception:
+                if proxies:
+                    resp = sess.get(
+                        "https://www.tiktok.com/api/notice/multi/",
+                        params=req_params,
+                        headers=hdrs,
+                        proxies=None,
+                        timeout=8,
+                    )
+                else:
+                    raise
+            if resp.status_code != 200 or not resp.content:
+                break
+            j = resp.json()
+            ng = (j.get("notice_lists") or [{}])[0]
+            nl = ng.get("notice_list") or []
+            has_more = bool(ng.get("has_more"))
+            for item in nl:
+                item_ct = int(item.get("create_time") or 0)
+                if item_ct > 0 and (oldest_ct == 0 or item_ct < oldest_ct):
+                    oldest_ct = item_ct
+                vids, st, ct = _classify_crp_notice(item)
+                for v in vids:
+                    prev = notice_map.get(v)
+                    if prev is None or ct > prev[1] or (ct == prev[1] and st > prev[0]):
+                        notice_map[v] = (st, ct)
+                        if st in (1, 4) and v in pending_vids:
+                            pending_vids.discard(v)
+
+            if not nl or not has_more:
+                break
+            next_max_time = int(ng.get("max_time") or oldest_ct or 0)
+            next_min_time = int(ng.get("min_time") or next_min_time or 0)
+            if next_max_time <= 0:
+                break
+            if pending_vids is not None and len(pending_vids) == 0 and target_vids:
+                break
+            if stop_below_ts > 0 and oldest_ct > 0 and oldest_ct < stop_below_ts:
+                break
+        except Exception:
+            break
+
+    return {
+        "map": notice_map,
+        "has_more": has_more,
+        "next_max_time": next_max_time,
+        "next_min_time": next_min_time,
+        "oldest_ct": oldest_ct,
+    }
+
+
+def _format_crp_penalty_message(appeal_status: int) -> str:
+    if appeal_status == 4:
+        return "Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT (Creator Rewards · Kháng xịt)"
+    if appeal_status in (2, 3):
+        return "Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT (Creator Rewards · Đang xét)"
+    return "Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT (Creator Rewards)"
+
+
+def resolve_item_appeal_status(it: dict) -> Tuple[int, str, bool]:
+    """Chuẩn hóa (appeal_status, appeal_label, is_restored) kết hợp cả FYP/Moderation lẫn CRP."""
+    if not isinstance(it, dict):
+        return 0, "", False
+    is_crp = bool(it.get("is_crp_punished", False))
+    is_fyp = bool(it.get("is_fyp_restricted") or it.get("shadow") or it.get("shadowban"))
+    is_takedown = bool(it.get("is_takedown", False))
+    has_mod_pen = bool(it.get("has_penalty") and not is_crp) or is_fyp or is_takedown
+    crp_st = int(it.get("crp_appeal_status") or 0)
+    mod_st = int(it.get("appeal_status") or 0)
+    in_rev = bool(it.get("in_review"))
+
+    if is_crp:
+        eff_st = crp_st if crp_st in (2, 3, 4) else (mod_st if (has_mod_pen and mod_st in (2, 3, 4)) else 0)
+        restored = False
+    elif has_mod_pen:
+        eff_st = mod_st if mod_st in (1, 2, 3, 4) else (3 if in_rev else 0)
+        restored = bool(it.get("is_restored") or eff_st == 1)
+    elif bool(it.get("is_restored")) or crp_st == 1 or mod_st == 1:
+        eff_st = 1
+        restored = True
+    elif in_rev:
+        eff_st = 3
+        restored = False
+    else:
+        eff_st = 0
+        restored = False
+
+    if restored or eff_st == 1:
+        return 1, "Kháng về", True
+    if eff_st == 4:
+        return 4, "Kháng xịt", False
+    if eff_st in (2, 3):
+        return eff_st, "Đang xét", False
+    return 0, "", False
+
+
 def sync_items_crp_punishment_data(pen_items: list, cookie_str: str, ua: str = "", proxy: str = "", region: str = "US"):
     """
     Quét đồng bộ gậy Không nguyên tác / Loại khỏi Quỹ BKT (Creator Rewards Program) cho các video >= 60s
-    thông qua API chính thức của TikTok Studio Monetization (/tiktok/v1/creator/m10n_center/video_reward_analytics).
+    qua video_reward_analytics kết hợp trạng thái kháng nghị CRP thực từ /api/notice/multi/ (group=62).
     """
     if not cookie_str or not pen_items:
         return
@@ -414,6 +617,9 @@ def sync_items_crp_punishment_data(pen_items: list, cookie_str: str, ua: str = "
             s = requests.Session()
             _tls.sess = s
         return s
+
+    punished_vids: Dict[str, dict] = {}
+    punished_lock = threading.Lock()
 
     def _check_crp_one(p):
         vid = str(p.get("aweme_id") or p.get("item_id") or p.get("vid") or p.get("id") or "").strip()
@@ -485,17 +691,112 @@ def sync_items_crp_punishment_data(pen_items: list, cookie_str: str, ua: str = "
                     p["is_dup"] = True
                     p["is_restored"] = False
                     p["isRestored"] = False
-                    app_st = int(p.get("appeal_status") or 0)
-                    app_note = " · Đã kháng / Kháng xịt" if app_st in (2, 3, 4) else ""
-                    crp_msg = f"Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT (Creator Rewards{app_note})"
+                    crp_msg = _format_crp_penalty_message(0)
                     p["crp_penalty_details"] = crp_msg
                     if not p.get("has_penalty"):
                         p["penalty_details"] = crp_msg
+                    with punished_lock:
+                        punished_vids[vid] = p
         except Exception:
             pass
 
-    with ThreadPoolExecutor(max_workers=min(12, len(targets))) as executor:
+    def _fetch_notice_page0():
+        return _fetch_crp_notice_appeals(
+            _get_crp_sess(),
+            ck_header,
+            ua_val,
+            proxies,
+            max_pages=1,
+        )
+
+    with ThreadPoolExecutor(max_workers=min(13, len(targets) + 1)) as executor:
+        notice_future = executor.submit(_fetch_notice_page0)
         list(executor.map(_check_crp_one, targets))
+        notice_res = notice_future.result()
+
+    notice_map: Dict[str, Tuple[int, int]] = dict(notice_res.get("map") or {})
+
+    # Nếu có video bị gậy CRP nhưng chưa tìm thấy quyết định trong 50 thông báo đầu và video cũ hơn page 0 -> quét thêm tối đa 4 trang
+    if punished_vids and notice_res.get("has_more") and notice_res.get("next_max_time"):
+        missing_vids = {
+            vid for vid in punished_vids
+            if vid not in notice_map or notice_map[vid][0] == 0
+        }
+        if missing_vids:
+            oldest_pun_ct = min(
+                (int(punished_vids[v].get("post_time") or punished_vids[v].get("create_time") or 0) for v in missing_vids),
+                default=0,
+            )
+            p0_oldest = int(notice_res.get("oldest_ct") or 0)
+            if oldest_pun_ct == 0 or p0_oldest == 0 or p0_oldest >= (oldest_pun_ct - 86400 * 3):
+                more_res = _fetch_crp_notice_appeals(
+                    _get_crp_sess(),
+                    ck_header,
+                    ua_val,
+                    proxies,
+                    start_max_time=int(notice_res.get("next_max_time") or 0),
+                    start_min_time=int(notice_res.get("next_min_time") or 0),
+                    max_pages=4,
+                    target_vids=missing_vids,
+                    stop_below_ts=(oldest_pun_ct - 86400 * 7) if oldest_pun_ct > 0 else 0,
+                )
+                for k_v, val_pair in (more_res.get("map") or {}).items():
+                    prev_pair = notice_map.get(k_v)
+                    if prev_pair is None or val_pair[1] > prev_pair[1] or (val_pair[1] == prev_pair[1] and val_pair[0] > prev_pair[0]):
+                        notice_map[k_v] = val_pair
+
+    # Đồng bộ trạng thái kháng CRP từ thông báo hệ thống + cache kháng cục bộ (nếu có)
+    appeal_cache_local: Dict[str, Any] = {}
+    try:
+        cache_p = Path(__file__).resolve().parent.parent / "vpcs_submitted_appeals.json"
+        if cache_p.exists():
+            appeal_cache_local = json.loads(cache_p.read_text(encoding="utf-8") or "{}")
+    except Exception:
+        appeal_cache_local = {}
+
+    for vid, p in punished_vids.items():
+        n_info = notice_map.get(vid)
+        crp_app_st = 0
+        if n_info is not None:
+            crp_app_st = int(n_info[0])
+            notice_ct = int(n_info[1] or 0)
+            c_entry = appeal_cache_local.get(vid) if isinstance(appeal_cache_local, dict) else None
+            if isinstance(c_entry, dict) and crp_app_st == 0:
+                sub_at = int(c_entry.get("submitted_at") or 0)
+                c_st = int(c_entry.get("appeal_status") or 0)
+                if sub_at > notice_ct and c_st in (2, 3):
+                    crp_app_st = 3
+                elif c_st == 4:
+                    crp_app_st = 4
+        else:
+            c_entry = appeal_cache_local.get(vid) if isinstance(appeal_cache_local, dict) else None
+            if isinstance(c_entry, dict):
+                c_st = int(c_entry.get("appeal_status") or 0)
+                if c_st in (2, 3, 4):
+                    crp_app_st = c_st
+
+        # Nếu đã bị phạt CRP (is_punished=True) thì không để notice cũ đánh dấu Kháng về
+        if crp_app_st == 1:
+            crp_app_st = 0
+
+        p["crp_appeal_status"] = crp_app_st
+        crp_msg = _format_crp_penalty_message(crp_app_st)
+        p["crp_penalty_details"] = crp_msg
+        if not p.get("has_penalty"):
+            p["penalty_details"] = crp_msg
+
+    # Nếu video KHÔNG bị phạt nhưng lịch sử gần đây có Tpl_TikTok_7331 (được duyệt kháng CRP) -> ghi nhận Kháng về
+    for p in targets:
+        vid = str(p.get("aweme_id") or p.get("item_id") or p.get("vid") or p.get("id") or "").strip()
+        if not vid or vid in punished_vids:
+            continue
+        n_info = notice_map.get(vid)
+        if n_info and int(n_info[0]) == 1 and not p.get("has_penalty"):
+            p["crp_appeal_status"] = 1
+            p["is_restored"] = True
+            p["isRestored"] = True
+            if not p.get("penalty_details"):
+                p["penalty_details"] = "Đã gỡ án phạt Quỹ BKT (Kháng về thành công)"
 
 def api_get_post_list_native(cookie_str: str, ua: str, proxy: str = "", sec_uid: str = "", max_cursor: int = 0, count: int = 50) -> dict:
     """Lấy danh sách video đã đăng từ TikTok Studio API (hoạt động độc lập 100% không cần GUI)."""
@@ -1190,6 +1491,7 @@ def _cache_and_collect_awemes(raw_awemes: List[Dict[str, Any]], results: Dict[st
                     "group_id": gid,
                     "region": reg,
                     "author_region": au_reg,
+        "author_country_source": "author_profile" if au_reg else "",
                     "is_nff_or_nr": nff,
                     "author_uid": au_uid,
                     "dur_ms": dur_ms,
@@ -1204,6 +1506,27 @@ def _cache_and_collect_awemes(raw_awemes: List[Dict[str, Any]], results: Dict[st
 
 _TIKHUB_CHANNEL_MOBILE_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
 _TIKHUB_CHANNEL_MOBILE_CACHE_LOCK = threading.Lock()
+
+
+def _extract_aweme_desc(aw: Dict[str, Any]) -> str:
+    desc = str(aw.get("desc") or "").strip()
+    if desc:
+        return desc
+    oct_obj = aw.get("original_client_text")
+    if isinstance(oct_obj, dict) and oct_obj.get("markup_text"):
+        txt = re.sub(r"<[^>]+>", "", str(oct_obj["markup_text"])).strip()
+        txt = re.sub(r"[ \t]+", " ", txt)
+        if txt:
+            return txt
+    cdesc = str(aw.get("content_desc") or "").strip()
+    if cdesc:
+        return cdesc
+    cha = aw.get("cha_list")
+    if isinstance(cha, list) and cha:
+        tags = [f"#{str(c.get('cha_name')).strip()}" for c in cha if isinstance(c, dict) and str(c.get("cha_name") or "").strip()]
+        if tags:
+            return " ".join(tags)
+    return ""
 
 
 def _normalize_tikhub_aweme_to_raw_item(aw: Dict[str, Any], default_username: str = "") -> Dict[str, Any]:
@@ -1251,7 +1574,7 @@ def _normalize_tikhub_aweme_to_raw_item(aw: Dict[str, Any], default_username: st
         "id": aid,
         "aweme_id": aid,
         "group_id": str(aw.get("group_id") or aw.get("groupId") or "").strip(),
-        "desc": aw.get("desc") or "",
+        "desc": _extract_aweme_desc(aw),
         "createTime": ct,
         "create_time": ct,
         "is_top": is_top_val,
@@ -1260,6 +1583,7 @@ def _normalize_tikhub_aweme_to_raw_item(aw: Dict[str, Any], default_username: st
         "quality": _extract_aweme_quality_label(aw_vid),
         "region": normalize_country_code(aw.get("region")),
         "author_region": au_reg,
+        "author_country_source": "author_profile" if au_reg else "",
         "is_nff_or_nr": bool(aw.get("is_nff_or_nr")),
         "video": aw_vid,
         "video_id": vid_uri,
@@ -1430,8 +1754,9 @@ def sync_items_tikhub_groupid(
             if len(c_reg) == 2 and c_reg not in ("EU", "XO"):
                 it["region"] = c_reg
             c_au_reg = normalize_country_code(c_entry.get("author_region") or "")
-            if len(c_au_reg) == 2 and c_au_reg not in ("NONE", "AUTO", "EU", "XO"):
+            if c_entry.get("author_country_source") == "author_profile" and len(c_au_reg) == 2 and c_au_reg not in ("NONE", "AUTO", "EU", "XO"):
                 it["author_region"] = c_au_reg
+                it["author_country_source"] = "author_profile"
             if c_entry.get("is_nff_or_nr") is True:
                 it["is_nff_or_nr"] = True
             if c_entry.get("quality") and not it.get("quality"):
@@ -1492,7 +1817,13 @@ def sync_items_tikhub_groupid(
     elif cached_mobile_map:
         fetched_awemes = cached_mobile_map
     elif merge_missing_from_mobile and not is_load_more and (sec_uid or unique_id) and has_tikhub_key:
-        web_incomplete = bool(web_reached_end and expected_total_videos > 0 and web_total_fetched < expected_total_videos)
+        web_incomplete = bool(
+            expected_total_videos > 0
+            and (
+                (web_reached_end and web_total_fetched < expected_total_videos)
+                or len(raw_items) < min(max_merged_items or 18, expected_total_videos)
+            )
+        )
         cached_missing_for_uid = False
         clean_au_uid = str(author_uid or "").strip()
         if clean_au_uid and clean_au_uid != "---":
@@ -1540,6 +1871,7 @@ def sync_items_tikhub_groupid(
         au_reg = normalize_country_code(aw_au.get("region") or aw_au.get("account_region") or "")
         if len(au_reg) == 2 and au_reg not in ("NONE", "AUTO", "EU", "XO"):
             it["author_region"] = au_reg
+            it["author_country_source"] = "author_profile"
         if aw.get("is_nff_or_nr") is True:
             it["is_nff_or_nr"] = True
         aw_vid = aw.get("video") if isinstance(aw.get("video"), dict) else {}
@@ -2588,12 +2920,12 @@ def fetch_channel_info_and_posts(
             if _p.get("is_crp_punished"):
                 _p["is_restored"] = False
                 _p["isRestored"] = False
-                _app_st = int(_p.get("appeal_status") or 0)
-                if _app_st in (2, 3, 4):
-                    _msg = "Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT (Kháng xịt / Đã kháng)"
-                    _p["crp_penalty_details"] = _msg
-                    if not _p.get("has_penalty"):
-                        _p["penalty_details"] = _msg
+                if _p.get("crp_penalty_details") and not _p.get("has_penalty"):
+                    _p["penalty_details"] = _p["crp_penalty_details"]
+            _app_st, _app_lbl, _rest_val = resolve_item_appeal_status(_p)
+            _p["appeal_status"] = _app_st
+            _p["appeal_label"] = _app_lbl
+            _p["is_restored"] = _rest_val
 
     if is_self_account and effective_cookie:
         try:
@@ -2704,6 +3036,51 @@ def fetch_channel_info_and_posts(
             or (ssr_video_count_known and int(channel_info.get("videoCount") or 0) == 0)
         )
     )
+    # Trường hợp B1.5: Kênh công khai có videoCount > 0 nhưng Web Creator API bị lọc vùng/bản quyền trả 0 video -> lấy thẳng qua TikHub App v3 ($0.001 / 20 video)
+    if (
+        not raw_items
+        and not target_vid
+        and not is_external_private_acc
+        and not is_zero_videos_confirmed
+        and int(channel_info.get("videoCount") or 0) > 0
+        and allow_paid_groupid
+        and (sec_uid or username)
+        and _get_tikhub_api_key()
+    ):
+        try:
+            start_cur_ms = int(_TIKHUB_SECUID_NEXT_CURSOR.get(sec_uid, 0)) if (max_cursor > 0 and sec_uid) else 0
+            mob_map = _fetch_tikhub_multi_awemes(
+                [],
+                sec_uid=sec_uid,
+                unique_id=str(channel_info.get("uniqueId") or username or ""),
+                start_cursor_ms=start_cur_ms,
+                force_channel_fetch=True,
+            )
+            if mob_map:
+                mob_items = [
+                    _normalize_tikhub_aweme_to_raw_item(aw, default_username=str(channel_info.get("uniqueId") or username or ""))
+                    for aw in mob_map.values()
+                    if isinstance(aw, dict)
+                ]
+                mob_items.sort(
+                    key=lambda x: (
+                        0 if (x.get("isPinnedItem") or int(x.get("is_top") or 0) > 0) else 1,
+                        -int(x.get("createTime") or x.get("create_time") or 0),
+                        -(int(str(x.get("id") or "0")) if str(x.get("id") or "").isdigit() else 0),
+                    )
+                )
+                raw_items = mob_items[:max_videos]
+                all_fetched_api_items = mob_items
+                offset = int(max_cursor) if max_cursor > 0 else 0
+                next_cursor = offset + len(raw_items)
+                total_vids = int(channel_info.get("videoCount") or 0)
+                has_more = (next_cursor < total_vids) if total_vids > 0 else (len(mob_items) >= max_videos)
+                no_public_videos = False
+                skip_playwright = True
+                print(f"[CheckDupWeb] @{username}: Web API bị ẩn/lọc vùng -> dự phòng TikHub App v3 lấy thành công {len(raw_items)}/{total_vids} video")
+        except Exception as _mob_e:
+            print(f"[CheckDupWeb] @{username}: TikHub App v3 fallback lỗi: {_mob_e}")
+
     if no_public_videos:
         print(f"[CheckDupWeb] @{username}: TikTok xác nhận 0 video công khai / {channel_info.get('videoCount')} video -> bỏ qua Playwright")
     elif skip_playwright and not raw_items:
@@ -3333,7 +3710,7 @@ def fetch_channel_info_and_posts(
             is_shadow = True
         elif is_tns_fyp_ban:
             if (ec_verdict not in (0, 1)) or it.get("is_nff_or_nr") or it.get("_oembed_restricted"):
-                shadow_reason = shadow_reason or "Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Hạn chế FYP · Cần cookie chính chủ để xem chi tiết lý do)"
+                shadow_reason = shadow_reason or "Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Hạn chế FYP)\nVào phân tích video đó trên phone để kiểm tra"
             else:
                 shadow_reason = shadow_reason or "Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Bị bộ lọc phân phối TikTok hạn chế FYP)"
             is_fyp = True
@@ -3415,6 +3792,7 @@ def fetch_channel_info_and_posts(
                 else:
                     origin_url = f"https://www.tiktok.com/@tiktok/video/{target_orig_id}"
 
+        eff_app_st, eff_app_lbl, eff_restored = resolve_item_appeal_status(it)
         post_data = {
             "id": aweme_id,
             "awemeId": aweme_id,
@@ -3445,6 +3823,10 @@ def fetch_channel_info_and_posts(
             "is_crp_punished": is_crp_punished,
             "is_fyp_restricted": is_fyp,
             "has_penalty": has_pen,
+            "appeal_status": eff_app_st,
+            "crp_appeal_status": int(it.get("crp_appeal_status") or 0),
+            "appeal_label": eff_app_lbl,
+            "is_restored": eff_restored,
             "is_copyright": is_copyright,
             "is_takedown": is_takedown,
             "status_code": st_code,
@@ -3489,65 +3871,9 @@ def fetch_channel_info_and_posts(
 
     channel_info["followers_fmt"] = format_count_compact(channel_info.get("followers", 0))
 
-    if video_list and not is_self_account:
-        from collections import Counter
-        final_acc_reg = ""
-
-        # Ưu tiên 1: Lấy Quốc gia gốc của chính tài khoản (author.region từ TikTok Mobile API)
-        au_regs = []
-        for it in (raw_items or []):
-            if not isinstance(it, dict):
-                continue
-            it_au = it.get("author") if isinstance(it.get("author"), dict) else {}
-            r_cand = normalize_country_code(it.get("author_region") or it_au.get("region") or it_au.get("account_region") or "")
-            if len(r_cand) == 2 and r_cand not in ("NONE", "AUTO", "EU", "XO"):
-                au_regs.append(r_cand)
-        if au_regs:
-            final_acc_reg = Counter(au_regs).most_common(1)[0][0]
-
-        # Ưu tiên 2: Nếu cache cũ chưa lưu author_region, kiểm tra cụm lưu trữ Project Texas độc quyền Mỹ (tos-useast8)
-        if not final_acc_reg:
-            has_useast8 = False
-            for v_it in video_list:
-                if "tos-useast8" in str(v_it.get("cover_url") or "").lower():
-                    has_useast8 = True
-                    break
-            if not has_useast8:
-                for it in (raw_items or []):
-                    if isinstance(it, dict):
-                        v_sub = it.get("video") if isinstance(it.get("video"), dict) else {}
-                        if "tos-useast8" in f"{v_sub.get('cover', '')} {v_sub.get('playAddr', '')} {it.get('cover_url', '')}".lower():
-                            has_useast8 = True
-                            break
-            if has_useast8:
-                final_acc_reg = "US"
-                cache_dirty_reg = False
-                for v_it in video_list:
-                    aid_k = str(v_it.get("aweme_id") or "").strip()
-                    if aid_k and isinstance(p_gid_cache_ref.get(aid_k), dict) and not p_gid_cache_ref[aid_k].get("author_region"):
-                        with _GROUPID_CACHE_LOCK:
-                            p_gid_cache_ref[aid_k]["author_region"] = "US"
-                        cache_dirty_reg = True
-                if cache_dirty_reg:
-                    _save_persistent_groupid_cache()
-
-        # Ưu tiên 3: Dự phòng theo đa số Quốc gia IP của các video
-        if not final_acc_reg:
-            reg_counter = Counter(v.get("region") for v in video_list if v.get("region") and v.get("region") not in ("NONE", "AUTO", "EU"))
-            if reg_counter:
-                final_acc_reg, _ = reg_counter.most_common(1)[0]
-
-        if final_acc_reg and final_acc_reg != channel_info.get("region"):
-            channel_info["region"] = final_acc_reg
-        reg_disp = format_full_country_display(channel_info.get("region") or "US")
-        channel_info["region_display"] = reg_disp
-        check_user_info["country"] = reg_disp
-
-    shared_country, country_source = country_evidence(
-        (raw_items or []) + video_list, detected_account_country)
-    if shared_country:
-        channel_info['country_source'] = country_source
-        _set_cached_account_country(username, str(check_user_info.get('uid') or ''), shared_country)
+    shared_country, country_source = resolve_account_country(
+        username, str(check_user_info.get('uid') or ''),
+        posts=(raw_items or []) + video_list, profile_country=detected_account_country)
     # Internal API routing may default to US; that is never a display country.
     channel_info['region'] = shared_country or ''
     channel_info['region_display'] = format_full_country_display(shared_country) if shared_country else 'Không rõ'
@@ -3597,48 +3923,15 @@ _ACCOUNT_COUNTRY_CACHE: Dict[str, Dict[str, str]] = {"by_handle": {}, "by_uid": 
 _ACCOUNT_COUNTRY_CACHE_LOADED = False
 
 
-def _load_account_country_cache_unlocked() -> Dict[str, Dict[str, str]]:
-    """Tải bộ nhớ đệm quốc gia tài khoản từ account_country_cache.json."""
+def _load_account_country_cache_unlocked() -> Dict[str, Any]:
     global _ACCOUNT_COUNTRY_CACHE_LOADED
     if not _ACCOUNT_COUNTRY_CACHE_LOADED:
         _ACCOUNT_COUNTRY_CACHE_LOADED = True
         try:
-            if ACCOUNT_COUNTRY_CACHE_FILE.exists():
-                raw = json.loads(ACCOUNT_COUNTRY_CACHE_FILE.read_text(encoding="utf-8"))
-                if isinstance(raw, dict):
-                    bh = raw.get("by_handle")
-                    bu = raw.get("by_uid")
-                    if isinstance(bh, dict):
-                        _ACCOUNT_COUNTRY_CACHE["by_handle"].update({str(k).lower(): str(v) for k, v in bh.items() if k and v})
-                    if isinstance(bu, dict):
-                        _ACCOUNT_COUNTRY_CACHE["by_uid"].update({str(k): str(v) for k, v in bu.items() if k and v})
-        except Exception:
-            pass
-        # Restore only evidence-backed countries from channel history. The old
-        # channel display defaulted to US, so region alone must never be copied.
-        try:
-            history_file = ACCOUNT_COUNTRY_CACHE_FILE.with_name('check_history.json')
-            history = json.loads(history_file.read_text(encoding='utf-8')) if history_file.exists() else {}
-            changed = False
-            for box in history.values():
-                if not isinstance(box, dict):
-                    continue
-                for handle, entry in (box.get('entries') or {}).items():
-                    if not isinstance(entry, dict):
-                        continue
-                    country, _ = country_evidence(entry.get('videos') or [])
-                    if not country:
-                        continue
-                    key = str(handle).lstrip('@').lower()
-                    uid = str((entry.get('user_info') or {}).get('uid') or '')
-                    if key and key not in _ACCOUNT_COUNTRY_CACHE['by_handle']:
-                        _ACCOUNT_COUNTRY_CACHE['by_handle'][key] = country
-                        changed = True
-                    if uid.isdigit() and uid not in _ACCOUNT_COUNTRY_CACHE['by_uid']:
-                        _ACCOUNT_COUNTRY_CACHE['by_uid'][uid] = country
-                        changed = True
-            if changed:
-                _save_account_country_cache_unlocked()
+            raw = json.loads(ACCOUNT_COUNTRY_CACHE_FILE.read_text(encoding='utf-8'))
+            if isinstance(raw, dict) and raw.get('version') == 2:
+                for bucket in ('by_handle', 'by_uid'):
+                    _ACCOUNT_COUNTRY_CACHE[bucket].update({str(k): v for k, v in (raw.get(bucket) or {}).items() if isinstance(v, dict)})
         except (OSError, ValueError, TypeError, AttributeError):
             pass
     return _ACCOUNT_COUNTRY_CACHE
@@ -3648,7 +3941,7 @@ def _save_account_country_cache_unlocked() -> None:
     """Lưu nguyên tử account_country_cache.json xuống đĩa."""
     try:
         tmp_f = ACCOUNT_COUNTRY_CACHE_FILE.with_suffix(".json.tmp")
-        tmp_f.write_text(json.dumps(_ACCOUNT_COUNTRY_CACHE, ensure_ascii=False), encoding="utf-8")
+        tmp_f.write_text(json.dumps(dict(_ACCOUNT_COUNTRY_CACHE, version=2), ensure_ascii=False), encoding="utf-8")
         os.replace(tmp_f, ACCOUNT_COUNTRY_CACHE_FILE)
     except Exception:
         pass
@@ -3659,52 +3952,35 @@ def _is_valid_country_code(code: Any) -> bool:
     return len(c) == 2 and c.isalpha() and c not in ("UN", "XX", "ZZ", "EU")
 
 
-def _get_cached_account_country(username: str = "", uid: str = "") -> str:
-    """Lấy quốc gia tài khoản từ cache đĩa hoặc danh sách nick trong Studio (0đ API)."""
-    u_key = str(username or "").lstrip("@").strip().lower()
-    uid_key = str(uid or "").strip()
-    with _ACCOUNT_COUNTRY_CACHE_LOCK:
-        cache = _load_account_country_cache_unlocked()
-        if uid_key and uid_key in cache["by_uid"]:
-            cand = normalize_country_code(cache["by_uid"][uid_key])
-            if _is_valid_country_code(cand):
-                return cand
-        if u_key and u_key in cache["by_handle"]:
-            cand = normalize_country_code(cache["by_handle"][u_key])
-            if _is_valid_country_code(cand):
-                return cand
-    se_mod = sys.modules.get("studio_engine")
-    if se_mod and u_key:
-        try:
-            entry = getattr(se_mod, "ACTIVE_STUDIO_ACCOUNTS", {}).get(u_key)
-            if isinstance(entry, dict):
-                acc_obj = entry.get("account") or {}
-                c_raw = acc_obj.get("country") or acc_obj.get("region") or ""
-                if _is_valid_country_code(c_raw):
-                    return normalize_country_code(c_raw)
-        except Exception:
-            pass
-    return ""
+COUNTRY_SOURCES = {'author_profile', 'profile', 'euler'}
+COUNTRY_CACHE_TTL = 0
 
 
-def _set_cached_account_country(username: str, uid: str, country_code: str) -> None:
-    """Lưu quốc gia đã tra cứu vào cache đĩa để các lần check sau không tốn thêm API."""
-    norm_c = normalize_country_code(country_code)
-    if not _is_valid_country_code(norm_c):
-        return
-    u_key = str(username or "").lstrip("@").strip().lower()
-    uid_key = str(uid or "").strip()
-    with _ACCOUNT_COUNTRY_CACHE_LOCK:
-        cache = _load_account_country_cache_unlocked()
-        changed = False
-        if u_key and cache["by_handle"].get(u_key) != norm_c:
-            cache["by_handle"][u_key] = norm_c
-            changed = True
-        if uid_key and cache["by_uid"].get(uid_key) != norm_c:
-            cache["by_uid"][uid_key] = norm_c
-            changed = True
-        if changed:
-            _save_account_country_cache_unlocked()
+def _get_cached_account_country(username: str = '', uid: str = '') -> str:
+    """Country cache disabled: always re-check live instead of reusing cached country."""
+    return ''
+
+
+def _set_cached_account_country(username: str, uid: str, country_code: str, source: str = '') -> None:
+    """Country cache disabled: do not persist cached country across checks."""
+    return
+
+
+def resolve_account_country(username, uid='', *, posts=None, profile_country='', borrowed=False, sec_uid=''):
+    """Live country lookup: existing author data -> borrowed profile -> Euler -> unknown (no cache)."""
+    country, source = country_evidence(posts, profile_country)
+    if not country and borrowed:
+        country = _fetch_account_country_free_borrowed(username, sec_uid, uid=uid)
+        source = 'profile' if country else ''
+    if not country:
+        # Serialize Euler calls per process without caching the country across checks.
+        with _COUNTRY_RESOLVE_LOCK:
+            country = euler_country_client.lookup(username)
+            source = 'euler' if country else ''
+    return country, source
+
+
+_COUNTRY_RESOLVE_LOCK = threading.Lock()
 
 
 def _extract_handle_from_url_or_text(raw: str) -> str:
@@ -3836,69 +4112,11 @@ def _fetch_account_country_free_borrowed(
     is_private: bool = False,
     uid: str = '',
 ) -> str:
-    """Lấy mã quốc gia 0đ bằng cookie mượn (Creator API video mới nhất -> locationCreated trên trang video)."""
+    """Read only the requested account's own profile fields, never video location."""
     if not unique_id:
-        return ""
+        return ''
     pool = get_borrowed_cookies_pool(exclude_username=unique_id)
-    if not pool:
-        return ""
-    country = borrowed_profile_country(unique_id, uid, pool, http=requests, default_ua=DEFAULT_UA)
-    if country:
-        return country
-    if is_private or not has_videos or not sec_uid:
-        return ""
-    for ck, ua, _ in pool[:2]:
-        try:
-            items = fetch_external_channel_videos_creator_api(
-                sec_uid=sec_uid,
-                cookie_str=ck,
-                ua_str=ua or DEFAULT_UA,
-                proxy_str="",
-                max_videos=1,
-            )
-            if not items:
-                continue
-            vid = str(items[0].get("id") or "").strip()
-            if not vid.isdigit():
-                continue
-            r_vid = requests.get(
-                f"https://www.tiktok.com/@{unique_id}/video/{vid}",
-                headers={
-                    "User-Agent": ua or DEFAULT_UA,
-                    "Cookie": ck,
-                    "Referer": "https://www.tiktok.com/",
-                    "Accept-Language": "en-US,en;q=0.9",
-                },
-                timeout=7,
-            )
-            if r_vid.status_code != 200 or not r_vid.text:
-                continue
-            raw_loc = ""
-            m_uni = re.search(
-                r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)</script>',
-                r_vid.text,
-            )
-            if m_uni:
-                try:
-                    scope = json.loads(m_uni.group(1)).get("__DEFAULT_SCOPE__", {})
-                    raw_loc = (
-                        scope.get("webapp.video-detail", {})
-                        .get("itemInfo", {})
-                        .get("itemStruct", {})
-                        .get("locationCreated")
-                        or ""
-                    )
-                except Exception:
-                    raw_loc = ""
-            if not raw_loc:
-                m_loc = re.search(r'"locationCreated"\s*:\s*"([A-Za-z]{2})"', r_vid.text)
-                if m_loc:
-                    raw_loc = m_loc.group(1)
-            if _is_valid_country_code(raw_loc):
-                return normalize_country_code(raw_loc)
-        except Exception:
-            continue
-    return ""
+    return borrowed_profile_country(unique_id, uid, pool, http=requests, default_ua=DEFAULT_UA)
 
 
 def check_single_account_profile_tikhub(raw_input: str, api_key: str = "") -> Dict[str, Any]:
@@ -3990,24 +4208,10 @@ def check_single_account_profile_tikhub(raw_input: str, api_key: str = "") -> Di
         except Exception:
             pass
 
-    country_code = _get_cached_account_country(unique_id, uid)
-    if country_code:
-        cached_hit = True
-    else:
-        for raw_u_reg in (usr.get("region"), usr.get("country"), usr.get("account_region")):
-            if _is_valid_country_code(str(raw_u_reg or "")):
-                country_code = normalize_country_code(str(raw_u_reg))
-                break
-        if not country_code:
-            country_code = _fetch_account_country_free_borrowed(
-                unique_id,
-                sec_uid,
-                has_videos=(videos > 0),
-                is_private=is_private,
-                uid=uid,
-            )
-        if country_code:
-            _set_cached_account_country(unique_id, uid, country_code)
+    cached_hit = bool(_get_cached_account_country(unique_id, uid))
+    profile_country = next((valid_country(usr.get(k)) for k in ('region', 'country', 'account_region') if valid_country(usr.get(k))), '')
+    country_code, country_source = resolve_account_country(
+        unique_id, uid, profile_country=profile_country, borrowed=True, sec_uid=sec_uid)
 
     region_disp = format_full_country_display(country_code) if country_code else "Không rõ"
     label_info = _parse_account_labels(usr.get("account_labels"))
@@ -4022,6 +4226,7 @@ def check_single_account_profile_tikhub(raw_input: str, api_key: str = "") -> Di
         "avatar": avatar,
         "create_date": create_date,
         "region": country_code,
+        "country_source": country_source,
         "region_display": region_disp,
         "followers": followers,
         "followers_fmt": format_count_compact(followers),

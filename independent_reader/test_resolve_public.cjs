@@ -13,9 +13,9 @@ test('missing user preserves the observed TikTok status without inventing a caus
   try{profileFromData({__DEFAULT_SCOPE__:{'webapp.user-detail':{statusCode:10221}}},'fixture');}catch(e){error=e;}
   assert.equal(error.profileStatus,10221);
   const message=failureMessage(error,'profile_data',"Couldn’t find this account. Visit TikTok");
-  assert.match(message,/Kênh không tồn tại hoặc không khả dụng/);assert.match(message,/10221/);
+  assert.equal(message,'Kênh không tồn tại hoặc không khả dụng trên TikTok. Vui lòng kiểm tra lại username.');
   assert.equal(failureCode(error),'profile_not_found');
-  assert.match(message,/không phải lỗi reader/);
+  assert.doesNotMatch(message,/10221|không phải lỗi reader/);
   assert.doesNotMatch(message,/cần xác minh/);
 });
 test('unknown status is not automatically called CAPTCHA or account deletion',()=>{
