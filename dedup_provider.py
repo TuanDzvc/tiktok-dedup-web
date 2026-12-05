@@ -518,7 +518,7 @@ class ReaderRouter:
         keyfile=Path(os.getenv('INDEPENDENT_READER_KEY_FILE',str(READER_DIR/'.private/bridge-key.txt')))
         headers={'X-Reader-Key':keyfile.read_text('ascii').strip()}
         if body is None:return self.http.get(base+path,headers=headers,timeout=(2,4),allow_redirects=False)
-        return self.http.post(base+path,json=body,headers=headers,timeout=(2,85) if path.endswith(('/channel','/profile')) else (2,5),allow_redirects=False)
+        return self.http.post(base+path,json=body,headers=headers,timeout=(2,85) if path.endswith(('/channel','/video','/profile')) else (2,5),allow_redirects=False)
 
     def engine_status(self):
         try:
@@ -647,10 +647,8 @@ class ReaderRouter:
     def check(self,legacy,query,**kwargs):
         config=self.settings();reason='reader_disabled';detail=''
         shown_query=re.sub(r'\s+',' ',str(query or '').lstrip('!').strip())[:80]
-        video_input=bool(re.search(r'/video/\d+|(?:vm|vt)\.tiktok\.com/',query,re.I) or re.fullmatch(r'\d{15,}',query.strip()))
-        if video_input:
-            reason='video_or_short_link';detail='Reader chỉ đọc theo kênh; link video/link rút gọn đi thẳng API.'
-        if config['enabled'] and not video_input:
+        video_input=bool(re.search(r'/(?:video|photo|v)/\d+|(?:vm|vt)\.tiktok\.com/|tiktok\.com/t/',query,re.I) or re.fullmatch(r'\d{15,22}',query.lstrip('!').strip()))
+        if config['enabled']:
             reason='reader_unavailable'
             skipped_for_cooldown = False
             try:
@@ -662,8 +660,13 @@ class ReaderRouter:
                         skipped_for_cooldown = True
                         raise RuntimeError('Reader circuit is open')
                 try:
-                    response=self._bridge('/internal/channel',{'query':query.lstrip('!').strip(),
-                        'count':kwargs.get('max_videos',18),'cursor':kwargs.get('max_cursor',0)})
+                    endpoint = '/internal/video' if video_input else '/internal/channel'
+                    req_body = {'query': query.lstrip('!').strip()} if video_input else {
+                        'query': query.lstrip('!').strip(),
+                        'count': kwargs.get('max_videos', 18),
+                        'cursor': kwargs.get('max_cursor', 0),
+                    }
+                    response=self._bridge(endpoint, req_body)
                 except Exception:
                     detail='Không kết nối được reader trên PC (127.0.0.1:8767) hoặc reader phản hồi quá lâu.'
                     raise
@@ -674,7 +677,7 @@ class ReaderRouter:
                 if response.status_code!=200 or not payload.get('success'):
                     reason=payload.get('code') or reason
                     detail=str(payload.get('error') or f'HTTP {response.status_code}')
-                    if reason == 'profile_not_found':
+                    if reason in ('profile_not_found', 'target_unavailable'):
                         self._record('target_unavailable', reason, shown_query, detail)
                         return {'success':False, 'error':detail, 'error_code':reason,
                                 'target_unavailable':True,
@@ -682,24 +685,37 @@ class ReaderRouter:
                     raise RuntimeError('Native read failed')
                 # Return exactly the page TikTok supplies; do not fetch more to fill the requested count.
                 data_obj = payload.get('data') if isinstance(payload.get('data'), dict) else {}
+                is_single_video = bool(payload.get('single_video') or video_input)
                 combined_posts = list(data_obj.get('aweme_list') or [])
                 cur_next = int(data_obj.get('max_cursor') or 0)
                 has_more_flag = bool(data_obj.get('has_more'))
+                payload_extra = payload.get('extra_by_id') if isinstance(payload.get('extra_by_id'), dict) else {}
 
                 # Nếu có video báo trùng trỏ về bài cũ hơn nằm ngoài 18 bài đầu, tự tìm thêm tối đa 3 trang (0đ) để xác định bài gốc có thuộc chính kênh này không
                 with ThreadPoolExecutor(max_workers=2) as enrichment_pool:
-                    descriptions = enrichment_pool.submit(
-                        _enrich_missing_descriptions, payload,
-                        cookie_str=kwargs.get('cookie_str', ''),
-                        proxy_str=kwargs.get('proxy_str', ''),
-                        cursor=kwargs.get('max_cursor', 0))
+                    if is_single_video:
+                        descriptions = None
+                        for p_one in combined_posts:
+                            if isinstance(p_one, dict) and not str(p_one.get('desc') or '').strip():
+                                p_one['desc'] = _extract_post_desc_local(p_one)
+                    else:
+                        descriptions = enrichment_pool.submit(
+                            _enrich_missing_descriptions, payload,
+                            cookie_str=kwargs.get('cookie_str', ''),
+                            proxy_str=kwargs.get('proxy_str', ''),
+                            cursor=kwargs.get('max_cursor', 0))
                     country_cost = {}
                     country = enrichment_pool.submit(
                         _resolve_payload_country, payload,
                         country_cost if config['fallback_enabled'] and not kwargs.get('max_cursor') else None)
-                    extra_by_id = self._find_older_origins(
-                        query, data_obj.get('aweme_list') or [], combined_posts, cur_next, has_more_flag)
-                    descriptions.result()
+                    if is_single_video:
+                        extra_by_id = dict(payload_extra)
+                        _remember_origin_metadata(list(payload_extra.values()) + combined_posts)
+                    else:
+                        extra_by_id = self._find_older_origins(
+                            query, data_obj.get('aweme_list') or [], combined_posts, cur_next, has_more_flag)
+                    if descriptions is not None:
+                        descriptions.result()
                     resolved_country = country.result()
                 result=format_native(
                     payload,
@@ -710,8 +726,12 @@ class ReaderRouter:
                     resolved_country=resolved_country,
                 )
                 result['_internal_cost'].update(country_cost)
+                if is_single_video:
+                    result['single_video_mode'] = True
+                    result['target_video_id'] = str(payload.get('target_video_id') or (result['list'][0].get('aweme_id') if result.get('list') else '') or '')
+                    result['hasMore'] = False
                 self.blocked_until=0;self._record('independent',query=shown_query)
-                result['reader_provider']={'source':'independent','fallback':False}
+                result['reader_provider']={'source':'independent','fallback':False,'mode':'single_video' if is_single_video else 'channel'}
                 return result
             except Exception as exc:
                 if not detail:detail=f'Lỗi xử lý dữ liệu reader: {type(exc).__name__}'
@@ -719,7 +739,7 @@ class ReaderRouter:
                     self.last_error_at=self.clock();self.blocked_until=self.clock()+30
         if not config['fallback_enabled']:
             self._record('unavailable',reason,shown_query,detail)
-            return {'success':False,'error':'Link video/link rút gọn cần API dự phòng; hãy dán username hoặc link kênh.' if video_input else 'Reader TikTok chưa dùng được và API dự phòng đang tắt.',
+            return {'success':False,'error':'Reader TikTok chưa dùng được và API dự phòng đang tắt.',
                 'reader_provider':{'source':'unavailable','fallback':False,'reason':reason}}
         try:
             result=legacy(query,**kwargs)

@@ -244,7 +244,7 @@
                     data-tip="Quét video trùng lặp, kiểm tra mất đề xuất FYP &amp; phân tích kênh TikTok"
                 >
                     <i class="fa-solid fa-bolt text-amber-300"></i>
-                    <span>Kiểm Tra Kênh</span>
+                    <span>Check Trùng Lặp</span>
                 </button>
                 <button
                     type="button"
@@ -1097,7 +1097,7 @@
                         type="button"
                         onclick="switchMainWorkspaceTab('checker')"
                         class="px-3 py-1.5 rounded-xl bg-cyan-950/90 hover:bg-cyan-900 border border-cyan-500/60 text-cyan-200 hover:text-white text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap"
-                        title="Quay lại giao diện Kiểm Tra Kênh"
+                        title="Quay lại giao diện Check Trùng Lặp"
                     >
                         <i class="fa-solid fa-arrow-left text-[10px]"></i>
                         <span>Quay lại Kiểm Tra</span>
@@ -1193,7 +1193,7 @@
                 <div id="checkHistoryEmpty" class="hidden py-10 px-4 text-center space-y-2 text-slate-400">
                     <i class="fa-solid fa-clock-rotate-left text-3xl text-slate-600"></i>
                     <p id="checkHistoryEmptyText" class="text-sm font-semibold text-slate-300">Chưa có lịch sử Check Trùng nào trong 7 ngày gần nhất.</p>
-                    <p class="text-xs text-slate-500">Hãy sang tab Kiểm Tra Kênh để quét một kênh TikTok — hệ thống sẽ tự lưu kết quả mới nhất tại đây.</p>
+                    <p class="text-xs text-slate-500">Hãy sang tab Check Trùng Lặp để quét một kênh TikTok — hệ thống sẽ tự lưu kết quả mới nhất tại đây.</p>
                 </div>
             </div>
 
@@ -2227,8 +2227,21 @@
                     </div>
                 </div>
 
-                <div class="text-xs text-slate-300 bg-slate-950/80 border border-slate-800 rounded-xl px-4 py-2.5 text-center space-y-1">
-                    <p>💡 Nạp <b class="text-amber-300">50.000đ</b> để có <b class="text-emerald-300">VIP Kiểm Tra Kênh không giới hạn trong 30 ngày</b>.</p>
+                <div class="text-xs text-slate-300 bg-slate-950/80 border border-slate-800 rounded-xl px-4 py-2.5 text-center space-y-2">
+                    <div class="bg-amber-500/10 border border-amber-400/35 rounded-lg px-4 py-3 text-center space-y-1.5 leading-relaxed">
+                        <p class="text-amber-300 font-extrabold text-[12px] tracking-wide">⚠️ KHÁCH HÀNG LƯU Ý PHÂN BIỆT RÕ 2 HÌNH THỨC NẠP:</p>
+                        <p class="text-slate-100">
+                            <span class="font-bold text-amber-300">👑 NẠP GÓI VIP 50K/THÁNG:</span>
+                            Mở gói VIP để <b class="text-emerald-300">Check Trùng</b> không giới hạn — Quét trùng lặp Group ID, phát hiện bản quyền, kiểm tra hạn chế FYP.
+                        </p>
+                        <p class="text-slate-100">
+                            <span class="font-bold text-sky-300">💰 NẠP SỐ DƯ (VÍ):</span>
+                            Dùng cho <b class="text-sky-300">Check Tài Khoản</b> — Soi nhanh cảnh báo đỏ ⚠️ Tài khoản không được đề xuất, ngày tạo, quốc gia và lượt follower hàng loạt.
+                        </p>
+                        <p class="text-emerald-300 font-extrabold mt-2 pt-2.5 border-t border-amber-400/20">
+                            👉 VẬY NẾU ĐỂ CHECK TRÙNG THÌ CHỈ CẦN ĐĂNG KÝ GÓI 50K/THÁNG LÀ ĐỦ (KHÔNG CẦN NẠP VÀO SỐ DƯ).
+                        </p>
+                    </div>
                     <div id="dedupUsageWarning" class="mt-2 border-t border-rose-500/25 pt-2 space-y-1.5 leading-relaxed">
                         <p class="text-slate-200">TÍNH NĂNG CHECK TRÙNG CHỈ PHÁT HIỆN VIDEO TRÙNG LẶP, KHÔNG KẾT LUẬN VIDEO CÓ BỊ GẬY “KHÔNG NGUYÊN TÁC” HAY KHÔNG.</p>
                         <p class="text-amber-300 font-bold">⚠️ NẾU THẤY BÁO TRÙNG, HÃY XÓA VIDEO NGAY ĐỂ HẠN CHẾ NGUY CƠ BỊ ĂN GẬY.</p>
@@ -2939,6 +2952,7 @@
         let currentVideoNotice = '';
         let currentVipUser = null;
         let lastScanVipMode = false;
+        let lastScanSingleVideo = false;
         let lastDedupUsedApi = false;
         let lastDedupBilling = null;
         let lastScanDedupLocked = false;
@@ -3883,6 +3897,7 @@
             window._adminBalFetchedOnce = false;
             document.getElementById('adminScanCostBanner')?.classList.add('hidden');
             lastScanVipMode = false;
+            lastScanSingleVideo = false;
             renderVipNav();
             fetch('/api/vip/me', { headers: getDeviceHeaders(false) })
                 .then(r => r.json())
@@ -5394,8 +5409,8 @@
                 prefix = '!';
                 val = val.slice(1).trim();
             }
-            // Giữ nguyên ID video thuần (17-22 chữ số) hoặc link video / link rút gọn để backend xử lý trực tiếp
-            if (/^\d{17,22}$/.test(val)) {
+            // Giữ nguyên ID video thuần (15-22 chữ số) hoặc link video / link rút gọn để backend xử lý trực tiếp
+            if (/^\d{15,22}$/.test(val)) {
                 return prefix + val;
             }
             if (/(?:\/(?:video|photo|v)\/\d+|(?:vt|vm)\.tiktok\.com\/|tiktok\.com\/t\/)/i.test(val)) {
@@ -5411,6 +5426,17 @@
             val = val.split('?')[0].split('#')[0].replace(/\/+$/, '').trim();
             val = val.replace(/^@+/, '');
             return val ? prefix + '@' + val : '';
+        }
+
+        async function scanChannelFromSingle() {
+            const chUname = String((channelData && channelData.uniqueId) || '').replace(/^@+/, '').trim();
+            if (!chUname) return;
+            const cleanVal = '@' + chUname;
+            const mInput = document.getElementById('channelInput');
+            if (mInput) mInput.value = cleanVal;
+            const qInput = document.getElementById('quickCheckInput');
+            if (qInput) qInput.value = cleanVal;
+            await runCheckQuery(cleanVal);
         }
 
         async function handleQuickCheck(e) {
@@ -5630,6 +5656,7 @@
                 await new Promise(r => setTimeout(r, 80));
 
                 lastScanVipMode = Boolean(data.vip_mode);
+                lastScanSingleVideo = Boolean(data.single_video_mode);
                 lastScanDedupLocked = Boolean(data.dedup_locked);
                 channelData = data.channel || {};
                 if (channelData.uniqueId) {
@@ -5746,7 +5773,13 @@
             const channelTotal = (channelData && channelData.videoCount) ? parseInt(channelData.videoCount) : 0;
 
             if (statusText) {
-                if (channelTotal > 0) {
+                if (lastScanSingleVideo && totalScanned === 1) {
+                    const chUname = String((channelData && channelData.uniqueId) || '').replace(/^@+/, '').trim();
+                    const chBtn = chUname
+                        ? ` <button type="button" onclick="scanChannelFromSingle()" class="ml-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-cyan-950/90 hover:bg-cyan-900 border border-cyan-500/50 text-cyan-300 font-bold text-[11px] transition"><i class="fa-solid fa-bolt"></i> Quét 18 video kênh @${escapeHtml(chUname)}</button>`
+                        : '';
+                    statusText.innerHTML = `Đang kiểm tra <b class="text-cyan-300">đúng 1 video</b> theo link đã dán` + chBtn;
+                } else if (channelTotal > 0) {
                     if (totalScanned >= channelTotal) {
                         statusText.innerHTML = `Đã quét <b class="text-white">${totalScanned}</b> / <b class="text-white">${channelTotal}</b> video (Đạt 100% video của kênh)`;
                     } else {
@@ -5858,7 +5891,7 @@
             document.getElementById('statTotal').innerText = total;
             const sub = document.getElementById('statTotalSub');
             if (sub) {
-                sub.innerText = channelTotal > 0 ? `trên ${channelTotal} video` : 'đã tải';
+                sub.innerText = (lastScanSingleVideo && total <= 1) ? 'video theo link' : (channelTotal > 0 ? `trên ${channelTotal} video` : 'đã tải');
             }
 
             if (allDedupLocked) {
@@ -7355,7 +7388,7 @@
                         type="button"
                         onclick="jumpToChannelCheckFromAccount('${rawUidClean}')"
                         class="px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600/80 text-slate-200 text-xs font-bold transition inline-flex items-center gap-1 whitespace-nowrap"
-                        title="Chuyển sang tab Kiểm Tra Kênh để quét video"
+                        title="Chuyển sang tab Check Trùng Lặp để quét video"
                     >
                         <i class="fa-solid fa-bolt text-amber-300 text-[10px]"></i>
                         <span>Quét video</span>
@@ -7374,7 +7407,7 @@
                     type="button"
                     onclick="jumpToChannelCheckFromAccount('${rawUidClean}')"
                     class="px-2.5 py-1 rounded-lg bg-cyan-950/90 hover:bg-cyan-800 border border-cyan-500/50 text-cyan-200 hover:text-white text-xs font-extrabold transition inline-flex items-center gap-1.5 whitespace-nowrap"
-                    title="Chuyển sang tab Kiểm Tra Kênh để quét trùng lặp & video của kênh này"
+                    title="Chuyển sang tab Check Trùng Lặp để quét trùng lặp & video của kênh này"
                 >
                     <i class="fa-solid fa-bolt text-amber-300"></i>
                     <span>Quét video</span>
@@ -7958,6 +7991,7 @@
             currentCheckProxy = '';
             currentCheckSecUid = '';
             lastScanVipMode = Boolean(currentVipUser && (currentVipUser.role === 'admin' || currentVipUser.is_vip));
+            lastScanSingleVideo = false;
             lastScanDedupLocked = false;
             channelData = fakeRes.channel;
             userInfoData = fakeRes.user_info;
@@ -11235,6 +11269,6 @@
     </button>
     <script src="/static/channel_groups_board.js?v=20261205_region1"></script>
     <script src="/static/youtube_monitor.js?v=20261129_tooltips1"></script>
-    <script src="/static/outlook_oauth_tab.js?v=20261205_pw_change2"></script>
+    <script src="/static/outlook_oauth_tab.js?v=20261205_pw_change3"></script>
 </body>
 </html>

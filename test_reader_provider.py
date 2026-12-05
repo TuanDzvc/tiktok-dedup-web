@@ -279,13 +279,52 @@ class ProviderTests(unittest.TestCase):
         self.legacy.return_value={'success':False,'error':'synthetic failure'}
         self.assertTrue(self.router.check(self.legacy,'fixture')['reader_provider']['fallback'])
 
-    def test_video_link_keeps_original_single_video_scope(self):
-        self.router._bridge=Mock()
+    def test_video_link_uses_independent_reader_single_video_first(self):
+        payload = native_payload()
+        payload['single_video'] = True
+        payload['target_video_id'] = '1234567890123456789'
+        payload['data']['aweme_list'][0]['aweme_id'] = '1234567890123456789'
+        payload['data']['aweme_list'][0]['group_id'] = '1234567890123456789'
+        self.router._bridge=Mock(return_value=Response(payload))
         query='https://www.tiktok.com/@fixture/video/1234567890123456789'
         result=self.router.check(self.legacy,query)
-        self.router._bridge.assert_not_called()
+        self.router._bridge.assert_called_once_with('/internal/video', {'query': query})
+        self.legacy.assert_not_called()
+        self.assertTrue(result['single_video_mode'])
+        self.assertEqual(result['target_video_id'], '1234567890123456789')
+        self.assertEqual(len(result['list']), 1)
+        self.assertEqual(result['reader_provider']['mode'], 'single_video')
+        self.assertFalse(result['hasMore'])
+
+    def test_video_link_falls_back_to_legacy_when_reader_offline(self):
+        self.router._bridge=Mock(side_effect=RuntimeError('offline'))
+        query='https://www.tiktok.com/@fixture/video/1234567890123456789'
+        result=self.router.check(self.legacy,query)
         self.legacy.assert_called_once_with(query)
-        self.assertEqual(result['reader_provider']['reason'],'video_or_short_link')
+        self.assertTrue(result['reader_provider']['fallback'])
+
+    def test_reader_fetch_video_raw_strips_viewer_author_region(self):
+        import service
+        detail_resp = Mock(status_code=200)
+        detail_resp.json.return_value = {
+            'status_code': 0,
+            'aweme_detail': {
+                'aweme_id': '7689871439616412942',
+                'group_id': '7689871439616412942',
+                'author': {'uid': '111', 'unique_id': 'justinbq21', 'region': 'VN', 'account_region': 'VN'},
+                'video': {'duration': 15000},
+                'statistics': {'play_count': 100},
+            },
+        }
+        state = {'cookies': [{'name': 'sessionid', 'domain': 'tiktokv.us', 'value': 'synthetic'}]}
+        with patch.object(service, 'resolve', return_value={'username': 'justinbq21', 'secUid': 'MS4wLjAB_test', 'videoCount': 344}), \
+             patch.object(service.reader, 'mobile', return_value=detail_resp):
+            raw = service.fetch_video_raw('https://www.tiktok.com/@justinbq21/video/7689871439616412942', state_override=state)
+        self.assertTrue(raw['single_video'])
+        self.assertEqual(raw['target_video_id'], '7689871439616412942')
+        au = raw['data']['aweme_list'][0]['author']
+        self.assertNotIn('region', au)
+        self.assertNotIn('account_region', au)
 
     def test_thumbnail_prefers_original_signed_jpeg_over_heic(self):
         payload=native_payload()

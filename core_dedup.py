@@ -1490,8 +1490,6 @@ def _cache_and_collect_awemes(raw_awemes: List[Dict[str, Any]], results: Dict[st
                 cache_ref[aid] = {
                     "group_id": gid,
                     "region": reg,
-                    "author_region": au_reg,
-        "author_country_source": "author_profile" if au_reg else "",
                     "is_nff_or_nr": nff,
                     "author_uid": au_uid,
                     "dur_ms": dur_ms,
@@ -1753,10 +1751,6 @@ def sync_items_tikhub_groupid(
             c_reg = normalize_country_code(c_entry.get("region"))
             if len(c_reg) == 2 and c_reg not in ("EU", "XO"):
                 it["region"] = c_reg
-            c_au_reg = normalize_country_code(c_entry.get("author_region") or "")
-            if c_entry.get("author_country_source") == "author_profile" and len(c_au_reg) == 2 and c_au_reg not in ("NONE", "AUTO", "EU", "XO"):
-                it["author_region"] = c_au_reg
-                it["author_country_source"] = "author_profile"
             if c_entry.get("is_nff_or_nr") is True:
                 it["is_nff_or_nr"] = True
             if c_entry.get("quality") and not it.get("quality"):
@@ -2999,9 +2993,9 @@ def fetch_channel_info_and_posts(
     elif is_zero_videos_confirmed:
         print(f"[CheckDupWeb] @{username}: Kênh có 0 video trên SSR -> bỏ qua Creator API & Playwright")
 
-    # Trường hợp B1: Thử quét siêu tốc qua Creator API (xoay vòng tối đa 3-4 cookie mượn nếu cookie đầu bị giới hạn)
+    # Trường hợp B1: Thử quét siêu tốc qua Creator API (chỉ chạy khi quét cả kênh, bỏ qua khi check 1 video lẻ)
     creator_meta: Dict[str, Any] = {}
-    if not raw_items and sec_uid and not is_external_private_acc and not is_zero_videos_confirmed:
+    if not raw_items and sec_uid and not target_vid and not is_external_private_acc and not is_zero_videos_confirmed:
         cookie_candidates: List[Tuple[str, str, str]] = []
         seen_ck = set()
         if effective_cookie:
@@ -3047,9 +3041,9 @@ def fetch_channel_info_and_posts(
         not raw_items and creator_meta.get("confirmed_empty")
         and int(channel_info.get("videoCount") or 0) > 0 and max_cursor == 0 and not target_vid
     )
-    # Bỏ qua hoàn toàn Playwright (~30s) nếu kênh đã xác nhận: 0 video, toàn bộ ẩn Bạn bè/Riêng tư, hoặc Tài khoản Riêng tư
+    # Bỏ qua hoàn toàn Playwright (~30s) nếu check lẻ 1 video hoặc kênh đã xác nhận: 0 video, toàn bộ ẩn Bạn bè/Riêng tư, hoặc Tài khoản Riêng tư
     skip_playwright = bool(
-        not target_vid and (
+        target_vid or (
             no_public_videos
             or creator_meta.get("confirmed_empty")
             or is_external_private_acc
@@ -3139,7 +3133,7 @@ def fetch_channel_info_and_posts(
             else:
                 has_more = len(pw_items) > next_cursor or len(raw_items) >= max_videos
 
-    # Nếu người dùng dán trực tiếp Link Video hoặc ID Video: ưu tiên đưa video đó lên đầu & kiểm tra thêm oEmbed / Mobile API
+    # Nếu người dùng dán Link Video / ID Video: CHỈ check duy nhất đúng video đó (không quét cả kênh 18 bài)
     if target_vid and max_cursor == 0:
         oembed_restricted = False
         try:
@@ -3158,99 +3152,130 @@ def fetch_channel_info_and_posts(
         def _vid_of(item_dict: dict) -> str:
             return str(item_dict.get("id") or item_dict.get("aweme_id") or item_dict.get("item_id") or "")
 
-        found_idx = next((idx for idx, x in enumerate(raw_items) if _vid_of(x) == target_vid), -1)
-        if found_idx >= 0:
-            target_obj = raw_items.pop(found_idx)
-            if oembed_restricted:
-                target_obj["_oembed_restricted"] = True
-            raw_items.insert(0, target_obj)
-        else:
+        single_item = next((x for x in raw_items if _vid_of(x) == target_vid), None)
+        if single_item is None:
             extra_pool = list(all_studio_items or []) + list(all_fetched_api_items or [])
-            found_extra = next((x for x in extra_pool if _vid_of(x) == target_vid), None)
-            if found_extra is not None:
-                if oembed_restricted:
-                    found_extra["_oembed_restricted"] = True
-                if is_self_account and effective_cookie:
-                    try:
-                        if sync_items_penalty_data:
-                            sync_items_penalty_data([found_extra], effective_cookie, matched_acc_ua, matched_acc_proxy, channel_info["region"])
-                        sync_items_crp_punishment_data([found_extra], effective_cookie, matched_acc_ua, matched_acc_proxy, channel_info["region"])
-                    except Exception:
-                        pass
-                raw_items.insert(0, found_extra)
-                if len(raw_items) > max_videos:
-                    raw_items = raw_items[:max_videos]
-            else:
-                if not fallback_target_item:
-                    try:
-                        r_wm = requests.get("https://www.tikwm.com/api/", params={"url": target_vid}, timeout=6).json()
-                        wm_d = r_wm.get("data") or {}
-                        if wm_d.get("id"):
-                            au = (wm_d.get("author") or {}).get("unique_id") or username
-                            fallback_target_item = {
-                                "id": str(wm_d.get("id")),
-                                "desc": wm_d.get("title") or "",
-                                "createTime": wm_d.get("create_time") or 0,
-                                "duration": wm_d.get("duration") or 0,
-                                "region": wm_d.get("region") or channel_info.get("region") or "US",
-                                "cover_url": wm_d.get("origin_cover") or wm_d.get("cover") or "",
-                                "play_count": wm_d.get("play_count") or 0,
-                                "digg_count": wm_d.get("digg_count") or 0,
-                                "comment_count": wm_d.get("comment_count") or 0,
-                                "share_count": wm_d.get("share_count") or 0,
-                                "collect_count": wm_d.get("collect_count") or 0,
-                                "is_nff_or_nr": bool(wm_d.get("is_nff_or_nr")),
-                                "author": {
-                                    "uniqueId": au,
-                                    "nickname": (wm_d.get("author") or {}).get("nickname") or au,
-                                    "avatarLarger": (wm_d.get("author") or {}).get("avatar") or "",
-                                },
-                            }
-                    except Exception:
-                        pass
-                if not fallback_target_item and allow_paid_groupid and _get_tikhub_api_key():
-                    try:
-                        th_map = _fetch_tikhub_multi_awemes([target_vid])
-                        th_aw = th_map.get(str(target_vid))
-                        if isinstance(th_aw, dict) and (th_aw.get("aweme_id") or th_aw.get("id")):
-                            th_auth = th_aw.get("author") if isinstance(th_aw.get("author"), dict) else {}
-                            th_stat = th_aw.get("statistics") if isinstance(th_aw.get("statistics"), dict) else {}
-                            th_vid = th_aw.get("video") if isinstance(th_aw.get("video"), dict) else {}
-                            th_cov = ((th_vid.get("origin_cover") or th_vid.get("cover") or {}).get("url_list") or [""])[0]
-                            th_av = ((th_auth.get("avatar_larger") or th_auth.get("avatar_medium") or th_auth.get("avatar_thumb") or {}).get("url_list") or [""])[0]
-                            au = str(th_auth.get("unique_id") or username or "").strip()
-                            if au and not username:
-                                username = au
-                                channel_info["uniqueId"] = au
-                            fallback_target_item = {
-                                "id": str(th_aw.get("aweme_id") or th_aw.get("id")),
-                                "group_id": str(th_aw.get("group_id") or ""),
-                                "desc": th_aw.get("desc") or "",
-                                "createTime": th_aw.get("create_time") or 0,
-                                "duration": th_vid.get("duration") or 0,
-                                "region": str(th_aw.get("region") or channel_info.get("region") or "US").upper(),
-                                "cover_url": th_cov,
-                                "play_count": th_stat.get("play_count") or 0,
-                                "digg_count": th_stat.get("digg_count") or 0,
-                                "comment_count": th_stat.get("comment_count") or 0,
-                                "share_count": th_stat.get("share_count") or 0,
-                                "collect_count": th_stat.get("collect_count") or 0,
-                                "is_nff_or_nr": bool(th_aw.get("is_nff_or_nr")),
-                                "author": {
-                                    "id": str(th_auth.get("uid") or ""),
-                                    "uniqueId": au,
-                                    "nickname": th_auth.get("nickname") or au,
-                                    "avatarLarger": th_av,
-                                },
-                            }
-                    except Exception:
-                        pass
-                if fallback_target_item:
-                    if oembed_restricted:
-                        fallback_target_item["_oembed_restricted"] = True
-                    raw_items.insert(0, fallback_target_item)
-                    if len(raw_items) > max_videos:
-                        raw_items = raw_items[:max_videos]
+            single_item = next((x for x in extra_pool if _vid_of(x) == target_vid), None)
+            if single_item is not None and is_self_account and effective_cookie:
+                try:
+                    if sync_items_penalty_data:
+                        sync_items_penalty_data([single_item], effective_cookie, matched_acc_ua, matched_acc_proxy, channel_info["region"])
+                    sync_items_crp_punishment_data([single_item], effective_cookie, matched_acc_ua, matched_acc_proxy, channel_info["region"])
+                except Exception:
+                    pass
+
+        if single_item is None and allow_paid_groupid and _get_tikhub_api_key():
+            try:
+                th_map = _fetch_tikhub_multi_awemes([target_vid])
+                th_aw = th_map.get(str(target_vid))
+                if isinstance(th_aw, dict) and (th_aw.get("aweme_id") or th_aw.get("id")):
+                    th_auth = th_aw.get("author") if isinstance(th_aw.get("author"), dict) else {}
+                    th_stat = th_aw.get("statistics") if isinstance(th_aw.get("statistics"), dict) else {}
+                    th_vid = th_aw.get("video") if isinstance(th_aw.get("video"), dict) else {}
+                    th_cov = ((th_vid.get("origin_cover") or th_vid.get("cover") or {}).get("url_list") or [""])[0]
+                    th_av = ((th_auth.get("avatar_larger") or th_auth.get("avatar_medium") or th_auth.get("avatar_thumb") or {}).get("url_list") or [""])[0]
+                    au = str(th_auth.get("unique_id") or username or "").strip()
+                    if au and not username:
+                        username = au
+                        channel_info["uniqueId"] = au
+                    if th_auth.get("sec_uid") and not sec_uid:
+                        sec_uid = str(th_auth.get("sec_uid"))
+                    if th_auth.get("follower_count") and not channel_info.get("followers"):
+                        channel_info["followers"] = int(th_auth.get("follower_count") or 0)
+                    if th_auth.get("aweme_count") and not channel_info.get("videoCount"):
+                        channel_info["videoCount"] = int(th_auth.get("aweme_count") or 0)
+                    if th_auth.get("nickname") and (not channel_info.get("nickname") or channel_info.get("nickname") == username):
+                        channel_info["nickname"] = str(th_auth.get("nickname"))
+                        check_user_info["screen_name"] = str(th_auth.get("nickname"))
+                    single_item = {
+                        "id": str(th_aw.get("aweme_id") or th_aw.get("id")),
+                        "group_id": str(th_aw.get("group_id") or ""),
+                        "desc": _extract_aweme_desc(th_aw),
+                        "createTime": th_aw.get("create_time") or 0,
+                        "duration": th_vid.get("duration") or 0,
+                        "quality": _extract_aweme_quality_label(th_vid),
+                        "region": str(th_aw.get("region") or channel_info.get("region") or "US").upper(),
+                        "video": th_vid,
+                        "cover_url": th_cov,
+                        "play_count": th_stat.get("play_count") or 0,
+                        "digg_count": th_stat.get("digg_count") or 0,
+                        "comment_count": th_stat.get("comment_count") or 0,
+                        "share_count": th_stat.get("share_count") or 0,
+                        "collect_count": th_stat.get("collect_count") or 0,
+                        "is_nff_or_nr": bool(th_aw.get("is_nff_or_nr")),
+                        "status": th_aw.get("status") if isinstance(th_aw.get("status"), dict) else {},
+                        "author": {
+                            "id": str(th_auth.get("uid") or ""),
+                            "uniqueId": au,
+                            "nickname": th_auth.get("nickname") or au,
+                            "avatarLarger": th_av,
+                        },
+                    }
+                    # Nếu là bài trùng với group_id khác mà chưa có thông tin bài gốc, đọc thêm 1 request lẻ của bài gốc
+                    th_gid = str(th_aw.get("group_id") or "").strip()
+                    if th_gid and th_gid not in ("0", "None", "null") and th_gid != str(single_item["id"]):
+                        o_cache = _load_origin_meta_cache()
+                        p_ref = _load_persistent_groupid_cache()
+                        if th_gid not in o_cache and th_gid not in p_ref:
+                            try:
+                                orig_map = _fetch_tikhub_multi_awemes([th_gid])
+                                orig_aw = orig_map.get(th_gid)
+                                if isinstance(orig_aw, dict):
+                                    orig_au = orig_aw.get("author") if isinstance(orig_aw.get("author"), dict) else {}
+                                    orig_v = orig_aw.get("video") if isinstance(orig_aw.get("video"), dict) else {}
+                                    _cache_and_collect_awemes([orig_aw], {})
+                                    with _ORIGIN_META_CACHE_LOCK:
+                                        o_cache[th_gid] = {
+                                            "author_uid": str(orig_au.get("uid") or ""),
+                                            "author_unique_id": str(orig_au.get("unique_id") or ""),
+                                            "dur_s": float(orig_v.get("duration") or 0) / 1000.0,
+                                            "data_size": int(((orig_v.get("play_addr") or {}) if isinstance(orig_v.get("play_addr"), dict) else {}).get("data_size") or 0),
+                                            "ts": int(time.time()),
+                                        }
+                                        _save_origin_meta_cache()
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+
+        if single_item is None:
+            single_item = fallback_target_item
+        if single_item is None:
+            try:
+                r_wm = requests.get("https://www.tikwm.com/api/", params={"url": target_vid}, timeout=6).json()
+                wm_d = r_wm.get("data") or {}
+                if wm_d.get("id"):
+                    au = (wm_d.get("author") or {}).get("unique_id") or username
+                    single_item = {
+                        "id": str(wm_d.get("id")),
+                        "desc": wm_d.get("title") or "",
+                        "createTime": wm_d.get("create_time") or 0,
+                        "duration": wm_d.get("duration") or 0,
+                        "region": wm_d.get("region") or channel_info.get("region") or "US",
+                        "cover_url": wm_d.get("origin_cover") or wm_d.get("cover") or "",
+                        "play_count": wm_d.get("play_count") or 0,
+                        "digg_count": wm_d.get("digg_count") or 0,
+                        "comment_count": wm_d.get("comment_count") or 0,
+                        "share_count": wm_d.get("share_count") or 0,
+                        "collect_count": wm_d.get("collect_count") or 0,
+                        "is_nff_or_nr": bool(wm_d.get("is_nff_or_nr")),
+                        "author": {
+                            "uniqueId": au,
+                            "nickname": (wm_d.get("author") or {}).get("nickname") or au,
+                            "avatarLarger": (wm_d.get("author") or {}).get("avatar") or "",
+                        },
+                    }
+            except Exception:
+                pass
+
+        if single_item is not None:
+            if oembed_restricted:
+                single_item["_oembed_restricted"] = True
+            raw_items = [single_item]
+        else:
+            raw_items = []
+        has_more = False
+        next_cursor = 0
 
     # Trích xuất Avatar & Nickname từ author nếu chưa có
     if not channel_info.get("avatar") and raw_items:
@@ -3309,8 +3334,8 @@ def fetch_channel_info_and_posts(
         sync_items_tikhub_groupid(
             raw_items,
             tkm_cache,
-            sec_uid=sec_uid,
-            unique_id=str(channel_info.get("uniqueId") or username or ""),
+            sec_uid="" if target_vid else sec_uid,
+            unique_id="" if target_vid else str(channel_info.get("uniqueId") or username or ""),
             is_load_more=(max_cursor > 0),
             merge_missing_from_mobile=(not is_self_account and not target_vid),
             max_merged_items=max_videos,
@@ -3330,7 +3355,7 @@ def fetch_channel_info_and_posts(
         and not str(it.get("quality") or "").strip()
         and not _extract_aweme_quality_label(it.get("video"))
     ]
-    if need_qual_items and sec_uid:
+    if need_qual_items and sec_uid and not target_vid:
         qual_src_map: Dict[str, Dict[str, Any]] = {}
         for x_src in (all_fetched_api_items or []):
             if isinstance(x_src, dict):
@@ -3913,6 +3938,8 @@ def fetch_channel_info_and_posts(
     return {
         "success": True,
         "vip_mode": bool(allow_paid_groupid),
+        "single_video_mode": bool(target_vid and max_cursor == 0),
+        "target_video_id": str(target_vid or "") if max_cursor == 0 else "",
         "channel": channel_info,
         "secUid": sec_uid,
         "list": video_list,

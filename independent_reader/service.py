@@ -28,6 +28,39 @@ def username_from_input(value):
     return value
 
 
+def video_target_from_input(value):
+    text=str(value or '').strip()
+    if not text:
+        raise ValueError('Chưa nhập link hoặc ID video.')
+    if re.search(r'https?://(?:vt|vm)\.tiktok\.com/|tiktok\.com/t/',text,re.I):
+        m_url=re.search(r'https?://\S+',text)
+        short_url=m_url.group(0) if m_url else text
+        try:
+            resp=reader.requests.get(short_url,headers={'User-Agent':'Mozilla/5.0'},allow_redirects=True,timeout=8)
+            if getattr(resp,'url','') and 'tiktok.com' in str(resp.url):
+                text=str(resp.url)
+        except Exception as exc:
+            raise ValueError('Không giải mã được link rút gọn TikTok.') from exc
+    m_full=re.search(r'tiktok\.com/@([^/?#]+)/(?:video|photo)/(\d{15,22})',text,re.I)
+    if m_full:
+        return m_full.group(1).strip().lstrip('@'),m_full.group(2)
+    m_vid=re.search(r'/(?:video|photo|v)/(\d{15,22})',text,re.I)
+    if m_vid:
+        return '',m_vid.group(1)
+    if re.fullmatch(r'\d{15,22}',text):
+        return '',text
+    raise ValueError('Link hoặc ID video TikTok không hợp lệ.')
+
+
+def _mobile_host_for_state(state):
+    cookies=state.get('cookies',[])
+    domains={c['domain'] for c in cookies if c['name']=='sessionid'}
+    if 'tiktokv.us' in domains:return 'api16-normal-useast5.tiktokv.us'
+    if 'tiktokv.eu' in domains:return 'api16-core-no1a.tiktokv.eu'
+    if 'tiktokv.com' in domains:return 'api16-normal-c-alisg.tiktokv.com'
+    raise ReadFailure('Chưa có phiên đọc phù hợp. Nạp lại phiên TikTok chính thức trên MuMu.','session_missing')
+
+
 class ProfileLookupFailure(ValueError):
     def __init__(self, message, code='profile_unavailable'):
         super().__init__(message)
@@ -78,12 +111,7 @@ def fetch_raw(value,count=18,cursor=0,state_override=None):
     # making a scan wait for unrelated avatar/profile browser operations.
     with MOBILE_SLOTS:
         state=state_override if state_override is not None else json.loads(STATE_FILE.read_text('utf-8'))
-        cookies=state.get('cookies',[])
-        domains={c['domain'] for c in cookies if c['name']=='sessionid'}
-        if 'tiktokv.us' in domains:host='api16-normal-useast5.tiktokv.us'
-        elif 'tiktokv.eu' in domains:host='api16-core-no1a.tiktokv.eu'
-        elif 'tiktokv.com' in domains:host='api16-normal-c-alisg.tiktokv.com'
-        else:raise ReadFailure('Chưa có phiên đọc phù hợp. Nạp lại phiên TikTok chính thức trên MuMu.','session_missing')
+        host=_mobile_host_for_state(state)
         count=max(1,min(int(count),30));cursor=max(0,int(cursor))
         response=reader.mobile(state,host,'/aweme/v1/aweme/post/',{
             'sec_user_id':profile['secUid'],'count':count,'max_cursor':cursor,'source':0,
@@ -113,6 +141,65 @@ def fetch_raw(value,count=18,cursor=0,state_override=None):
                     'Hồ sơ kênh vẫn đọc được; đây không phải lỗi reader hay hết phiên.', 'geo_restricted')
             raise ReadFailure('TikTok không trả video công khai; có thể kênh riêng tư hoặc lượt đọc bị giới hạn.','target_unavailable')
         return {'profile':profile,'data':data}
+
+
+def fetch_video_raw(value,state_override=None):
+    username_hint,video_id=video_target_from_input(value)
+    with MOBILE_SLOTS:
+        state=state_override if state_override is not None else json.loads(STATE_FILE.read_text('utf-8'))
+        host=_mobile_host_for_state(state)
+        response=reader.mobile(state,host,'/aweme/v1/aweme/detail/',{'aweme_id':video_id})
+        try:data=response.json()
+        except ValueError:raise ReadFailure(f'TikTok không trả dữ liệu cho video {video_id} (HTTP {response.status_code}).') from None
+        if response.status_code!=200 or data.get('status_code')!=0:
+            raise ReadFailure(f"TikTok từ chối đọc video {video_id} (HTTP {response.status_code}, mã {data.get('status_code')}).")
+        aw=data.get('aweme_detail')
+        if not isinstance(aw,dict) or not (aw.get('aweme_id') or aw.get('id')):
+            raise ReadFailure('Video không tồn tại, đang để riêng tư hoặc không khả dụng trên TikTok.','target_unavailable')
+        if aw.get('group_id') is None:
+            raise ReadFailure('Dữ liệu video thiếu group_id; chưa thể kết luận trùng.','incomplete_data')
+        aid=str(aw.get('aweme_id') or aw.get('id') or video_id)
+        gid=str(aw.get('group_id') or '')
+        extra_by_id={}
+        if gid and gid not in ('0','None','null') and gid!=aid:
+            try:
+                orig_resp=reader.mobile(state,host,'/aweme/v1/aweme/detail/',{'aweme_id':gid})
+                if orig_resp.status_code==200:
+                    orig_data=orig_resp.json()
+                    orig_aw=orig_data.get('aweme_detail') if isinstance(orig_data,dict) else None
+                    if isinstance(orig_aw,dict) and (orig_aw.get('aweme_id') or orig_aw.get('id')):
+                        extra_by_id[gid]=orig_aw
+            except Exception:
+                pass
+    author=aw.get('author') if isinstance(aw.get('author'),dict) else {}
+    author_uname=str(author.get('unique_id') or username_hint or '').lstrip('@').strip()
+    # Viewer params in reader.py default to VN, so single-video author.region is not account country.
+    author.pop('region',None)
+    author.pop('account_region',None)
+    profile=None
+    if author_uname:
+        try:
+            profile=resolve(author_uname)
+        except Exception:
+            profile=None
+    if not isinstance(profile,dict) or not profile.get('secUid'):
+        av=((author.get('avatar_larger') or author.get('avatar_medium') or author.get('avatar_thumb') or {}).get('url_list') or [''])[0]
+        profile={
+            'username':author_uname or str(author.get('uid') or 'tiktok'),
+            'uid':str(author.get('uid') or author.get('id') or ''),
+            'secUid':str(author.get('sec_uid') or ''),
+            'nickname':str(author.get('nickname') or author_uname or ''),
+            'avatar':av,
+            'followers':int(author.get('follower_count') or 0),
+            'videoCount':int(author.get('aweme_count') or 0),
+        }
+    return {
+        'profile':profile,
+        'data':{'aweme_list':[aw],'has_more':False,'max_cursor':0},
+        'extra_by_id':extra_by_id,
+        'single_video':True,
+        'target_video_id':aid,
+    }
 
 
 def load(value,count=18,cursor=0):

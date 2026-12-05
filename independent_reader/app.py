@@ -49,13 +49,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(200,{'success':True,'profile':profile})
                 except Exception:
                     return self.respond(503,{'success':False,'error':'Profile unavailable'})
-            if self.path=='/internal/channel':
+            if self.path in ('/internal/channel','/internal/video'):
+                is_video = (self.path == '/internal/video')
                 try:
                     length=int(self.headers.get('Content-Length','0'))
                     if not 0<length<=4096:raise ValueError('Invalid input')
                     data=json.loads(self.rfile.read(length))
-                    service.username_from_input(data.get('query',''))
-                    result=service.fetch_raw(data['query'],data.get('count',18),data.get('cursor',0))
+                    if is_video:
+                        service.video_target_from_input(data.get('query',''))
+                        result=service.fetch_video_raw(data['query'])
+                    else:
+                        service.username_from_input(data.get('query',''))
+                        result=service.fetch_raw(data['query'],data.get('count',18),data.get('cursor',0))
                     MANAGER.read_success();return self.respond(200,{'success':True,**result})
                 except service.ProfileLookupFailure as e:
                     return self.respond(404 if e.code == 'profile_not_found' else 400,

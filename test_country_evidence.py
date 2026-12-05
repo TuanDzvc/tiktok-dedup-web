@@ -47,6 +47,23 @@ class SharedCacheTests(unittest.TestCase):
         self.assertEqual(core_dedup._get_cached_account_country('', '7493008561440261166'), '')
         self.assertEqual(core_dedup._get_cached_account_country('unknownfixture'), '')
 
+    def test_groupid_cache_never_replays_stale_author_region(self):
+        fake_cache = {
+            '7715442852548939021': {
+                'group_id': '7715442852548939021',
+                'region': 'US',
+                'author_region': 'VN',
+                'author_country_source': 'author_profile',
+                'ts': 1796450983,
+            }
+        }
+        items = [{'id': '7715442852548939021', 'aweme_id': '7715442852548939021'}]
+        with patch.object(core_dedup, '_load_persistent_groupid_cache', return_value=fake_cache), \
+             patch.object(core_dedup, '_save_persistent_groupid_cache'):
+            core_dedup.sync_items_tikhub_groupid(items, {}, sec_uid='', unique_id='')
+        self.assertNotIn('author_region', items[0])
+        self.assertEqual(country_evidence(items), ('', ''))
+
     def test_account_check_rescans_country_live_instead_of_using_cache(self):
         core_dedup._set_cached_account_country('netflixfixture', '7493008561440261166', 'US', 'author_profile')
         response = Mock(status_code=200,content=b'json')
