@@ -2860,6 +2860,27 @@ def fetch_channel_info_and_posts(
         except Exception:
             pass
 
+    # TikTok can reject the cloud IP even when a channel is public. Verify the
+    # profile through the paid provider before treating those SSR codes as final.
+    if (not is_self_account and not sec_uid and not target_vid and allow_paid_groupid
+            and username and (os.getenv('IS_CLOUD') or os.getenv('RENDER'))):
+        profile = _fetch_tikhub_scan_profile(username, scan_cost_ctx)
+        if profile:
+            uid = str(profile['uid'])
+            sec_uid = str(profile['sec_uid'])
+            nickname = str(profile.get('nickname') or username)
+            created = decode_snowflake_timestamp(uid) or channel_info['createDate']
+            channel_info.update(nickname=nickname, avatar=_first_avatar_url(profile) or channel_info['avatar'],
+                                followers=int(profile.get('follower_count') or 0), createDate=created)
+            check_user_info.update(uid=uid, screen_name=nickname, create_date=created)
+            if profile.get('aweme_count') is not None:
+                channel_info['videoCount'] = int(profile['aweme_count'])
+                ssr_video_count_known = True
+            is_private_account = bool(profile.get('secret'))
+            check_user_info['is_private_account'] = is_private_account
+            detected_account_country = next((valid_country(profile.get(key))
+                for key in ('region', 'country', 'account_region') if valid_country(profile.get(key))), '')
+
     # Nếu TikTok SSR đã xác nhận rõ tài khoản không tồn tại hoặc đã bị đình chỉ (10202, 10203, 10204, 10221, 10223) -> trả kết quả ngay ~0.8s, không chạy Playwright
     if not is_self_account and not sec_uid and not target_vid and ssr_status_code in (10202, 10203, 10204, 10221, 10223):
         print(f"[CheckDupWeb] @{username}: TikTok SSR trả mã {ssr_status_code} (không tồn tại / bị cấm) -> dừng ngay, bỏ qua Playwright")
@@ -3990,6 +4011,32 @@ def restore_tikhub_country_cache(results) -> int:
 
 # Simultaneous scans for one UID share the same paid result. Other accounts can run in parallel.
 _TIKHUB_COUNTRY_LOCKS = tuple(threading.Lock() for _ in range(64))
+
+
+def _fetch_tikhub_scan_profile(username, cost):
+    key = _get_tikhub_api_key()
+    if not key:
+        return None
+    try:
+        response = requests.get(
+            'https://api.tikhub.io/api/v1/tiktok/app/v3/handler_user_profile',
+            params={'unique_id': username},
+            headers={'Authorization': f'Bearer {key}', 'Accept': 'application/json'},
+            timeout=(3, 10), allow_redirects=False,
+        )
+        if response.status_code != 200:
+            return None
+        cost['api_calls'] += 1
+        cost['cost_usd'] = round(cost['cost_usd'] + 0.001, 6)
+        body = response.json()
+        user = (body.get('data') or {}).get('user') if body.get('code') == 200 else None
+        if (isinstance(user, dict)
+                and str(user.get('unique_id') or '').lower() == username.lower()
+                and str(user.get('uid') or '').isdigit() and user.get('sec_uid')):
+            return user
+    except (requests.RequestException, ValueError, AttributeError):
+        pass
+    return None
 
 
 TIKHUB_COUNTRY_COST_USD = 0.001
