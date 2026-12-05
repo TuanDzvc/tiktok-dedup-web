@@ -2297,6 +2297,77 @@ async def client_mail_cloud_owner(req: Request, call_next):
         if len(body) > 2_000_000:
             return JSONResponse(status_code=413, content={'success':False,'error':'Dữ liệu quá lớn.'})
         headers = {key:req.headers[key] for key in ('authorization','content-type','x-mail-worker-token','x-mail-worker-id') if key in req.headers}
+        def _inject_dev_fields(snapshot_obj):
+            if isinstance(snapshot_obj, dict) and os.name == 'nt':
+                from dev_mail_worker import LOCAL_RECOVERY_RUNNER, current_dev_id
+                if 'workers' in snapshot_obj:
+                    snapshot_obj['dev_available'] = True
+                    snapshot_obj['dev_worker_id'] = current_dev_id()
+                snapshot_obj = LOCAL_RECOVERY_RUNNER.merge_snapshot(snapshot_obj)
+            return snapshot_obj
+        if os.name == 'nt':
+            from dev_mail_worker import LOCAL_RECOVERY_RUNNER, current_dev_id
+            if req.method == 'POST' and req.url.path == '/api/outlook-oauth/worker/event':
+                worker_id = str(req.headers.get('x-mail-worker-id') or '')
+                if LOCAL_RECOVERY_RUNNER.matches_worker(worker_id):
+                    try:
+                        event_body = json.loads(body or b'{}')
+                    except Exception:
+                        event_body = {}
+                    try:
+                        res = await run_in_threadpool(
+                            LOCAL_RECOVERY_RUNNER.handle_event,
+                            worker_id,
+                            str(req.headers.get('x-mail-worker-token') or ''),
+                            event_body if isinstance(event_body, dict) else {},
+                        )
+                        return JSONResponse(content=res, headers={'Cache-Control':'no-store'})
+                    except PermissionError as exc:
+                        return JSONResponse(status_code=403, content={'success':False,'error':str(exc)})
+            if req.method == 'POST' and req.url.path == '/api/outlook-oauth/stop' and _is_strict_tuandzvcc(_extract_vip_user(req)):
+                if LOCAL_RECOVERY_RUNNER.is_running():
+                    def stop_local():
+                        LOCAL_RECOVERY_RUNNER.stop()
+                        try:
+                            st = requests.get(RENDER_SYNC_BASE + '/api/outlook-oauth/state', headers=headers, timeout=30)
+                            snap = st.json() if st.status_code == 200 else _mail_readonly_snapshot('')
+                        except Exception:
+                            snap = _mail_readonly_snapshot('')
+                        return JSONResponse(content=_inject_dev_fields(snap), headers={'Cache-Control':'no-store'})
+                    return await run_in_threadpool(stop_local)
+            if req.method == 'POST' and req.url.path == '/api/outlook-oauth/start' and _is_strict_tuandzvcc(_extract_vip_user(req)):
+                try:
+                    req_payload = json.loads(body or b'{}')
+                except Exception:
+                    req_payload = {}
+                target_wid = str((req_payload or {}).get('worker_id') or '') if isinstance(req_payload, dict) else ''
+                is_dev_target = isinstance(req_payload, dict) and (
+                    bool(req_payload.get('is_dev')) or target_wid in ('', '__dev__', current_dev_id())
+                )
+                if isinstance(req_payload, dict) and req_payload.get('mode') == 'change_recovery' and is_dev_target:
+                    local_origin = f"http://127.0.0.1:{req.url.port or 8000}"
+                    def start_local_recovery():
+                        try:
+                            st = requests.get(RENDER_SYNC_BASE + '/api/outlook-oauth/state', headers=headers, timeout=30)
+                            if st.status_code != 200:
+                                return JSONResponse(status_code=st.status_code, content={'success':False,'error':'Không đọc được danh sách mail từ Render để chạy trên PC dev.'})
+                            snap = st.json()
+                        except requests.RequestException:
+                            return JSONResponse(status_code=503, content={'success':False,'error':'Chưa kết nối được danh sách mail trên Render.'})
+                        try:
+                            merged = LOCAL_RECOVERY_RUNNER.start(
+                                snap,
+                                req_payload,
+                                local_origin,
+                                req.headers.get('authorization', ''),
+                                RENDER_SYNC_BASE,
+                                BASE_DIR,
+                            )
+                            return JSONResponse(content=_inject_dev_fields(merged), headers={'Cache-Control':'no-store'})
+                        except ValueError as exc:
+                            return JSONResponse(status_code=400, content={'success':False,'error':str(exc)[:220]})
+                    return await run_in_threadpool(start_local_recovery)
+                LOCAL_RECOVERY_RUNNER.clear_finished()
         def forward():
             try:
                 target=RENDER_SYNC_BASE + req.url.path + ('?'+req.url.query if req.url.query else '')
@@ -2305,7 +2376,7 @@ async def client_mail_cloud_owner(req: Request, call_next):
                         and req.url.path == '/api/outlook-oauth/state'
                         and _is_strict_tuandzvcc(_extract_vip_user(req))):
                     try:
-                        return JSONResponse(content=_mail_readonly_snapshot(req.query_params.get('folder','')),
+                        return JSONResponse(content=_inject_dev_fields(_mail_readonly_snapshot(req.query_params.get('folder',''))),
                             headers={'Cache-Control':'no-store'})
                     except Exception:
                         return JSONResponse(status_code=503, content={'success':False,
@@ -2314,18 +2385,39 @@ async def client_mail_cloud_owner(req: Request, call_next):
                 content = response.content
                 if response.status_code == 200 and _is_strict_tuandzvcc(_extract_vip_user(req)) and 'application/json' in response.headers.get('content-type',''):
                     snapshot = response.json()
-                    if isinstance(snapshot, dict) and 'workers' in snapshot:
-                        snapshot['dev_available'] = os.name == 'nt'
-                        if snapshot['dev_available']:
-                            from dev_mail_worker import current_dev_id
-                            snapshot['dev_worker_id'] = current_dev_id()
+                    if req.method == 'POST' and req.url.path == '/api/outlook-oauth/start' and body:
+                        try:
+                            req_payload = json.loads(body)
+                        except Exception:
+                            req_payload = {}
+                        if isinstance(req_payload, dict) and req_payload.get('mode') == 'change_recovery' and isinstance(snapshot, dict):
+                            req_ids = {str(x) for x in (req_payload.get('row_ids') or [])}
+                            rows_list = snapshot.get('rows') if isinstance(snapshot.get('rows'), list) else []
+                            queued_old = any(
+                                (not req_ids or str(r.get('row_id')) in req_ids) and r.get('status') == 'Chờ worker'
+                                for r in rows_list if isinstance(r, dict)
+                            )
+                            if queued_old:
+                                try:
+                                    requests.post(RENDER_SYNC_BASE + '/api/outlook-oauth/stop', headers=headers, data=b'{}', timeout=15)
+                                except Exception:
+                                    pass
+                                return JSONResponse(
+                                    status_code=409,
+                                    content={
+                                        'success': False,
+                                        'error': 'Server Render (checktiktok.site) chưa cập nhật code Đổi mail khôi phục mới — đã tự hủy lệnh để tránh chạy nhầm sang OAuth. Cần push/deploy lên Render trước!',
+                                    },
+                                )
+                    if isinstance(snapshot, dict) and ('workers' in snapshot or 'rows' in snapshot):
+                        snapshot = _inject_dev_fields(snapshot)
                         content = json.dumps(snapshot, ensure_ascii=False).encode('utf-8')
                 return Response(content,status_code=response.status_code,headers={**safe_headers,'Cache-Control':'no-store'})
             except requests.RequestException:
                 if (req.method == 'GET' and req.url.path == '/api/outlook-oauth/state'
                         and _is_strict_tuandzvcc(_extract_vip_user(req))):
                     try:
-                        return JSONResponse(content=_mail_readonly_snapshot(req.query_params.get('folder','')),
+                        return JSONResponse(content=_inject_dev_fields(_mail_readonly_snapshot(req.query_params.get('folder',''))),
                             headers={'Cache-Control':'no-store'})
                     except Exception:
                         pass

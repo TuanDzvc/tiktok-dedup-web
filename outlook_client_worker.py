@@ -8,9 +8,26 @@ from mail_worker_messages import localize_mail_message
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 from pathlib import Path
+
+_RECOVERY_SUFFIX_RE = re.compile(r'^[a-z0-9._-]{1,40}$')
+_RECOVERY_DOMAIN = 'fviainboxes.com'
+
+
+def _build_recovery_address(email: str, suffix: str) -> str:
+    clean_suffix = str(suffix or '').strip().lower()
+    if not _RECOVERY_SUFFIX_RE.fullmatch(clean_suffix):
+        return ''
+    match = re.match(r'^([a-z0-9._-]+)@[^@\s]+$', str(email or '').strip(), re.I)
+    if not match:
+        return ''
+    local = (match.group(1) + clean_suffix).lower()
+    if len(local) > 64 or local.startswith('.') or local.endswith('.') or '..' in local:
+        return ''
+    return f'{local}@{_RECOVERY_DOMAIN}'
 
 from youtube_monitor import CloudStore, MonitorError
 from outlook_web_engine import CLIENT_ID, FP_BROWSER_URL, FP_BROWSER_SHA256, FP_BROWSER_VERSION, verify_saved_refresh_token
@@ -86,11 +103,13 @@ class ClientMailWorker:
         for job in jobs:
             if job['status']=='running' and self.clock()-job.get('last_seen',0)>90:
                 job['status']='lost'
+                job['status_applied']=False
             row=self.service._find_row_unlocked(job['folder'],job['row_id'])
             if row is not None:
                 row['active_running']=job['status']=='running'
-                if job['status']=='lost':row['status']='Mất kết nối worker'
-                elif job['status']=='cancelled':row['status']='Đã dừng'
+                if job['status'] in ('lost','cancelled') and not job.get('status_applied'):
+                    row['status']='Mất kết nối worker' if job['status']=='lost' else 'Đã dừng'
+                    job['status_applied']=True
         self.service._total_count=len(jobs)
         self.service._done_count=sum(j['status'] not in ('queued','running') for j in jobs)
         self.service._ok_count=sum(j['status']=='done' for j in jobs)
@@ -111,8 +130,29 @@ class ClientMailWorker:
             rows=self.state['folders'].get(folder,[])
             requested=set(payload.get('row_ids') or [])
             targets=[r for r in rows if (r['row_id'] in requested if requested else r.get('checked'))]
-            if payload.get('mode')=='retry_failed':targets=[r for r in rows if r.get('status') not in ('OK','Chờ chạy')]
+            mode=str(payload.get('mode') or 'ids').strip()
+            if mode=='retry_failed':
+                targets=[r for r in rows if r.get('status') not in ('OK','Đã đổi KP','Chờ chạy')]
             if not targets:raise ValueError('Tích chọn ít nhất một mail để chạy.')
+
+            change_targets={}
+            if mode=='change_recovery':
+                suffix=str(payload.get('recovery_suffix') or '').strip().lower()
+                if not _RECOVERY_SUFFIX_RE.fullmatch(suffix):
+                    raise ValueError('Điền hậu tố hợp lệ trong Cài đặt trước khi chạy Đổi mail khôi phục.')
+                filtered=[]
+                for row in targets:
+                    new_rec=_build_recovery_address(row.get('email',''),suffix)
+                    if not new_rec:
+                        raise ValueError(f"Email {row.get('email','')} kết hợp hậu tố tạo thành địa chỉ không hợp lệ.")
+                    if new_rec==str(row.get('recovery_email') or '').strip().lower():
+                        continue
+                    change_targets[row['row_id']]=new_rec
+                    filtered.append(row)
+                if not filtered:
+                    raise ValueError('Các tài khoản đã chọn đều đang dùng đúng mail khôi phục này rồi.')
+                targets=filtered
+
             settings=self.state.get('settings') or {}
             proxies=self.service._parsed_proxies(settings.get('proxies_text',''))
             batch=secrets.token_hex(12)
@@ -127,13 +167,19 @@ class ClientMailWorker:
                         previous['status']='cancelled'
                 if proxies and not row.get('proxy'):row['proxy']=proxies[index%len(proxies)]
                 jid=secrets.token_hex(16)
-                jobs[jid]={'id':jid,'batch_id':batch,'worker_id':wid,'folder':folder,'row_id':row['row_id'],
+                job_entry={'id':jid,'batch_id':batch,'worker_id':wid,'folder':folder,'row_id':row['row_id'],
+                    'mode':'change_recovery' if mode=='change_recovery' else 'oauth',
                     'status':'queued','created_at':self.clock(),'last_seen':self.clock(),'lease':secrets.token_urlsafe(24),
                     'timeout':max(60,min(600,int(settings.get('timeout') or 240))),
                     'show_browser':bool(settings.get('show_browser',True))}
-                row['status']='Chờ worker';row['active_running']=False
+                if mode=='change_recovery':
+                    job_entry['new_recovery_email']=change_targets[row['row_id']]
+                jobs[jid]=job_entry
+                row['status']='Chờ đổi KP' if mode=='change_recovery' else 'Chờ worker'
+                row['active_running']=False
             self.service._save_unlocked()
-            self.service._add_log('Đã gửi '+str(len(targets))+' mail đến worker máy khách. Server không mở trình duyệt.','summary')
+            action_label='đổi mail khôi phục' if mode=='change_recovery' else 'chạy'
+            self.service._add_log('Đã gửi '+str(len(targets))+' mail ('+action_label+') đến worker máy khách. Server không mở trình duyệt.','summary')
         return self.service.get_snapshot()
 
     def stop(self):
@@ -195,38 +241,58 @@ class ClientMailWorker:
                 if job.get('account_fingerprint')!=fingerprint:raise ValueError('Mail đã bị sửa trong lúc chạy; không lưu token nhầm tài khoản.')
                 before=copy.deepcopy(self.state)
                 token_value=str(body.get('refresh_token') or '')
-                if body.get('ok') and 20<=len(token_value)<=16000:
+                job_mode=str(job.get('mode') or 'oauth')
+                reasons={
+                    'runtime':'Không chuẩn bị được Chromium trên máy khách',
+                    'browser_start':'Windows không khởi động được Chromium',
+                    'browser_policy_blocked':'Windows chặn Chromium; không có Microsoft Edge đã xác thực để dự phòng',
+                    'browser_exited':'Chromium tự thoát trước khi mở cổng điều khiển',
+                    'browser_start_timeout':'Chromium chưa mở cổng điều khiển sau 20 giây',
+                    'cdp_connect':'Không kết nối được cổng điều khiển Chromium',
+                    'oauth_setup':'Lỗi khởi tạo OAuth trước khi đăng nhập',
+                    'microsoft_login':'Lỗi trong luồng đăng nhập Microsoft',
+                    'recovery_change_failed':'Chưa hoàn tất đổi mail khôi phục trên Microsoft',
+                    'verification_timeout':'Hết thời gian chờ đăng nhập/xác minh',
+                    'recovery_code_rejected':'Microsoft từ chối mã xác minh; cần yêu cầu mã mới đúng phiên đăng nhập',
+                }
+                def format_failure(default_msg):
+                    msg=reasons.get(body.get('failure_code'),default_msg)
+                    details=[]
+                    if str(body.get('failure_line') or '').isdigit():details.append('dòng '+str(body['failure_line']))
+                    if isinstance(body.get('browser_exit'),int):details.append('exit '+str(body['browser_exit']))
+                    if isinstance(body.get('native_error'),int):details.append('Windows '+str(body['native_error']))
+                    return msg+(' ('+', '.join(details)+')' if details else '')
+                if job_mode=='change_recovery':
+                    expected_rec=str(job.get('new_recovery_email') or '').strip().lower()
+                    actual_rec=str(body.get('recovery_email') or '').strip().lower()
+                    if body.get('ok') and expected_rec and actual_rec==expected_rec and expected_rec.endswith('@'+_RECOVERY_DOMAIN):
+                        if 20<=len(token_value)<=16000:
+                            verified,_=self.verify_token(token_value,CLIENT_ID,row.get('proxy') or '')
+                            if verified:row.update(oauth2_token=token_value,client_id=CLIENT_ID)
+                        row.update(recovery_email=expected_rec,status='OK' if row.get('oauth2_token') else 'Đã đổi KP',checked=False,active_running=False)
+                        job['status']='done'
+                    else:
+                        reason=format_failure('Đổi mail khôi phục thất bại')
+                        row.update(status=reason,active_running=False)
+                        job['status']='error'
+                elif body.get('ok') and 20<=len(token_value)<=16000:
                     verified,_ = self.verify_token(token_value,CLIENT_ID,row.get('proxy') or '')
                     if not verified:raise ValueError('Token chưa vượt qua kiểm tra đọc Mail.Read trên web.')
                     row.update(oauth2_token=token_value,client_id=CLIENT_ID,status='OK',checked=False,active_running=False)
                     if body.get('recovery_email'):row['recovery_email']=str(body['recovery_email'])[:254]
                     job['status']='done'
                 else:
-                    reasons={
-                        'runtime':'Không chuẩn bị được Chromium trên máy khách',
-                        'browser_start':'Windows không khởi động được Chromium',
-                        'browser_policy_blocked':'Windows chặn Chromium; không có Microsoft Edge đã xác thực để dự phòng',
-                        'browser_exited':'Chromium tự thoát trước khi mở cổng điều khiển',
-                        'browser_start_timeout':'Chromium chưa mở cổng điều khiển sau 20 giây',
-                        'cdp_connect':'Không kết nối được cổng điều khiển Chromium',
-                        'oauth_setup':'Lỗi khởi tạo OAuth trước khi đăng nhập',
-                        'microsoft_login':'Lỗi trong luồng đăng nhập Microsoft',
-                        'verification_timeout':'Hết thời gian chờ đăng nhập/xác minh',
-                        'recovery_code_rejected':'Microsoft từ chối mã xác minh; cần yêu cầu mã mới đúng phiên đăng nhập',
-                    }
-                    reason=reasons.get(body.get('failure_code'),'Worker lỗi; chưa nhận được chi tiết từ bản cũ')
-                    details=[]
-                    if str(body.get('failure_line') or '').isdigit():details.append('dòng '+str(body['failure_line']))
-                    if isinstance(body.get('browser_exit'),int):details.append('exit '+str(body['browser_exit']))
-                    if isinstance(body.get('native_error'),int):details.append('Windows '+str(body['native_error']))
-                    if details:reason+=' ('+', '.join(details)+')'
+                    reason=format_failure('Worker lỗi; chưa nhận được chi tiết từ bản cũ')
                     row.update(status=reason,active_running=False)
                     job['status']='error'
                 try:self.service._save_unlocked()
                 except Exception:
                     self.service._state=before
                     raise
-                self.service._add_log('Worker hoàn tất một mail: '+('OK' if job['status']=='done' else reason),'summary')
+                if job_mode=='change_recovery':
+                    self.service._add_log('Đổi mail KP '+str(row.get('email') or '')+': '+(('→ '+str(row.get('recovery_email') or '')) if job['status']=='done' else reason),'ok' if job['status']=='done' else 'err')
+                else:
+                    self.service._add_log('Worker hoàn tất một mail: '+('OK' if job['status']=='done' else reason),'summary')
                 self.refresh_status()
             return {'success':True,'cancel':False}
 

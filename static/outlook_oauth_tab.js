@@ -2,6 +2,23 @@
 (() => {
     const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const byId = (id) => document.getElementById(id);
+    const recoverySuffixKey = 'tikflow_mail_recovery_preview_suffix';
+    const recoveryDomain = 'fviainboxes.com';
+    const validRecoverySuffix = /^[a-z0-9._-]{0,40}$/i;
+    let recoverySuffix = '';
+    try {
+        const savedSuffix = localStorage.getItem(recoverySuffixKey) || '';
+        if (validRecoverySuffix.test(savedSuffix)) recoverySuffix = savedSuffix;
+    } catch (_) {}
+
+    function previewRecoveryAddress(email, suffix) {
+        if (!suffix || !validRecoverySuffix.test(suffix)) return '';
+        const original = String(email || '').trim().match(/^([a-z0-9._-]+)@[^@\s]+$/i);
+        if (!original) return '';
+        const local = (original[1] + suffix).toLowerCase();
+        if (local.length > 64 || local.startsWith('.') || local.endsWith('.') || local.includes('..')) return '';
+        return local + '@' + recoveryDomain;
+    }
 
     function isTuandzvcc() {
         const u = (typeof currentVipUser !== 'undefined' && currentVipUser) ? currentVipUser : window.currentVipUser;
@@ -50,8 +67,31 @@
                     <button type="button" id="omDownloadWorker" class="rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3 py-2 text-xs font-bold text-white">⬇ Tải worker máy khách (.bat)</button>
                     <select id="omWorkerSelect" aria-label="Máy chạy trình duyệt Mail" class="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-xs text-slate-200"><option value="">Chọn máy chạy</option></select>
                     <button type="button" id="omRevokeWorker" title="Xóa phiên khỏi danh sách và dừng công việc trên phiên đó" class="rounded-lg border border-rose-500/50 bg-rose-950 px-3 py-2 text-xs text-rose-200">🗑 Xóa phiên worker</button>
+                    <button type="button" id="omRecoverySettingsOpen" class="ml-auto order-last rounded-lg border border-sky-500/50 bg-sky-900/70 px-3 py-2 text-xs font-bold text-sky-100 hover:bg-sky-800">
+                        <i class="fa-solid fa-gear" aria-hidden="true"></i> Cài đặt
+                    </button>
                     <span id="omWorkerStatus" class="text-xs text-slate-300">Mở .bat trong máy khách/máy ảo muốn chạy. Server không mở Chrome.</span>
                 </div>
+                <dialog id="omRecoverySettingsDialog" aria-labelledby="omRecoverySettingsTitle"
+                    class="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-slate-600 bg-[#16181d] p-0 text-slate-100 shadow-2xl backdrop:bg-black/60">
+                    <form id="omRecoveryPreviewForm" class="space-y-4 p-5">
+                        <div class="flex items-center justify-between gap-2">
+                            <h2 id="omRecoverySettingsTitle" class="font-extrabold">Cài đặt email khôi phục</h2>
+                            <button type="button" id="omRecoverySettingsClose" aria-label="Đóng" class="rounded-lg bg-slate-800 px-2.5 py-1 hover:bg-slate-700">×</button>
+                        </div>
+                        <label for="omRecoveryPreviewSuffix" class="block text-xs font-semibold">Hậu tố</label>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input id="omRecoveryPreviewSuffix" type="text" maxlength="40" autocomplete="off" spellcheck="false"
+                                value="${esc(recoverySuffix)}" placeholder="tuandzvcc"
+                                class="min-w-0 flex-1 rounded border border-slate-600 bg-slate-950 px-2 py-1.5 font-mono text-xs text-white">
+                            <span class="font-mono text-xs text-slate-400">@${recoveryDomain}</span>
+                        </div>
+                        <p class="text-xs text-slate-400">Lưu hậu tố để bot tự tạo mail khôi phục mới (&lt;tên_mail&gt;&lt;hậu_tố&gt;@fviainboxes.com) khi bấm <b>Đổi mail khôi phục</b>. Cột RecoverEmail chỉ đổi sau khi bot chạy xong.</p>
+                        <div class="flex justify-end">
+                            <button type="submit" id="omRecoveryPreviewSave" class="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-500">Lưu</button>
+                        </div>
+                    </form>
+                </dialog>
                 <div class="grid grid-cols-1 xl:grid-cols-[330px_minmax(0,1fr)] gap-4 items-stretch">
                     <!-- LEFT SIDEBAR (stretches full height to match right workspace) -->
                     <div class="flex flex-col gap-3 h-full">
@@ -117,6 +157,7 @@
                             </div>
 
                             <div class="flex flex-wrap items-center gap-1.5">
+                                <button type="button" id="omBtnChangeRecovery" disabled class="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-sky-400/50 text-xs font-extrabold text-white shadow transition">Đổi mail khôi phục</button>
                                 <button type="button" id="omBtnStart" disabled class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-emerald-400/50 text-xs font-extrabold text-white shadow transition">▶ Bắt Đầu</button>
                                 <button type="button" id="omBtnStop" disabled class="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:cursor-not-allowed border border-rose-400/50 text-xs font-extrabold text-white transition">⏹ Dừng Lại</button>
                                 <button type="button" id="omBtnRetryFailed" disabled class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:cursor-not-allowed border border-slate-500 text-xs font-bold text-slate-100 transition">↻ Chạy lại Lỗi</button>
@@ -288,7 +329,7 @@
         const hasChecked = checkedRows.length > 0;
         const hasCheckedWithToken = checkedRows.some((r) => Boolean(r.oauth2_token));
         const allChecked = vis.length > 0 && checkedRows.length === vis.length;
-        const hasFailed = (omState.rows || []).some((r) => !['OK', 'Chờ chạy', 'Đang chạy', ''].includes(String(r.status || '')));
+        const hasFailed = (omState.rows || []).some((r) => !['OK', 'Đã đổi KP', 'Chờ chạy', 'Chờ đổi KP', 'Đang chạy', ''].includes(String(r.status || '')));
 
         if (byId('omBtnCheckAll')) byId('omBtnCheckAll').disabled = vis.length === 0 || allChecked;
         if (byId('omBtnUncheckAll')) byId('omBtnUncheckAll').disabled = !hasChecked;
@@ -305,6 +346,14 @@
                 : '';
             byId('omBtnStart').disabled = running || startPending;
             byId('omBtnStart').title = reason || 'Chạy các mail đã chọn trên máy khách';
+        }
+        if (byId('omBtnChangeRecovery')) {
+            const recReason = running ? 'Đang có lượt chạy.'
+                : !hasChecked ? 'Tích chọn ít nhất một mail ở dưới để đổi mail khôi phục.'
+                : !workerOnline ? 'Worker máy khách đang Offline. Mở lại file BAT trong máy khách/Sandbox và chờ Online.'
+                : '';
+            byId('omBtnChangeRecovery').disabled = running || startPending || !hasChecked;
+            byId('omBtnChangeRecovery').title = recReason || 'Cho bot chạy đổi sang mail khôi phục mới theo hậu tố đã cài đặt';
         }
         if (byId('omBtnStop')) byId('omBtnStop').disabled = !running;
         if (byId('omBtnRetryFailed')) byId('omBtnRetryFailed').disabled = running || startPending || !hasFailed;
@@ -410,9 +459,9 @@
 
         tbody.innerHTML = filtered.map((r, idx) => {
             const stText = String(r.status || 'Chờ chạy');
-            const isOk = Boolean(r.oauth2_token) && stText === 'OK';
-            const isRun = Boolean(r.active_running) || stText === 'Đang chạy';
-            const isErr = !isOk && !isRun && stText !== 'Chờ chạy';
+            const isOk = (Boolean(r.oauth2_token) && stText === 'OK') || stText === 'Đã đổi KP';
+            const isRun = Boolean(r.active_running) || stText === 'Đang chạy' || stText.startsWith('Đang ');
+            const isErr = !isOk && !isRun && !['Chờ chạy', 'Chờ worker', 'Chờ đổi KP'].includes(stText);
             let rowBg = idx % 2 === 0 ? 'bg-[#13151a]' : 'bg-[#171a20]';
             let statusCls = 'text-slate-400 font-semibold';
             if (isRun) {
@@ -438,7 +487,9 @@
                     <td class="px-2 py-2 text-center text-slate-300 border-r border-slate-800/60">${idx + 1}</td>
                     <td class="px-2.5 py-2 text-center text-slate-100 border-r border-slate-800/60 cursor-pointer truncate" data-tip="Bấm để copy Email: ${esc(r.email)}" data-copy="${esc(r.email)}" data-label="Email">${esc(r.email)}</td>
                     <td class="px-2.5 py-2 text-center text-slate-200 border-r border-slate-800/60 cursor-pointer truncate" data-tip="Bấm để copy Password" data-copy="${esc(r.password)}" data-label="Password">${esc(r.password)}</td>
-                    <td class="px-2.5 py-2 text-center text-slate-200 border-r border-slate-800/60 ${r.recovery_email ? 'cursor-pointer' : ''} truncate" ${r.recovery_email ? `data-tip="Bấm để copy RecoverEmail: ${esc(r.recovery_email)}" data-copy="${esc(r.recovery_email)}" data-label="RecoverEmail"` : ''}>${esc(r.recovery_email || '—')}</td>
+                    <td class="px-2.5 py-2 text-center text-slate-200 border-r border-slate-800/60">
+                        <div class="truncate ${r.recovery_email ? 'cursor-pointer' : ''}" ${r.recovery_email ? `data-tip="Bấm để copy RecoverEmail: ${esc(r.recovery_email)}" data-copy="${esc(r.recovery_email)}" data-label="RecoverEmail"` : ''}>${esc(r.recovery_email || '—')}</div>
+                    </td>
                     <td class="px-2.5 py-2 text-center text-slate-300 border-r border-slate-800/60 ${r.ip_display ? 'cursor-pointer' : ''} truncate" ${r.ip_display ? `data-tip="Bấm để copy Proxy/IP: ${esc(r.ip_display)}" data-copy="${esc(r.proxy || r.ip_display)}" data-label="Proxy"` : ''}>${esc(r.ip_display || '—')}</td>
                     <td class="px-2.5 py-2 text-center text-cyan-200 border-r border-slate-800/60 ${hasToken ? 'cursor-pointer' : ''} truncate" ${hasToken ? `data-tip="Bấm để copy OAuth2Token" data-copy="${esc(r.oauth2_token)}" data-label="OAuth2Token"` : ''}>${esc(tokShort)}</td>
                     <td class="px-2 py-2 text-center border-r border-slate-800/60 ${r.last_code ? 'cursor-pointer text-yellow-300' : 'text-slate-500'} font-extrabold"
@@ -466,8 +517,8 @@
             pct = Math.round((job.done * 100) / job.total);
             byId('omSummaryLabel').textContent = `Đang chạy ${job.done}/${job.total} — OK: ${job.ok_count} | Lỗi: ${job.err_count}`;
         } else {
-            const okN = allRows.filter((r) => r.oauth2_token && String(r.status || '') === 'OK').length;
-            const errN = allRows.filter((r) => !['OK', 'Chờ chạy', 'Đang chạy', ''].includes(String(r.status || ''))).length;
+            const okN = allRows.filter((r) => (r.oauth2_token && String(r.status || '') === 'OK') || String(r.status || '') === 'Đã đổi KP').length;
+            const errN = allRows.filter((r) => !['OK', 'Đã đổi KP', 'Chờ chạy', 'Chờ worker', 'Chờ đổi KP', 'Đang chạy', ''].includes(String(r.status || ''))).length;
             pct = allRows.length > 0 ? Math.round((okN * 100) / allRows.length) : 0;
             byId('omSummaryLabel').textContent = `Tổng: ${allRows.length} — OK: ${okN} | Lỗi: ${errN}`;
         }
@@ -534,7 +585,7 @@
 
     function setMailReadOnly(readOnly) {
         byId('outlookMailWorkspace')?.querySelectorAll('button,input,textarea,select').forEach(control => {
-            if (['omRetryConnection','omSearchInput'].includes(control.id)) return;
+            if (['omRetryConnection','omSearchInput','omRecoverySettingsOpen','omRecoverySettingsClose','omRecoveryPreviewSuffix','omRecoveryPreviewSave'].includes(control.id)) return;
             if (readOnly) {
                 control.dataset.omReadonlyDisabled = control.disabled ? '1' : '0';
                 control.disabled = true;
@@ -609,6 +660,77 @@
     }
 
     // Bind UI events
+    byId('omBtnChangeRecovery')?.addEventListener('click', async () => {
+        if (!isTuandzvcc()) return;
+        const selected = visibleRows().filter((row) => row.checked);
+        if (!selected.length) return toast('Tích chọn ít nhất một tài khoản để bot chạy đổi mail khôi phục.');
+        if (!recoverySuffix) {
+            toast('Điền hậu tố email khôi phục trong Cài đặt trước.');
+            byId('omRecoverySettingsOpen').click();
+            return;
+        }
+        const targetIds = [];
+        for (const row of selected) {
+            const address = previewRecoveryAddress(row.email, recoverySuffix);
+            if (!address) return toast(`Tên tài khoản ${row.email} và hậu tố tạo thành địa chỉ không hợp lệ.`);
+            if (address !== String(row.recovery_email || '').trim().toLowerCase()) {
+                targetIds.push(row.row_id);
+            }
+        }
+        if (!targetIds.length) {
+            return toast('Các tài khoản đã chọn đều đang dùng đúng mail khôi phục này rồi.');
+        }
+        if (!requireOnlineWorker()) return;
+        startPending = true; syncActionButtons();
+        try {
+            const isDev = byId('omWorkerSelect').value === '__dev__';
+            if (isDev) toast('Đang mở trình duyệt đổi mail KP trên PC dev…');
+            const workerId = isDev ? '__dev__' : byId('omWorkerSelect').value;
+            const snap = await omApi('start', {
+                mode: 'change_recovery',
+                is_dev: isDev,
+                row_ids: targetIds,
+                recovery_suffix: recoverySuffix,
+                settings: currentSettingsPayload(),
+                worker_id: workerId,
+            });
+            const mistookOAuth = (snap.rows || []).some((r) => targetIds.includes(r.row_id) && r.status === 'Chờ worker');
+            if (mistookOAuth) {
+                await omApi('stop', {}).catch(() => {});
+                throw new Error('Server Render chưa cập nhật code Đổi mail khôi phục mới; đã tự hủy để tránh chạy nhầm sang OAuth.');
+            }
+            applySnapshot(snap, false);
+            toast(isDev
+                ? `Đã bắt đầu đổi mail KP cho ${targetIds.length} mail trên PC dev.`
+                : `Đã gửi lệnh đổi mail KP cho ${targetIds.length} mail đến máy khách.`);
+        } catch (err) {
+            toast(err.message);
+        } finally {
+            startPending = false; syncActionButtons();
+        }
+    });
+    byId('omRecoverySettingsOpen')?.addEventListener('click', () => {
+        if (!isTuandzvcc()) return;
+        const dialog = byId('omRecoverySettingsDialog');
+        byId('omRecoveryPreviewSuffix').value = recoverySuffix;
+        if (!dialog.open) dialog.showModal();
+    });
+    byId('omRecoverySettingsClose')?.addEventListener('click', () => byId('omRecoverySettingsDialog').close());
+    byId('omRecoveryPreviewForm')?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (!isTuandzvcc()) return;
+        const input = byId('omRecoveryPreviewSuffix');
+        const suffix = input.value.trim();
+        if (!validRecoverySuffix.test(suffix)) return toast('Hậu tố chỉ dùng chữ, số, dấu chấm, gạch ngang hoặc gạch dưới.');
+        try {
+            localStorage.setItem(recoverySuffixKey, suffix);
+        } catch (_) {
+            return toast('Trình duyệt không lưu được hậu tố.');
+        }
+        input.value = recoverySuffix = suffix;
+        byId('omRecoverySettingsDialog').close();
+        toast(suffix ? 'Đã lưu hậu tố mail khôi phục.' : 'Đã xóa hậu tố mail khôi phục.');
+    });
     byId('omMailInput')?.addEventListener('input', updateInputCounters);
     byId('omProxyInput')?.addEventListener('input', updateInputCounters);
     byId('omBtnClearMailInput')?.addEventListener('click', () => {

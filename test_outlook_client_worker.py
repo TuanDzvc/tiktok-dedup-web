@@ -190,5 +190,40 @@ class ClientWorkerTests(unittest.TestCase):
             self.assertIn('tikflow_mail_worker.bat',response.headers['Content-Disposition'])
             self.assertNotIn('fixture-password',response.text)
 
+    def test_change_recovery_keeps_old_email_until_bot_succeeds(self):
+        row = self.s._state['folders']['Default'][0]
+        row['recovery_email'] = 'fixtureold@fviainboxes.com'
+        row['oauth2_token'] = 'fixture-existing-token-long'
+        self.w.start({'worker_id': self.wid, 'mode': 'change_recovery', 'recovery_suffix': 'tuandzvcc'})
+        self.assertEqual(row['recovery_email'], 'fixtureold@fviainboxes.com')
+        job = self.w.poll(self.wid, self.key, {})['jobs'][0]
+        self.assertEqual(job['mode'], 'change_recovery')
+        self.assertEqual(job['new_recovery_email'], 'fixturetuandzvcc@fviainboxes.com')
+        self.assertEqual(job['account']['recovery_email'], 'fixtureold@fviainboxes.com')
+        self.w.event(self.wid, self.key, {'job_id': job['id'], 'lease': job['lease'],
+            'kind': 'result', 'ok': True, 'recovery_email': 'fixturetuandzvcc@fviainboxes.com'})
+        self.assertEqual(row['recovery_email'], 'fixturetuandzvcc@fviainboxes.com')
+        self.assertEqual(row['status'], 'OK')
+
+    def test_change_recovery_failure_preserves_old_recovery_email(self):
+        row = self.s._state['folders']['Default'][0]
+        row['recovery_email'] = 'fixtureold@fviainboxes.com'
+        self.w.start({'worker_id': self.wid, 'mode': 'change_recovery', 'recovery_suffix': 'tuandzvcc'})
+        job = self.w.poll(self.wid, self.key, {})['jobs'][0]
+        self.w.event(self.wid, self.key, {'job_id': job['id'], 'lease': job['lease'],
+            'kind': 'result', 'ok': False, 'failure_code': 'recovery_change_failed',
+            'recovery_email': 'fixtureold@fviainboxes.com'})
+        self.assertEqual(row['recovery_email'], 'fixtureold@fviainboxes.com')
+        self.assertIn('Chưa hoàn tất đổi mail khôi phục', row['status'])
+
+    def test_cancelled_job_does_not_overwrite_later_ok_status_on_poll(self):
+        job = self.claim()
+        self.w.stop()
+        row = self.s._state['folders']['Default'][0]
+        self.assertEqual(row['status'], 'Đã dừng')
+        row['status'] = 'OK'
+        self.w.refresh_status()
+        self.assertEqual(row['status'], 'OK')
+
 
 if __name__ == '__main__': unittest.main()

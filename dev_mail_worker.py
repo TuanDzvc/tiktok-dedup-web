@@ -3,18 +3,54 @@
 Render remains the queue owner. Credentials live only in the worker's DPAPI
 config; metadata contains a public worker id. Never execute downloaded scripts.
 """
+import hmac
 import json
 import os
 import re
+import secrets
 import subprocess
+import tempfile
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import psutil
 import requests
 
+from mail_worker_messages import localize_mail_message
+from outlook_client_worker import _RECOVERY_DOMAIN, _build_recovery_address
+from outlook_web_engine import CLIENT_ID, FP_BROWSER_SHA256, FP_BROWSER_URL, FP_BROWSER_VERSION
+
 _LOCK = threading.Lock()
+_DPAPI_PROTECT_SCRIPT = """$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security;
+$data=[Console]::In.ReadToEnd()|ConvertFrom-Json;
+$bytes=[Text.Encoding]::UTF8.GetBytes(($data.config|ConvertTo-Json -Depth 30 -Compress));
+$sealed=[Security.Cryptography.ProtectedData]::Protect($bytes,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);
+[IO.File]::WriteAllBytes($data.path,$sealed)"""
+
+
+def _protect_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        ['powershell.exe', '-NoLogo', '-NoProfile', '-Command', _DPAPI_PROTECT_SCRIPT],
+        input=json.dumps({'path': str(path), 'config': payload}),
+        text=True,
+        capture_output=True,
+        timeout=15,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    if result.returncode:
+        raise ValueError('Không lưu được cấu hình mã hóa của PC dev.')
+
+
+def _sync_worker_assets(repo: Path, root: Path) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    for name in ('mail_worker.ps1', 'mail_cdp_worker.cs'):
+        target = root / name
+        temporary = target.with_suffix(target.suffix + '.tmp')
+        temporary.write_bytes((Path(repo) / 'static' / name).read_bytes())
+        temporary.replace(target)
 
 
 def _metadata_path():
@@ -72,26 +108,13 @@ def ensure_dev_worker(repo, origin, authorization):
             root = Path(os.environ['LOCALAPPDATA']) / 'TikFlow' / 'MailWorker' / wid
             root.mkdir(parents=True, exist_ok=True)
             config = root / 'config.bin'
-            protect = """$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security;
-$data=[Console]::In.ReadToEnd()|ConvertFrom-Json;
-$bytes=[Text.Encoding]::UTF8.GetBytes(($data.config|ConvertTo-Json -Compress));
-$sealed=[Security.Cryptography.ProtectedData]::Protect($bytes,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);
-[IO.File]::WriteAllBytes($data.path,$sealed)"""
-            result = subprocess.run(['powershell.exe', '-NoLogo', '-NoProfile', '-Command', protect],
-                input=json.dumps({'path': str(config), 'config': {'origin': origin, 'id': wid, 'token': token_match.group(1)}}),
-                text=True, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
-            if result.returncode:
-                raise ValueError('Không lưu được cấu hình mã hóa của PC dev.')
+            _protect_json(config, {'origin': origin, 'id': wid, 'token': token_match.group(1)})
             metadata.parent.mkdir(parents=True, exist_ok=True)
             temporary = metadata.with_suffix('.tmp')
             temporary.write_text(json.dumps({'id': wid}), encoding='utf-8')
             temporary.replace(metadata)
         # Each child loads the current source; leave any running job untouched.
-        for name in ('mail_worker.ps1', 'mail_cdp_worker.cs'):
-            target = root / name
-            temporary = target.with_suffix(target.suffix + '.tmp')
-            temporary.write_bytes((Path(repo) / 'static' / name).read_bytes())
-            temporary.replace(target)
+        _sync_worker_assets(Path(repo), root)
         if not _running(root):
             (root / 'stop.flag').unlink(missing_ok=True)
             subprocess.Popen(['powershell.exe', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass',
@@ -105,3 +128,420 @@ $sealed=[Security.Cryptography.ProtectedData]::Protect($bytes,$null,[Security.Cr
                 return {'success': True, 'worker_id': wid, 'name': 'PC dev (máy chủ)', 'online': True}
             time.sleep(1)
         raise ValueError('PC dev chưa kết nối được hàng đợi. Bấm Bắt Đầu để thử lại; không cần mở BAT.')
+
+
+_FAILURE_REASONS = {
+    'runtime': 'Không chuẩn bị được Chromium trên PC dev',
+    'browser_start': 'Windows không khởi động được Chromium',
+    'browser_policy_blocked': 'Windows chặn Chromium; không có Microsoft Edge đã xác thực để dự phòng',
+    'browser_exited': 'Chromium tự thoát trước khi mở cổng điều khiển',
+    'browser_start_timeout': 'Chromium chưa mở cổng điều khiển sau 20 giây',
+    'cdp_connect': 'Không kết nối được cổng điều khiển Chromium',
+    'oauth_setup': 'Lỗi khởi tạo trình duyệt trước khi đăng nhập',
+    'microsoft_login': 'Lỗi trong luồng đăng nhập Microsoft',
+    'recovery_change_failed': 'Chưa hoàn tất đổi mail khôi phục trên Microsoft',
+    'verification_timeout': 'Hết thời gian chờ đăng nhập/xác minh',
+    'recovery_code_rejected': 'Microsoft từ chối mã xác minh; cần yêu cầu mã mới đúng phiên đăng nhập',
+}
+
+
+def _dev_log_text(text: str) -> str:
+    clean = localize_mail_message(str(text or ''))[:500]
+    return clean.replace('trên máy khách', 'trên PC dev').replace('máy khách', 'PC dev')
+
+
+def _parse_proxy_list(raw_text: str) -> list[str]:
+    out = []
+    for line in str(raw_text or '').splitlines():
+        val = line.strip()
+        if val:
+            out.append(val)
+    return out
+
+
+class LocalDevRecoveryRunner:
+    """Runs Đổi mail khôi phục locally on Windows PC dev using mail_worker.ps1 -JobPath."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._wid = ''
+        self._token = ''
+        self._folder = 'Default'
+        self._running = False
+        self._cancelled = False
+        self._finished_at = 0.0
+        self._total = 0
+        self._done = 0
+        self._ok = 0
+        self._err = 0
+        self._threads = 3
+        self._render_base = ''
+        self._auth_header = ''
+        self._config_path: Path | None = None
+        self._ps1_path: Path | None = None
+        self._jobs: dict[str, dict] = {}
+        self._logs: list[dict[str, str]] = []
+
+    def _add_log_unlocked(self, text: str, kind: str = 'info') -> None:
+        self._logs.append({'time': datetime.now().strftime('%H:%M:%S'), 'text': text[:500], 'kind': kind})
+        if len(self._logs) > 150:
+            self._logs = self._logs[-150:]
+
+    def _reap_dead_unlocked(self) -> None:
+        if not self._running:
+            return
+        dispatched = False
+        for job in self._jobs.values():
+            proc = job.get('proc')
+            if proc is not None and proc.poll() is not None:
+                job['proc'] = None
+                job_path = job.get('job_path')
+                if isinstance(job_path, Path):
+                    job_path.unlink(missing_ok=True)
+                if job['status'] == 'running':
+                    job['status'] = 'cancelled' if self._cancelled else 'error'
+                    job['row_status'] = 'Đã dừng' if self._cancelled else 'Worker PC dev đã đóng trước khi trả kết quả'
+                    if not self._cancelled:
+                        self._err += 1
+                    self._done += 1
+                    self._add_log_unlocked(f"[PC dev] {job['email']}: {job['row_status']}", 'err')
+                    dispatched = True
+        self._refresh_running_unlocked()
+        if dispatched and self._running:
+            self._dispatch_unlocked()
+
+    def _refresh_running_unlocked(self) -> None:
+        still_active = any(j['status'] in ('queued', 'running') for j in self._jobs.values())
+        if self._running and not still_active:
+            self._finished_at = time.monotonic()
+        self._running = still_active
+
+    def _dispatch_unlocked(self) -> None:
+        if self._cancelled or not self._ps1_path or not self._config_path:
+            return
+        active = sum(1 for j in self._jobs.values() if j['status'] == 'running')
+        for job in self._jobs.values():
+            if active >= self._threads:
+                break
+            if job['status'] != 'queued':
+                continue
+            payload = {
+                'job': {
+                    'id': job['id'],
+                    'lease': job['lease'],
+                    'mode': 'change_recovery',
+                    'new_recovery_email': job['new_recovery_email'],
+                    'client_id': job['client_id'],
+                    'timeout': job['timeout'],
+                    'show_browser': job['show_browser'],
+                    'account': {
+                        'email': job['email'],
+                        'password': job['password'],
+                        'recovery_email': job['old_recovery_email'],
+                        'proxy': job['proxy'],
+                    },
+                },
+                'runtime': {
+                    'url': FP_BROWSER_URL,
+                    'sha256': FP_BROWSER_SHA256,
+                    'version': FP_BROWSER_VERSION,
+                },
+            }
+            job_path = self._config_path.parent / f"job-{job['id']}.bin"
+            _protect_json(job_path, payload)
+            proc = subprocess.Popen(
+                [
+                    'powershell.exe', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+                    '-File', str(self._ps1_path),
+                    '-ConfigPath', str(self._config_path),
+                    '-JobPath', str(job_path),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+            job['status'] = 'running'
+            job['proc'] = proc
+            job['job_path'] = job_path
+            job['row_status'] = 'Đang chạy trên PC dev'
+            active += 1
+
+    def matches_worker(self, wid: str) -> bool:
+        with self._lock:
+            return bool(wid and self._wid and wid == self._wid)
+
+    def is_running(self) -> bool:
+        with self._lock:
+            self._reap_dead_unlocked()
+            return self._running
+
+    def clear_finished(self) -> None:
+        with self._lock:
+            self._reap_dead_unlocked()
+            if not self._running:
+                self._jobs = {}
+                self._logs = []
+                self._finished_at = 0.0
+
+    def start(self, snapshot: dict, payload: dict, local_origin: str, authorization: str, render_base: str, repo: Path) -> dict:
+        if os.name != 'nt':
+            raise ValueError('PC dev cần chạy Windows để mở trình duyệt cục bộ.')
+        with self._lock:
+            self._reap_dead_unlocked()
+            if self._running:
+                raise ValueError('Đang có lượt đổi mail khôi phục trên PC dev; bấm Dừng Lại trước.')
+            folder = str(snapshot.get('current_folder') or 'Default')
+            rows = list(snapshot.get('rows') or [])
+            requested = {str(x) for x in (payload.get('row_ids') or [])}
+            targets = [r for r in rows if (str(r.get('row_id')) in requested if requested else r.get('checked'))]
+            if not targets:
+                raise ValueError('Tích chọn ít nhất một mail để đổi mail khôi phục.')
+            suffix = str(payload.get('recovery_suffix') or '').strip().lower()
+            if not _build_recovery_address('test@hotmail.com', suffix):
+                raise ValueError('Điền hậu tố hợp lệ trong Cài đặt trước khi chạy Đổi mail khôi phục.')
+            filtered = []
+            change_targets = {}
+            for row in targets:
+                new_rec = _build_recovery_address(row.get('email', ''), suffix)
+                if not new_rec:
+                    raise ValueError(f"Email {row.get('email', '')} kết hợp hậu tố tạo thành địa chỉ không hợp lệ.")
+                if new_rec == str(row.get('recovery_email') or '').strip().lower():
+                    continue
+                change_targets[str(row['row_id'])] = new_rec
+                filtered.append(row)
+            if not filtered:
+                raise ValueError('Các tài khoản đã chọn đều đang dùng đúng mail khôi phục này rồi.')
+
+            merged_settings = dict(snapshot.get('settings') or {})
+            if isinstance(payload.get('settings'), dict):
+                merged_settings.update(payload['settings'])
+            proxies = _parse_proxy_list(merged_settings.get('proxies_text', ''))
+            threads = max(1, min(12, int(merged_settings.get('threads') or 3)))
+            timeout = max(60, min(600, int(merged_settings.get('timeout') or 240)))
+            show_browser = bool(merged_settings.get('show_browser', True))
+
+            root = Path(os.environ.get('LOCALAPPDATA') or tempfile.gettempdir()) / 'TikFlow' / 'MailWorker' / '_dev_recovery'
+            _sync_worker_assets(Path(repo), root)
+            wid = 'devlocal_' + secrets.token_hex(8)
+            token = secrets.token_urlsafe(24)
+            config_path = root / 'config.bin'
+            _protect_json(config_path, {'origin': local_origin.rstrip('/'), 'id': wid, 'token': token})
+
+            self._wid = wid
+            self._token = token
+            self._folder = folder
+            self._threads = threads
+            self._render_base = render_base.rstrip('/')
+            self._auth_header = authorization
+            self._config_path = config_path
+            self._ps1_path = root / 'mail_worker.ps1'
+            self._cancelled = False
+            self._running = True
+            self._finished_at = 0.0
+            self._total = len(filtered)
+            self._done = 0
+            self._ok = 0
+            self._err = 0
+            self._jobs = {}
+            self._logs = []
+
+            for index, row in enumerate(filtered):
+                jid = secrets.token_hex(16)
+                proxy = str(row.get('proxy') or '').strip()
+                if proxies and not proxy:
+                    proxy = proxies[index % len(proxies)]
+                rid = str(row['row_id'])
+                self._jobs[jid] = {
+                    'id': jid,
+                    'lease': secrets.token_urlsafe(24),
+                    'folder': folder,
+                    'row_id': rid,
+                    'email': str(row.get('email') or ''),
+                    'password': str(row.get('password') or ''),
+                    'old_recovery_email': str(row.get('recovery_email') or ''),
+                    'new_recovery_email': change_targets[rid],
+                    'result_recovery_email': '',
+                    'oauth2_token': str(row.get('oauth2_token') or ''),
+                    'client_id': str(row.get('client_id') or CLIENT_ID),
+                    'proxy': proxy,
+                    'timeout': timeout,
+                    'show_browser': show_browser,
+                    'status': 'queued',
+                    'row_status': 'Chờ mở trình duyệt PC dev',
+                    'checked': True,
+                    'proc': None,
+                    'job_path': None,
+                }
+            self._add_log_unlocked(
+                f'[PC dev] Đang mở trình duyệt trực tiếp trên máy này để đổi mail KP ({len(filtered)} mail)...',
+                'summary',
+            )
+            self._dispatch_unlocked()
+            return self.merge_snapshot(snapshot)
+
+    def _sync_success_to_render(self, job: dict, render_base: str, auth_header: str) -> None:
+        if not render_base:
+            return
+        headers = {'Authorization': auth_header, 'Content-Type': 'application/json'}
+        email = job['email']
+        password = job['password']
+        new_rec = job['new_recovery_email']
+        token = job['oauth2_token']
+        client_id = job['client_id'] or CLIENT_ID
+        try:
+            if '|' not in password:
+                parts = [email, password, new_rec]
+                if token:
+                    parts.extend([token, client_id])
+                requests.post(
+                    render_base + '/api/outlook-oauth/rows',
+                    headers=headers,
+                    json={'action': 'import', 'raw_text': '|'.join(parts)},
+                    timeout=15,
+                )
+            if not token:
+                requests.post(
+                    render_base + '/api/outlook-oauth/rows',
+                    headers=headers,
+                    json={'action': 'set_checked', 'row_ids': [job['row_id']], 'checked': False},
+                    timeout=15,
+                )
+        except Exception:
+            pass
+
+    def handle_event(self, wid: str, token: str, body: dict) -> dict:
+        sync_job = None
+        with self._lock:
+            if not wid or wid != self._wid or not hmac.compare_digest(token or '', self._token):
+                raise PermissionError('Local worker không hợp lệ.')
+            job = self._jobs.get(str(body.get('job_id') or ''))
+            if not job or not hmac.compare_digest(job['lease'], str(body.get('lease') or '')):
+                raise PermissionError('Lượt chạy không hợp lệ.')
+            if job['status'] == 'done':
+                return {'success': True, 'cancel': False, 'already_done': True}
+            if job['status'] != 'running':
+                return {'success': True, 'cancel': True}
+            kind = body.get('kind')
+            if kind == 'log':
+                text = _dev_log_text(body.get('text') or '')
+                for secret in (job.get('password'), job.get('oauth2_token')):
+                    if secret:
+                        text = text.replace(str(secret), '[ẩn]')
+                job['row_status'] = text[:100]
+                self._add_log_unlocked(f'[PC dev] {text}', 'info')
+            elif kind == 'result':
+                expected_rec = job['new_recovery_email'].strip().lower()
+                actual_rec = str(body.get('recovery_email') or '').strip().lower()
+                ok = bool(body.get('ok')) and bool(expected_rec) and actual_rec == expected_rec and expected_rec.endswith('@' + _RECOVERY_DOMAIN)
+                job_path = job.get('job_path')
+                if isinstance(job_path, Path):
+                    job_path.unlink(missing_ok=True)
+                job['proc'] = None
+                if ok:
+                    job['status'] = 'done'
+                    job['result_recovery_email'] = expected_rec
+                    job['row_status'] = 'OK' if job['oauth2_token'] else 'Đã đổi KP'
+                    job['checked'] = False
+                    self._ok += 1
+                    self._done += 1
+                    self._add_log_unlocked(f"[PC dev] Đổi mail KP {job['email']} → {expected_rec}", 'ok')
+                    sync_job = dict(job)
+                else:
+                    msg = _FAILURE_REASONS.get(body.get('failure_code'), 'Đổi mail khôi phục thất bại')
+                    details = []
+                    if str(body.get('failure_line') or '').isdigit():
+                        details.append('dòng ' + str(body['failure_line']))
+                    if isinstance(body.get('browser_exit'), int):
+                        details.append('exit ' + str(body['browser_exit']))
+                    if isinstance(body.get('native_error'), int):
+                        details.append('Windows ' + str(body['native_error']))
+                    reason = msg + (' (' + ', '.join(details) + ')' if details else '')
+                    job['status'] = 'cancelled' if self._cancelled else 'error'
+                    job['row_status'] = 'Đã dừng' if self._cancelled else reason
+                    if not self._cancelled:
+                        self._err += 1
+                    self._done += 1
+                    self._add_log_unlocked(f"[PC dev] Đổi mail KP {job['email']}: {job['row_status']}", 'err')
+                self._refresh_running_unlocked()
+                if self._running:
+                    self._dispatch_unlocked()
+                else:
+                    self._add_log_unlocked(f'[PC dev] Hoàn tất đổi mail khôi phục: {self._ok}/{self._total} thành công.', 'summary')
+                render_base = self._render_base
+                auth_header = self._auth_header
+            return_payload = {'success': True, 'cancel': self._cancelled}
+        if sync_job is not None:
+            self._sync_success_to_render(sync_job, render_base, auth_header)
+        return return_payload
+
+    def stop(self) -> None:
+        procs = []
+        with self._lock:
+            self._cancelled = True
+            for job in self._jobs.values():
+                if job['status'] in ('queued', 'running'):
+                    job['status'] = 'cancelled'
+                    job['row_status'] = 'Đã dừng'
+                    self._done += 1
+                proc = job.get('proc')
+                if proc is not None and proc.poll() is None:
+                    procs.append(proc)
+                job['proc'] = None
+                job_path = job.get('job_path')
+                if isinstance(job_path, Path):
+                    job_path.unlink(missing_ok=True)
+            self._refresh_running_unlocked()
+            self._add_log_unlocked('[PC dev] Đã gửi lệnh dừng trình duyệt đổi mail khôi phục.', 'err')
+        for proc in procs:
+            try:
+                subprocess.run(
+                    ['taskkill.exe', '/PID', str(proc.pid), '/T', '/F'],
+                    capture_output=True,
+                    timeout=5,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+            except Exception:
+                pass
+
+    def merge_snapshot(self, snapshot: dict) -> dict:
+        if not isinstance(snapshot, dict):
+            return snapshot
+        with self._lock:
+            self._reap_dead_unlocked()
+            if not self._jobs:
+                return snapshot
+            out = dict(snapshot)
+            cur_folder = str(out.get('current_folder') or 'Default')
+            by_row = {j['row_id']: j for j in self._jobs.values() if j['folder'] == cur_folder}
+            if by_row and isinstance(out.get('rows'), list):
+                new_rows = []
+                for r in out['rows']:
+                    rid = str(r.get('row_id') or '')
+                    j = by_row.get(rid)
+                    if j is not None:
+                        rc = dict(r)
+                        rc['status'] = j['row_status']
+                        rc['active_running'] = (j['status'] == 'running')
+                        if j['status'] == 'done':
+                            rc['recovery_email'] = j['result_recovery_email']
+                            rc['checked'] = False
+                        new_rows.append(rc)
+                    else:
+                        new_rows.append(r)
+                out['rows'] = new_rows
+            remote_running = bool((out.get('job') or {}).get('running'))
+            if self._running or not remote_running:
+                out['job'] = {
+                    'running': self._running,
+                    'done': self._done,
+                    'total': self._total,
+                    'ok_count': self._ok,
+                    'err_count': self._err,
+                }
+            base_logs = list(out.get('logs') or [])
+            out['logs'] = (base_logs + list(self._logs))[-150:]
+            return out
+
+
+LOCAL_RECOVERY_RUNNER = LocalDevRecoveryRunner()

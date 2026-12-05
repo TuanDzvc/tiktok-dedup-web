@@ -62,6 +62,122 @@ class DevMailWorkerTests(unittest.TestCase):
              patch.object(server, '_is_cloud_runtime', return_value=True):
             self.assertEqual(client.post('/api/outlook-oauth/dev-worker/ensure').status_code, 409)
 
+    def test_local_dev_recovery_runner_runs_and_syncs_render_on_success(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {'LOCALAPPDATA': temporary}):
+            source = Path(temporary) / 'repo' / 'static'
+            source.mkdir(parents=True)
+            for name in ('mail_worker.ps1', 'mail_cdp_worker.cs'):
+                (source / name).write_text('fixture')
+            runner = dev.LocalDevRecoveryRunner()
+            snap = {
+                'current_folder': 'Default',
+                'settings': {'threads': 1, 'timeout': 240, 'show_browser': True, 'proxies_text': ''},
+                'rows': [{
+                    'row_id': 'r1',
+                    'email': 'garrettjaden8702@hotmail.com',
+                    'password': 'pw1',
+                    'recovery_email': 'garrettjaden8702lpm@fviainboxes.com',
+                    'oauth2_token': 'M.token',
+                    'client_id': dev.CLIENT_ID,
+                    'proxy': '',
+                    'status': 'OK',
+                    'checked': True,
+                }],
+                'logs': [],
+                'job': {'running': False, 'done': 0, 'total': 0, 'ok_count': 0, 'err_count': 0},
+            }
+            fake_proc = SimpleNamespace(pid=99999, poll=lambda: None)
+            with patch.object(dev.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
+                 patch.object(dev.subprocess, 'Popen', return_value=fake_proc) as popen:
+                merged = runner.start(
+                    snap,
+                    {'mode': 'change_recovery', 'row_ids': ['r1'], 'recovery_suffix': 'tuandzvcc'},
+                    'http://127.0.0.1:8000',
+                    'Bearer jwt1',
+                    'https://render.invalid',
+                    source.parent,
+                )
+            self.assertTrue(merged['job']['running'])
+            self.assertEqual(merged['rows'][0]['status'], 'Đang chạy trên PC dev')
+            self.assertNotIn('máy khách', repr(merged['logs']))
+            self.assertIn('-JobPath', repr(popen.call_args.args))
+            jid = next(iter(runner._jobs))
+            lease = runner._jobs[jid]['lease']
+            with patch.object(dev.requests, 'post') as post_render:
+                reply = runner.handle_event(
+                    runner._wid,
+                    runner._token,
+                    {
+                        'job_id': jid,
+                        'lease': lease,
+                        'kind': 'result',
+                        'ok': True,
+                        'recovery_email': 'garrettjaden8702tuandzvcc@fviainboxes.com',
+                    },
+                )
+            self.assertFalse(reply['cancel'])
+            self.assertEqual(post_render.call_count, 1)
+            self.assertEqual(
+                post_render.call_args.kwargs['json']['raw_text'],
+                f'garrettjaden8702@hotmail.com|pw1|garrettjaden8702tuandzvcc@fviainboxes.com|M.token|{dev.CLIENT_ID}',
+            )
+            after = runner.merge_snapshot(snap)
+            self.assertEqual(after['rows'][0]['recovery_email'], 'garrettjaden8702tuandzvcc@fviainboxes.com')
+            self.assertFalse(after['rows'][0]['checked'])
+            self.assertFalse(after['job']['running'])
+
+    def test_local_dev_recovery_runner_failure_keeps_old_email(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {'LOCALAPPDATA': temporary}):
+            source = Path(temporary) / 'repo' / 'static'
+            source.mkdir(parents=True)
+            for name in ('mail_worker.ps1', 'mail_cdp_worker.cs'):
+                (source / name).write_text('fixture')
+            runner = dev.LocalDevRecoveryRunner()
+            snap = {
+                'current_folder': 'Default',
+                'settings': {'threads': 1, 'timeout': 240, 'show_browser': True},
+                'rows': [{
+                    'row_id': 'r1',
+                    'email': 'garrettjaden8702@hotmail.com',
+                    'password': 'pw1',
+                    'recovery_email': 'garrettjaden8702lpm@fviainboxes.com',
+                    'oauth2_token': '',
+                    'status': 'Chờ chạy',
+                    'checked': True,
+                }],
+                'logs': [],
+            }
+            fake_proc = SimpleNamespace(pid=99999, poll=lambda: None)
+            with patch.object(dev.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
+                 patch.object(dev.subprocess, 'Popen', return_value=fake_proc):
+                runner.start(
+                    snap,
+                    {'mode': 'change_recovery', 'row_ids': ['r1'], 'recovery_suffix': 'tuandzvcc'},
+                    'http://127.0.0.1:8000',
+                    'Bearer jwt1',
+                    'https://render.invalid',
+                    source.parent,
+                )
+            jid = next(iter(runner._jobs))
+            lease = runner._jobs[jid]['lease']
+            with patch.object(dev.requests, 'post') as post_render:
+                runner.handle_event(
+                    runner._wid,
+                    runner._token,
+                    {
+                        'job_id': jid,
+                        'lease': lease,
+                        'kind': 'result',
+                        'ok': False,
+                        'recovery_email': 'garrettjaden8702lpm@fviainboxes.com',
+                        'failure_code': 'recovery_change_failed',
+                    },
+                )
+            post_render.assert_not_called()
+            after = runner.merge_snapshot(snap)
+            self.assertEqual(after['rows'][0]['recovery_email'], 'garrettjaden8702lpm@fviainboxes.com')
+            self.assertIn('Chưa hoàn tất đổi mail khôi phục', after['rows'][0]['status'])
+
 
 if __name__ == '__main__':
     unittest.main()

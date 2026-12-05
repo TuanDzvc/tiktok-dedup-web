@@ -26,6 +26,7 @@
     tab.id = 'tabMainYouTubeMonitor';
     tab.className = 'hidden';
     tab.type = 'button';
+    tab.setAttribute('data-tip', 'Theo dõi kênh YouTube 24/7 trên Cloud\nTự động gửi thông báo khi có video mới');
     tab.innerHTML = '<i class="fa-brands fa-youtube text-rose-400"></i><span>Theo Dõi YouTube</span>';
     tab.onclick = () => switchMainWorkspaceTab('youtube_monitor');
     byId('mainWorkspaceTabs').firstElementChild.appendChild(tab);
