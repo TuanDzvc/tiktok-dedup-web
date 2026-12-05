@@ -117,6 +117,17 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(cache.read(http, 'https://fixture.test/object', {}), SNAPSHOT)
         self.assertEqual(http.get.call_args.kwargs['headers']['If-None-Match'], '"compressed"')
 
+    def test_supabase_writer_uploads_compressed_snapshot_with_exact_data(self):
+        http = Mock()
+        http.post.return_value = Mock(status_code=200)
+        with patch.object(server, 'requests', http), patch.object(server, '_PEER_SYNC_STATUS', {}):
+            self.assertTrue(server._supabase_push_snapshot_sync(SNAPSHOT,
+                {'configured': True, 'url':'https://fixture.test','key':'key'}))
+            args = http.post.call_args.kwargs
+            self.assertEqual(args['headers']['Content-Type'], 'application/gzip')
+            self.assertEqual(decode_body(args['data'], 'gzip'), SNAPSHOT)
+            self.assertEqual(server._PEER_SYNC_STATUS['supabase_upload_bytes'], len(args['data']))
+
     def test_invalid_supabase_snapshot_does_not_replace_durable_data(self):
         http = Mock()
         http.get.return_value = Mock(status_code=200, headers={}, content=b'\x1f\x8bbroken')

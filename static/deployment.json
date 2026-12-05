@@ -1,5 +1,5 @@
 {
-  "release": "2026-12-05.3",
+  "release": "2026-12-05.4",
   "group_assets": "20261205_region1",
   "features": [
     "channel_groups",
@@ -38,6 +38,7 @@
     "video_distribution_column",
     "tikhub_country_fallback_with_uid_cache",
     "studio_nick_picker_single_loading_indicator",
-    "compact_two_line_api_balance"
+    "compact_two_line_api_balance",
+    "compressed_supabase_snapshot_uploads"
   ]
 }

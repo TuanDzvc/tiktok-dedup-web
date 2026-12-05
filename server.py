@@ -36,6 +36,7 @@ import time
 import datetime
 import json
 import copy
+import gzip
 from sync_transport import ConditionalJSONSnapshot, content_hash, wire_response, decode_body, pull_peer, push_peer
 import base64
 import secrets
@@ -1932,18 +1933,26 @@ def _supabase_push_snapshot_sync(snap: Dict[str, Any], sb_cfg: Dict[str, Any]) -
         return False
     hdrs = {
         **_supabase_headers(sb_cfg),
-        "Content-Type": "application/json",
+        "Content-Type": "application/gzip",
         "x-upsert": "true",
         "cache-control": "0",
     }
-    payload_bytes = json.dumps(snap, ensure_ascii=False).encode("utf-8")
+    raw = json.dumps(snap, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    payload_bytes = gzip.compress(raw, compresslevel=5, mtime=0)
     obj_url = f"{sb_cfg['url']}/storage/v1/object/{SUPABASE_SYNC_BUCKET}/{SUPABASE_SYNC_OBJECT}"
     try:
         r = requests.post(obj_url, headers=hdrs, data=payload_bytes, timeout=25)
         if r.status_code in (400, 404):
             if _supabase_ensure_bucket_sync(sb_cfg):
                 r = requests.post(obj_url, headers=hdrs, data=payload_bytes, timeout=25)
-        return r.status_code in (200, 201)
+        ok = r.status_code in (200, 201)
+        if ok:
+            _PEER_SYNC_STATUS.update(supabase_upload_bytes=len(payload_bytes),
+                                     supabase_upload_raw_bytes=len(raw),
+                                     supabase_upload_at=int(time.time()))
+            logger.info("[SupabaseSync] %s gzip upload bytes=%d raw_bytes=%d",
+                        'Render' if _is_cloud_runtime() else 'PC', len(payload_bytes), len(raw))
+        return ok
     except Exception as exc:
         logger.warning(f"[SupabaseSync] Lỗi ghi snapshot: {exc}")
         return False
@@ -3585,6 +3594,11 @@ async def api_internal_get_sync_state(req: Request):
         snap = _export_sync_snapshot_unlocked()
     status, body, headers = wire_response(snap, 'cloud' if _is_cloud_runtime() else 'pc', req.headers, req.method)
     headers['X-Supabase-Snapshot-Read'] = 'json,gzip'
+    headers['X-Supabase-Snapshot-Write'] = 'gzip'
+    if _PEER_SYNC_STATUS.get('supabase_upload_at'):
+        headers['X-Supabase-Snapshot-Upload-Bytes'] = str(_PEER_SYNC_STATUS['supabase_upload_bytes'])
+        headers['X-Supabase-Snapshot-Raw-Bytes'] = str(_PEER_SYNC_STATUS['supabase_upload_raw_bytes'])
+        headers['X-Supabase-Snapshot-Upload-At'] = str(_PEER_SYNC_STATUS['supabase_upload_at'])
     return Response(body, status_code=status, headers=headers, media_type='application/json')
 
 
