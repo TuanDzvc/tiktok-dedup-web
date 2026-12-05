@@ -19,7 +19,8 @@ def setUpModule():
     _country_patches = [patch.object(dedup_provider.core_dedup, '_get_cached_account_country', return_value=''),
                         patch.object(dedup_provider.core_dedup, '_set_cached_account_country'),
                         patch.object(dedup_provider.core_dedup, '_fetch_account_country_free_borrowed', return_value=''),
-                        patch.object(dedup_provider.core_dedup.euler_country_client, 'lookup', return_value='')]
+                        patch.object(dedup_provider.core_dedup.euler_country_client, 'lookup', return_value=''),
+                        patch.object(dedup_provider.core_dedup, '_fetch_tikhub_account_country', return_value='')]
     for item in _country_patches:
         item.start()
 
@@ -325,9 +326,14 @@ class ModerationTests(unittest.TestCase):
         self.assertIn('Kháng xịt', row['penalty_details'])
 
     def test_copyright_status_is_not_replaced_by_generic_nff(self):
-        row = self.row(status_code=141)
-        self.assertTrue(row['is_copyright'])
-        self.assertIn('Vi phạm bản quyền', row['penalty_details'])
+        row_copy = self.row(is_copyright=True)
+        self.assertTrue(row_copy['is_copyright'])
+        self.assertIn('Vi phạm bản quyền', row_copy['penalty_details'])
+        row_141 = self.row(status_code=141)
+        self.assertFalse(row_141['is_copyright'])
+        self.assertTrue(row_141['is_takedown'])
+        self.assertTrue(row_141['is_fyp_restricted'])
+        self.assertNotIn('Cần cookie chính chủ', row_141['penalty_details'])
 
     def test_private_and_reviewing_alone_are_not_fyp_ban(self):
         row = self.row(is_nff_or_nr=False, status={'self_see': True, 'in_reviewing': True},
@@ -394,6 +400,61 @@ class ModerationTests(unittest.TestCase):
             result = dedup_provider.format_native(payload, cookie_str='synthetic-owner-cookie')
         self.assertTrue(result['success'])
         self.assertFalse(result['list'][0]['is_crp_punished'])
+
+    def test_status_141_non_copyright_violation_is_not_labeled_copyright(self):
+        post = {
+            'aweme_id': '7711003736763600142',
+            'status_code': 141,
+            'penalty_reason_info_list': [{'title': 'Violent and hateful organizations and individuals', 'code': ''}],
+        }
+        mod = dedup_provider._native_moderation(post)
+        self.assertFalse(mod['is_copyright'])
+        self.assertTrue(mod['is_takedown'])
+        self.assertTrue(mod['is_fyp_restricted'])
+        self.assertIn('Tổ chức và cá nhân bạo lực, thù ghét', mod['penalty_details'])
+        self.assertNotIn('bản quyền', mod['penalty_details'].lower())
+
+    def test_studio_status_141_distinguishes_community_violation_from_copyright(self):
+        import studio_engine
+        raw_items = [
+            {
+                'item_id': '7711003736763600142',
+                'desc': '#alberteinstein #einsteinfamily',
+                'post_time': 1795383180,
+                'status': {'video_status': 141, 'is_private': True},
+            },
+            {
+                'item_id': '7711003736763600999',
+                'desc': 'music claim test',
+                'post_time': 1795383180,
+                'status': {'video_status': 141, 'is_private': True},
+            },
+        ]
+
+        def fake_pen(items, *_args):
+            items[0]['has_penalty'] = True
+            items[0]['is_fyp_restricted'] = True
+            items[0]['penalty_details'] = 'Tổ chức và cá nhân bạo lực, thù ghét (Không đủ điều kiện FYP)'
+            items[1]['has_penalty'] = True
+            items[1]['is_fyp_restricted'] = True
+            items[1]['penalty_details'] = 'Vi phạm bản quyền âm thanh (Mã 141)'
+
+        resp = Mock(status_code=200)
+        resp.json.return_value = {'code': 0, 'status_code': 0, 'item_list': raw_items, 'has_more': False, 'cursor': 0}
+        with patch.object(studio_engine.requests, 'post', return_value=resp), \
+             patch.object(dedup_provider.core_dedup, 'sync_items_penalty_data', side_effect=fake_pen), \
+             patch.object(dedup_provider.core_dedup, 'sync_items_crp_punishment_data'):
+            res = studio_engine.get_studio_post_list('sessionid=synthetic')
+        self.assertTrue(res['success'])
+        by_id = {x['item_id']: x for x in res['items']}
+        v1 = by_id['7711003736763600142']
+        self.assertFalse(v1['is_copyright'])
+        self.assertTrue(v1['is_takedown'])
+        self.assertEqual(v1['visibility_label'], 'Khóa Vi phạm (Ẩn)')
+        self.assertIn('Tổ chức và cá nhân bạo lực, thù ghét', v1['penalty_details'])
+        v2 = by_id['7711003736763600999']
+        self.assertTrue(v2['is_copyright'])
+        self.assertEqual(v2['visibility_label'], 'Khóa Bản quyền (Ẩn)')
 
 
 class SessionTests(unittest.TestCase):

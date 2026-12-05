@@ -2533,6 +2533,26 @@ def start_cloudflare_tunnel(port: int = 8000):
         tunnel_state["error"] = str(e)
         print(f"[Tunnel] Lỗi chạy Cloudflare: {e}")
 
+def _restore_tikhub_countries_from_history():
+    with _HISTORY_LOCK:
+        history = _load_check_history_unlocked()
+    results = []
+    for box in history.values():
+        if not isinstance(box, dict):
+            continue
+        for bucket in ('entries', 'account_entries'):
+            entries = box.get(bucket)
+            for item in entries.values() if isinstance(entries, dict) else ():
+                if not isinstance(item, dict) or item.get('country_source') not in ('tikhub', 'tikhub_cache'):
+                    continue
+                user_info = item.get('user_info')
+                uid = item.get('uid') or (user_info.get('uid') if isinstance(user_info, dict) else '')
+                checked_at = item.get('checked_at')
+                results.append((checked_at if isinstance(checked_at, (int, float)) else 0, uid, item.get('region')))
+    results.sort(key=lambda row: row[0], reverse=True)
+    return core_dedup.restore_tikhub_country_cache((uid, country) for _, uid, country in results)
+
+
 @app.on_event("startup")
 def on_startup():
     dedup_provider.start_local_supervisor()
@@ -2549,6 +2569,8 @@ def on_startup():
                 _PEER_SYNC_STATUS["last_direction"] = "supabase_boot_restore"
     except Exception as e_boot:
         logger.warning(f"[SupabaseSync] Bỏ qua khôi phục lúc khởi động: {e_boot}")
+
+    _restore_tikhub_countries_from_history()
 
     # Cộng bù 1 lần lượt Check trùng bị đếm thiếu (không bao giờ làm giảm số)
     try:
@@ -4239,8 +4261,8 @@ async def api_check_channel(req: Request, background_tasks: BackgroundTasks):
             if has_vip_access:
                 res_scan["vip_mode"] = True
                 res_scan["dedup_locked"] = False
-                if is_admin_user and bool((res_scan.get("reader_provider") or {}).get("fallback")):
-                    cost_obj = internal_cost if isinstance(internal_cost, dict) else {}
+                cost_obj = internal_cost if isinstance(internal_cost, dict) else {}
+                if is_admin_user and (cost_obj.get("api_calls") or (res_scan.get("reader_provider") or {}).get("fallback")):
                     c_usd = round(float(cost_obj.get("cost_usd") or 0.0), 4)
                     c_calls = int(cost_obj.get("api_calls") or 0)
                     c_cached = int(cost_obj.get("cached_hits") or 0)

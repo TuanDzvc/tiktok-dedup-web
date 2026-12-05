@@ -1,6 +1,6 @@
 {
-  "release": "2026-12-01.1",
-  "group_assets": "20261130_groups1",
+  "release": "2026-12-05.1",
+  "group_assets": "20261205_region1",
   "features": [
     "channel_groups",
     "split_payments",
@@ -34,6 +34,10 @@
     "dedup_usage_warning",
     "group_board_layout_and_media_refresh",
     "combined_account_country_filters",
-    "reader_connection_reuse_and_short_page_results"
+    "reader_connection_reuse_and_short_page_results",
+    "video_distribution_column",
+    "tikhub_country_fallback_with_uid_cache",
+    "studio_nick_picker_single_loading_indicator",
+    "compact_two_line_api_balance"
   ]
 }

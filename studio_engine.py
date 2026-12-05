@@ -863,7 +863,7 @@ def get_studio_post_list(cookie_str: str, proxy: str = "", count: int = 50, max_
             try:
                 import core_dedup as _cd
                 from concurrent.futures import ThreadPoolExecutor as _TPE
-                sync_targets = [it for it in raw_items[:50] if isinstance(it, dict)]
+                sync_targets = [it for it in raw_items if isinstance(it, dict)]
                 for _it in sync_targets:
                     if not _it.get("aweme_id"):
                         _cand = str(_it.get("item_id") or _it.get("id") or "").strip()
@@ -974,9 +974,10 @@ def get_studio_post_list(cookie_str: str, proxy: str = "", count: int = 50, max_
             dur_sec = dur_ms // 1000 if dur_ms > 1000 else dur_ms
             dur_str = f"{dur_sec // 60}:{dur_sec % 60:02d}" if dur_sec > 0 else ""
 
-            # Quyền riêng tư (Visibility)
+            # Quyền riêng tư & Kiểm duyệt (Visibility / Moderation)
             status_dict = it.get("status") if isinstance(it.get("status"), dict) else {}
-            # Trạng thái kiểm duyệt TikTok (Mã 141 = Khiếu nại bản quyền, 140-149 = Vi phạm / Takedown)
+            # Mã 140 = Riêng tư (Only Me) | 143 = Chỉ Bạn bè (Friends) -> KHÔNG phải vi phạm!
+            # Mã 141, 142, 144 = Bị TikTok khóa / gỡ bỏ (có thể là Vi phạm Tiêu chuẩn Cộng đồng HOẶC Bản quyền — không tự ép 141 là Bản quyền)
             st_val = it.get("status")
             st_code = 0
             if isinstance(st_val, (int, str)) and str(st_val).isdigit():
@@ -984,27 +985,31 @@ def get_studio_post_list(cookie_str: str, proxy: str = "", count: int = 50, max_
             elif isinstance(st_val, dict):
                 st_code = int(st_val.get("video_status") or 0)
 
+            raw_pen_det = str(it.get("penalty_details") or "").strip()
+            crp_pen_det = str(it.get("crp_penalty_details") or "").strip()
+            pen_low = raw_pen_det.lower()
+
             is_copyright = bool(
-                st_code == 141
-                or it.get("is_copyright") is True
-                or (isinstance(it.get("desc"), str) and "bản quyền" in it["desc"].lower())
-                or (isinstance(it.get("penalty_details"), str) and "bản quyền" in it["penalty_details"].lower())
+                it.get("is_copyright") is True
+                or any(kw in pen_low for kw in ("bản quyền", "copyright", "tắt âm", "âm thanh vi phạm"))
             )
-            # 140 = Riêng tư (Only Me) | 143 = Chỉ Bạn bè (Friends) -> KHÔNG phải bị gỡ bỏ!
-            # 141 = Khóa Bản quyền | 142, 144 = Bị gỡ bỏ do vi phạm Tiêu chuẩn Cộng đồng
             is_takedown = bool(st_code in (141, 142, 144) or (it.get("is_takedown") is True and st_code not in (140, 143)))
 
             vis_val = it.get("visibility")
             if vis_val is None:
-                vis_val = status_dict.get("video_visibility") or status_dict.get("private_status") or (2 if is_copyright else 1)
+                vis_val = status_dict.get("video_visibility") or status_dict.get("private_status") or (2 if (is_copyright or is_takedown) else 1)
             vis_type = int(vis_val or 1)
 
-            is_priv = bool(vis_type == 2 or status_dict.get("is_private") or it.get("is_private") or is_copyright)
+            is_priv = bool(vis_type == 2 or status_dict.get("is_private") or it.get("is_private") or is_copyright or is_takedown)
             is_frd = bool(vis_type in (3, 4, 5) or status_dict.get("is_friend") or it.get("is_friend"))
 
             if is_copyright:
                 visibility_code = 2
                 visibility_label = "Khóa Bản quyền (Ẩn)"
+                visibility_badge = "bg-rose-950 text-rose-300 border-rose-800"
+            elif is_takedown:
+                visibility_code = 2
+                visibility_label = "Khóa Vi phạm (Ẩn)"
                 visibility_badge = "bg-rose-950 text-rose-300 border-rose-800"
             elif is_priv:
                 visibility_code = 2
@@ -1024,13 +1029,13 @@ def get_studio_post_list(cookie_str: str, proxy: str = "", count: int = 50, max_
             is_group_dup = bool(group_id and group_id != aid and group_id not in ("0", "None", "null"))
             is_same_channel_dup = bool(is_group_dup and group_id in studio_own_ids)
             is_crp_punished = bool(it.get("is_crp_punished", False))
-            is_fyp_restricted = bool(it.get("is_fyp_restricted", False) or it.get("shadow", False) or it.get("shadowban", False))
-            raw_pen_det = str(it.get("penalty_details") or "").strip()
-            crp_pen_det = str(it.get("crp_penalty_details") or "").strip()
+            is_fyp_restricted = bool(it.get("is_fyp_restricted", False) or it.get("shadow", False) or it.get("shadowban", False) or is_copyright or is_takedown)
             if crp_pen_det and raw_pen_det and crp_pen_det != raw_pen_det:
                 pen_details = f"{crp_pen_det} · {raw_pen_det}"
             else:
                 pen_details = crp_pen_det or raw_pen_det
+            if is_takedown and not is_copyright and not pen_details:
+                pen_details = f"Vi phạm Tiêu chuẩn Cộng đồng / Bị TikTok khóa (Mã {st_code})" if st_code in (141, 142, 144) else "Video bị TikTok khóa / gỡ bỏ do vi phạm chính sách"
             if is_same_channel_dup and not pen_details:
                 pen_details = "Trùng chính kênh (Đăng đúp cùng 1 video trên chính kênh này)"
             is_dup = bool(is_group_dup or is_crp_punished)

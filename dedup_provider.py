@@ -44,15 +44,12 @@ def _native_moderation(post):
     context = (((post.get('content_model') or {}).get('standard_biz') or {}).get('penalty_context')
                or post.get('penaltyContext') or {})
     code = int(post.get('status_code') or context.get('video_status') or 0)
-    copyright = bool(post.get('is_copyright') or code == 141)
     takedown = bool(post.get('is_takedown') or code in (141, 142, 144))
     prohibited = bool(status.get('is_prohibited') or post.get('isProhibited'))
     ec = int(context.get('ec_global_verdict') or 0)
     tns_ban = ec not in (0, 1) or any(
         int(context.get(k) or 0) not in (0, 102, 140, 143)
         for k in ('tns_status', 'arb_content_safety_status', 'status'))
-    fyp = bool(post.get('is_nff_or_nr') is True or post.get('is_fyp_restricted')
-               or tns_ban or copyright or takedown or prohibited)
     codes = post.get('reason_codes') or context.get('reason_codes') or []
     info = post.get('penalty_reason_info_list') or context.get('penalty_reason_info_list') or []
     detail, _ = core_dedup._format_penalty_reason_details_native(
@@ -62,6 +59,10 @@ def _native_moderation(post):
                            or context.get('penalty_detail') or '').strip()
     if detail in ('Không lên FYP', 'Án phạt'):
         detail = ''
+    copyright = bool(post.get('is_copyright') or any(
+        k in detail.lower() for k in ('bản quyền', 'copyright', 'tắt âm', 'âm thanh vi phạm')))
+    fyp = bool(post.get('is_nff_or_nr') is True or post.get('is_fyp_restricted')
+               or tns_ban or copyright or takedown or prohibited)
     if codes or info or detail:
         fyp = True
     reasons = []
@@ -329,13 +330,13 @@ def _remember_origin_metadata(posts):
         core_dedup._save_origin_meta_cache()
 
 
-def _resolve_payload_country(payload):
+def _resolve_payload_country(payload, paid_cost=None):
     profile=payload['profile'];data=payload['data'];posts=data['aweme_list']
     username=profile['username'];author=next((p.get('author') for p in posts if isinstance(p.get('author'),dict)),{}) or {}
     return core_dedup.resolve_account_country(
         username, str(author.get('uid') or profile.get('uid') or ''),
         posts=posts, profile_country=profile.get('region') or profile.get('account_region') or '',
-        borrowed=True, sec_uid=profile.get('secUid') or '')
+        borrowed=True, sec_uid=profile.get('secUid') or '', paid_cost=paid_cost)
 
 
 def format_native(payload, cookie_str='', proxy_str='', allow_tool_self_cookies=False, extra_by_id=None, resolved_country=None):
@@ -692,7 +693,10 @@ class ReaderRouter:
                         cookie_str=kwargs.get('cookie_str', ''),
                         proxy_str=kwargs.get('proxy_str', ''),
                         cursor=kwargs.get('max_cursor', 0))
-                    country = enrichment_pool.submit(_resolve_payload_country, payload)
+                    country_cost = {}
+                    country = enrichment_pool.submit(
+                        _resolve_payload_country, payload,
+                        country_cost if config['fallback_enabled'] and not kwargs.get('max_cursor') else None)
                     extra_by_id = self._find_older_origins(
                         query, data_obj.get('aweme_list') or [], combined_posts, cur_next, has_more_flag)
                     descriptions.result()
@@ -705,6 +709,7 @@ class ReaderRouter:
                     extra_by_id=extra_by_id,
                     resolved_country=resolved_country,
                 )
+                result['_internal_cost'].update(country_cost)
                 self.blocked_until=0;self._record('independent',query=shown_query)
                 result['reader_provider']={'source':'independent','fallback':False}
                 return result

@@ -109,6 +109,44 @@ class ResolverTests(unittest.TestCase):
         self.euler.return_value = 'VN'
         self.assertEqual(core.resolve_account_country('fixture','123'), ('VN','euler'))
 
+    def test_paid_country_only_runs_after_free_sources_fail(self):
+        response = Mock(status_code=200)
+        response.json.return_value = {'code': 200, 'data': {
+            'username': 'fixture', 'user_id': '123', 'country': 'US'}}
+        with patch.object(core.requests, 'get', return_value=response) as get, \
+             patch.object(core, '_fetch_account_country_free_borrowed', return_value=''):
+            cost = {}
+            self.assertEqual(core.resolve_account_country('fixture', '123', borrowed=True,
+                paid_cost=cost, tikhub_api_key='synthetic'), ('VN', 'euler'))
+            get.assert_not_called()
+            self.assertEqual(cost, {})
+            self.euler.return_value = ''
+            self.assertEqual(core.resolve_account_country('fixture', '123', borrowed=True,
+                paid_cost=cost, tikhub_api_key='synthetic'), ('US', 'tikhub'))
+            get.assert_called_once()
+            self.assertEqual(cost, {'api_calls': 1, 'cost_usd': 0.001})
+            # Reload from disk, as on a server restart. The UID survives a rename.
+            with patch.object(core, '_ACCOUNT_COUNTRY_CACHE_LOADED', False), \
+                 patch.object(core, '_ACCOUNT_COUNTRY_CACHE', {'by_handle': {}, 'by_uid': {}}):
+                next_cost = {}
+                self.assertEqual(core.resolve_account_country('renamed', '123',
+                    paid_cost=next_cost), ('US', 'tikhub_cache'))
+                self.assertEqual(next_cost, {})
+                self.assertEqual(core._get_cached_account_country('fixture', '999'), '')
+                self.assertEqual(core._get_cached_account_country('fixture'), '')
+                get.assert_called_once()
+
+    def test_paid_country_rejects_wrong_identity_but_records_charge(self):
+        self.euler.return_value = ''
+        response = Mock(status_code=200)
+        response.json.return_value = {'code': 200, 'data': {
+            'username': 'fixture', 'user_id': '999', 'country': 'US'}}
+        with patch.object(core.requests, 'get', return_value=response):
+            cost = {}
+            self.assertEqual(core.resolve_account_country('fixture', '123',
+                paid_cost=cost, tikhub_api_key='synthetic'), ('', ''))
+            self.assertEqual(cost, {'api_calls': 1, 'cost_usd': 0.001})
+
     def test_profile_avoids_euler_and_paid_video_calls(self):
         self.assertEqual(core.resolve_account_country('fixture','123',profile_country='JP'), ('JP','profile'))
         self.euler.assert_not_called()

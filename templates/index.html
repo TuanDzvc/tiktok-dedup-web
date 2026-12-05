@@ -197,7 +197,7 @@
                     </div>
                 </a>
             </div>
-            <div class="flex items-center gap-2 sm:gap-3">
+            <div class="flex flex-wrap min-w-0 max-w-full items-center gap-2 sm:gap-3">
                 <div class="hidden min-[1680px]:flex items-center gap-2 text-xs font-semibold text-slate-400 whitespace-nowrap flex-shrink-0">
                     <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
                     <span>Hệ thống sẵn sàng</span>
@@ -214,7 +214,7 @@
                         <span>Đăng Ký/Đăng Nhập VIP</span>
                     </button>
                 </div>
-                <div id="authNavContainer" class="flex items-center flex-shrink-0">
+                <div id="authNavContainer" class="flex items-center min-w-0 max-w-full">
                     <button 
                         type="button"
                         onclick="openAuthModal()" 
@@ -795,7 +795,7 @@
                                         <th class="p-3 text-center">Mô tả & Thời gian</th>
                                         <th class="p-3 text-center w-24">Lượt xem</th>
                                         <th class="p-3 text-center w-36">Tương tác</th>
-                                        <th class="p-3 text-center w-20">Quốc gia</th>
+                                        <th class="p-3 text-center w-20">View phân phối</th>
                                         <th class="p-3 text-center whitespace-nowrap px-4 min-w-[110px]">Shadowban</th>
                                         <th class="p-3 text-center whitespace-nowrap leading-tight px-3 min-w-[110px]">TRÙNG LẶP &<br>ÁN PHẠT</th>
                                         <th class="p-3 text-center whitespace-nowrap px-4 min-w-[130px]">Aweme ID</th>
@@ -1725,7 +1725,7 @@
                     </div>
                     <div class="leading-tight">
                         <div class="flex items-center gap-2 flex-wrap">
-                            <span id="studioNickname" class="font-extrabold text-base text-white leading-tight">Channel Name</span>
+                            <span id="studioNickname" class="min-w-0 [overflow-wrap:anywhere] font-extrabold text-base text-white leading-tight">Channel Name</span>
                             <span id="studioCountryFlag" class="inline-block"></span>
                             <span class="px-1.5 py-0.5 rounded-md bg-cyan-950 text-cyan-400 border border-cyan-800/60 text-[10px] font-black uppercase">STUDIO</span>
 
@@ -1764,7 +1764,7 @@
                             </div>
                         </div>
                         <div class="flex items-center gap-2 text-xs text-slate-400 mt-0.5 flex-wrap">
-                            <span id="studioUsername" class="text-cyan-400 font-semibold font-mono">@username</span>
+                            <span id="studioUsername" class="min-w-0 [overflow-wrap:anywhere] text-cyan-400 font-semibold font-mono">@username</span>
                             <span class="text-slate-400">•</span>
                             <span id="studioUid" class="font-mono text-xs text-slate-100 font-semibold">UID: -</span>
                             <span class="text-slate-400">•</span>
@@ -1957,7 +1957,7 @@
             <!-- Table Body (Scrollable Landscape) -->
             <div id="studioTableContainer" class="overflow-y-auto overflow-x-auto max-h-[592px] min-h-[400px] relative">
                 <!-- Loading Skeleton -->
-                <div id="studioLoadingState" class="absolute inset-0 bg-dark-900/80 backdrop-blur-sm flex flex-col items-center justify-center gap-3 z-20 hidden">
+                <div id="studioLoadingState" role="status" class="absolute inset-0 bg-dark-900/80 backdrop-blur-sm flex flex-col items-center justify-center gap-3 z-20 hidden">
                     <i class="fa-solid fa-spinner animate-spin text-3xl text-cyan-400"></i>
                     <span class="text-xs font-semibold text-slate-300">Đang tải danh sách video Studio...</span>
                 </div>
@@ -3294,19 +3294,16 @@
                     type="button"
                     id="adminApiBalanceNav"
                     onclick="refreshAdminApiBalance(true)"
-                    class="hidden group px-3 py-1 rounded-xl bg-gradient-to-r from-[#0b1324] via-[#111c33] to-[#0b1324] hover:from-[#101c36] hover:to-[#152647] border border-cyan-500/35 hover:border-cyan-400/75 shadow-lg shadow-cyan-950/40 flex items-center gap-2 transition-all duration-200 active:scale-95 whitespace-nowrap flex-shrink-0"
+                    class="hidden group h-[38px] w-fit px-2 py-1 rounded-xl bg-gradient-to-r from-[#0b1324] via-[#111c33] to-[#0b1324] hover:from-[#101c36] hover:to-[#152647] border border-cyan-500/35 hover:border-cyan-400/75 shadow-lg shadow-cyan-950/40 flex items-center gap-1.5 transition-all duration-200 active:scale-95 whitespace-nowrap flex-shrink-0"
                     title="Số dư ví API hiện tại — bấm để làm mới"
                 >
                     <span class="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-400/20 to-cyan-400/20 border border-emerald-400/40 flex items-center justify-center flex-shrink-0">
                         <i class="fa-solid fa-wallet text-emerald-400 text-xs"></i>
                     </span>
-                    <div class="flex flex-col items-center justify-center leading-tight text-center">
-                        <div class="flex items-center gap-1.5">
-                            <span id="adminNavBalanceUsd" class="text-xs font-black tracking-tight text-white tabular-nums">${window._lastAdminBal ? ('$' + Number(window._lastAdminBal.balance_usd).toFixed(4)) : 'Đang tải…'}</span>
-                            <span class="hidden sm:inline-block w-px h-3 bg-slate-600/80"></span>
-                            <span id="adminNavBalanceVnd" class="hidden sm:inline-block text-xs font-extrabold text-cyan-300 tabular-nums">${window._lastAdminBal ? (Number(window._lastAdminBal.balance_vnd || 0).toLocaleString('vi-VN') + 'đ') : '...'}</span>
-                        </div>
-                    </div>
+                    <span class="flex flex-col items-center justify-center text-center text-[10px] leading-[12px]">
+                        <span id="adminNavBalanceUsd" class="font-black tracking-tight text-white tabular-nums">${window._lastAdminBal ? ('$' + Number(window._lastAdminBal.balance_usd).toFixed(4)) : 'Đang tải…'}</span>
+                        <span id="adminNavBalanceVnd" class="font-extrabold text-cyan-300 tabular-nums">${window._lastAdminBal ? (Number(window._lastAdminBal.balance_vnd || 0).toLocaleString('vi-VN') + 'đ') : '...'}</span>
+                    </span>
                     <i class="fa-solid fa-arrows-rotate text-[11px] text-slate-500 group-hover:text-cyan-300 group-hover:rotate-180 transition-all duration-300 hidden md:inline-block"></i>
                 </button>
             ` : '';
@@ -3370,7 +3367,7 @@
         }
 
         function rememberDedupProvider(data) {
-            lastDedupUsedApi = data?.reader_provider?.fallback === true;
+            lastDedupUsedApi = data?.reader_provider?.fallback === true || Number(data?.admin_billing?.api_calls || 0) > 0;
             lastDedupBilling = lastDedupUsedApi ? (data?.admin_billing || null) : null;
             syncAdminBillingVisibility();
         }
@@ -5841,9 +5838,9 @@
             const dupCount = dupVideos.length;
 
             // 2. Video kẹt phân phối / mất FYP / shadowban / bản quyền
-            const copyVideos = currentVideos.filter(v => Boolean(v.is_copyright || v.status_code === 141 || (v.penalty_details && v.penalty_details.toLowerCase().includes('bản quyền'))));
+            const copyVideos = currentVideos.filter(v => isRealCopyrightVideo(v));
             const copyCount = copyVideos.length;
-            const penVideos = currentVideos.filter(v => Boolean(v.is_fyp_restricted || v.shadow || (v.has_penalty && !v.is_crp_punished) || v.is_copyright || v.status_code === 141));
+            const penVideos = currentVideos.filter(v => Boolean(v.is_fyp_restricted || v.shadow || (v.has_penalty && !v.is_crp_punished) || isRealCopyrightVideo(v) || isTakedownVideo(v)));
             const penCount = penVideos.length;
 
             // 3. Video sạch hoàn toàn: Không trùng và không bị phạt / hạn chế
@@ -5853,8 +5850,8 @@
                 || v.is_fyp_restricted
                 || v.shadow
                 || v.has_penalty
-                || v.is_copyright
-                || v.status_code === 141
+                || isRealCopyrightVideo(v)
+                || isTakedownVideo(v)
             ));
             const cleanCount = Math.max(0, total - badVideos.length);
 
@@ -6099,7 +6096,7 @@
 
             filteredVideos = currentVideos.filter(v => {
                 const isDup = Boolean(v.is_dup || v.is_crp_punished || (v.group_id && String(v.group_id) !== String(v.aweme_id) && String(v.group_id) !== '0' && String(v.group_id) !== 'null'));
-                const isFyp = Boolean(v.is_fyp_restricted || v.shadow || (v.has_penalty && !v.is_crp_punished) || v.is_copyright || v.status_code === 141);
+                const isFyp = Boolean(v.is_fyp_restricted || v.shadow || (v.has_penalty && !v.is_crp_punished) || isRealCopyrightVideo(v) || isTakedownVideo(v));
                 const isClean = !isDup && !isFyp;
 
                 if (currentFilter === 'dup' && !isDup) return false;
@@ -6144,9 +6141,30 @@
         function getVideoPenaltyDetails(video) {
             const detail = String(video.penalty_details || video.shadowReason || '').trim();
             if (detail === 'Không lên FYP' || /Cần cookie chính chủ để xem chi tiết lý do/i.test(detail)) {
-                return 'Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Hạn chế FYP)\nVào phân tích video đó trên phone để kiểm tra';
+                return 'Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Hạn chế FYP)\nVào mục "Phân tích" của video đó trên điện thoại để xem chi tiết';
             }
             return detail;
+        }
+
+        function isRealCopyrightVideo(v) {
+            if (!v || typeof v !== 'object') return false;
+            if (v.is_copyright === true) return true;
+            const det = String(v.penalty_details || v.shadowReason || '').toLowerCase();
+            return /(bản quyền|copyright|tắt âm|âm thanh vi phạm)/.test(det);
+        }
+
+        function isTakedownVideo(v) {
+            if (!v || typeof v !== 'object') return false;
+            const sc = Number(v.status_code || 0);
+            return Boolean(v.is_takedown || sc === 141 || sc === 142 || sc === 144);
+        }
+
+        function getConcisePenaltyLabel(v, fallback = 'Vi phạm TCCĐ') {
+            const raw = String((v && (v.penalty_details || v.shadowReason)) || '').trim();
+            if (!raw) return fallback;
+            let first = raw.split(/\s*[|·]\s*/)[0].trim();
+            first = first.replace(/\s*\([^)]*(?:Mã|Không đủ điều kiện FYP|Kháng xịt|Hạn chế FYP)[^)]*\)\s*/gi, '').trim();
+            return first || raw;
         }
 
         function buildVideoTableRowHtml(v, index, allVideosRef, imgCookie = '', historyChannelKey = '') {
@@ -6178,7 +6196,8 @@
                 `;
             }
 
-            const isCopyright = Boolean(v.is_copyright || v.status_code === 141 || (v.penalty_details && v.penalty_details.toLowerCase().includes('bản quyền')));
+            const isCopyright = isRealCopyrightVideo(v);
+            const isTakedown = isTakedownVideo(v);
             let dupBadge = '';
             if (v._dedup_locked) {
                 dupBadge = `
@@ -6236,10 +6255,11 @@
                         ${origBtn}
                     </div>
                 `;
-            } else if (v.is_fyp_restricted) {
+            } else if (v.is_fyp_restricted || isTakedown) {
+                const shortViol = escapeHtml(getConcisePenaltyLabel(v, isTakedown ? 'Vi phạm TCCĐ' : 'Mất FYP'));
                 dupBadge = `
-                    <div class="relative inline-flex items-center justify-center h-7">
-                        <span data-tip="${penTitle || 'Bị TikTok chặn đề xuất lên trang Xu hướng (Mất FYP)'}" class="h-7 px-2.5 rounded-lg bg-amber-950 border border-amber-700 text-amber-300 font-bold text-[11px] whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-help leading-normal">🚨 Mất FYP</span>
+                    <div class="relative inline-flex items-center justify-center min-h-[28px]">
+                        <span data-tip="${penTitle || 'Bị TikTok chặn đề xuất lên trang Xu hướng (Mất FYP)'}" class="px-2.5 py-1 rounded-lg bg-amber-950 border border-amber-700 text-amber-300 font-bold text-[11px] inline-flex items-center justify-center gap-1 cursor-help leading-tight text-center">🚨 ${isTakedown ? shortViol : 'Mất FYP'}</span>
                     </div>
                 `;
             } else {
@@ -6251,10 +6271,10 @@
             }
 
             let sbBadge = '';
-            if (isCopyright) {
+            if (isCopyright || isTakedown) {
                 sbBadge = `
                     <div class="relative inline-flex items-center justify-center h-7">
-                        <span data-tip="${penTitle || 'Vi phạm bản quyền — Bị gỡ khỏi Bảng tin Xu hướng (FYP)'}" class="h-7 px-2.5 rounded-lg bg-rose-950/90 text-rose-400 border border-rose-800 text-[11px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-help leading-normal"><i class="fa-solid fa-ban text-[9px] text-rose-400"></i> Mất FYP</span>
+                        <span data-tip="${penTitle || (isCopyright ? 'Vi phạm bản quyền — Bị gỡ khỏi Bảng tin Xu hướng (FYP)' : 'Vi phạm chính sách — Bị khóa / gỡ khỏi Bảng tin Xu hướng (FYP)')}" class="h-7 px-2.5 rounded-lg bg-rose-950/90 text-rose-400 border border-rose-800 text-[11px] font-bold whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-help leading-normal"><i class="fa-solid fa-ban text-[9px] text-rose-400"></i> Mất FYP</span>
                     </div>
                 `;
             } else if (v.shadow) {
@@ -6286,7 +6306,11 @@
                             <div class="absolute inset-x-0 bottom-0 py-0.5 bg-rose-950/95 border-t border-rose-700/80 text-[8px] font-black text-rose-200 text-center tracking-tighter leading-none shadow">
                                 Bản quyền
                             </div>
-                        ` : (v.duration_str ? `<span class="absolute bottom-1 right-1 px-1 rounded bg-black/80 text-[9px] text-white font-mono">${v.duration_str}</span>` : '')}
+                        ` : (isTakedown ? `
+                            <div class="absolute inset-x-0 bottom-0 py-0.5 bg-rose-950/95 border-t border-rose-700/80 text-[8px] font-black text-rose-200 text-center tracking-tighter leading-none shadow">
+                                Vi phạm
+                            </div>
+                        ` : (v.duration_str ? `<span class="absolute bottom-1 right-1 px-1 rounded bg-black/80 text-[9px] text-white font-mono">${v.duration_str}</span>` : ''))}
                         <div class="absolute inset-0 bg-black/30 group-hover:bg-black/10 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition">
                             <i class="fa-solid fa-play text-xs"></i>
                         </div>
@@ -6305,11 +6329,6 @@
                         <span>${v.date_local || v.date_utc || '—'}</span>
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5 mt-1.5 text-[10px]">
-                        ${isCopyright ? `
-                            <span class="px-1.5 py-0.5 rounded font-bold bg-rose-950/90 text-rose-300 border border-rose-700/80 flex items-center gap-1 shadow-sm" title="Video bị khiếu nại bản quyền âm thanh / hình ảnh">
-                                <i class="fa-solid fa-copyright text-rose-400"></i> Khiếu nại bản quyền
-                            </span>
-                        ` : ''}
                         <span class="px-1.5 py-0.5 rounded font-medium bg-slate-800/90 text-slate-200 border border-slate-700/80 flex items-center gap-1 cursor-help" data-tip="Thiết bị / nguồn tải video lên">
                             <i class="fa-solid ${v.source_icon || 'fa-mobile-screen'} text-cyan-400 text-[10px]"></i>
                             <span>${escapeHtml(v.source || 'Mobile')}</span>
@@ -6358,7 +6377,7 @@
                     </div>
                 </td>
                 <td class="p-2.5 text-center">
-                    <div class="flex flex-col items-center justify-center leading-tight gap-1 cursor-help" data-tip="Quốc gia đăng video: ${escapeHtml(formatCountryFull(v.region, v.region_display))}">
+                    <div class="flex flex-col items-center justify-center leading-tight gap-1 cursor-help" data-tip="Vùng phân phối video: ${escapeHtml(formatCountryFull(v.region, v.region_display))}">
                         ${getCountryFlag(v.region)}
                         <span class="text-[11px] font-bold text-slate-200 mt-0.5">${formatCountryCode(v.region)}</span>
                     </div>
@@ -6427,14 +6446,15 @@
             filteredVideos.forEach(v => {
                 const card = document.createElement('div');
                 const isThisDup = Boolean(v.is_dup || v.is_crp_punished || (v.group_id && String(v.group_id) !== String(v.aweme_id) && String(v.group_id) !== '0' && String(v.group_id) !== 'null'));
-                const isCopyright = Boolean(v.is_copyright || v.status_code === 141 || (v.penalty_details && v.penalty_details.toLowerCase().includes('bản quyền')));
-                const isFyp = Boolean(v.is_fyp_restricted || v.shadow || (v.has_penalty && !v.is_crp_punished) || isCopyright);
+                const isCopyright = isRealCopyrightVideo(v);
+                const isTakedown = isTakedownVideo(v);
+                const isFyp = Boolean(v.is_fyp_restricted || v.shadow || (v.has_penalty && !v.is_crp_punished) || isCopyright || isTakedown);
                 const isDup = isThisDup;
                 const isSameChDup = Boolean(v.is_same_channel_dup || (isDup && v.group_id && String(v.group_id) !== String(v.aweme_id) && currentVideos.some(x => String(x.aweme_id) === String(v.group_id))));
 
                 // Yêu cầu: "cái nào mất fyp làm viền màu đỏ"
                 let borderClass = 'border border-slate-700/80 bg-slate-900/70 hover:border-slate-500';
-                if (isCopyright) {
+                if (isCopyright || isTakedown) {
                     borderClass = 'border-2 border-rose-600 ring-2 ring-rose-600/50 shadow-xl shadow-rose-600/25 bg-rose-950/30';
                 } else if (isFyp) {
                     borderClass = 'border-2 border-red-500 ring-2 ring-red-500/50 shadow-xl shadow-red-500/25 bg-red-950/25';
@@ -6449,6 +6469,8 @@
                 let centerBadge = '';
                 if (isCopyright) {
                     centerBadge = `<span class="px-2.5 py-1.5 rounded-xl bg-rose-700/95 text-white font-black text-[11px] sm:text-xs uppercase tracking-wider shadow-2xl border-2 border-rose-300 drop-shadow flex items-center gap-1 backdrop-blur-md animate-pulse"><i class="fa-solid fa-copyright"></i> BẢN QUYỀN</span>`;
+                } else if (isTakedown) {
+                    centerBadge = `<span class="px-2.5 py-1.5 rounded-xl bg-rose-700/95 text-white font-black text-[11px] sm:text-xs uppercase tracking-wider shadow-2xl border-2 border-rose-300 drop-shadow flex items-center gap-1 backdrop-blur-md animate-pulse">🚨 VI PHẠM TCCĐ</span>`;
                 } else if (v._dedup_locked) {
                     centerBadge = isFyp
                         ? `<span class="px-2.5 py-1.5 rounded-xl bg-amber-500/95 text-white font-black text-[11px] sm:text-xs uppercase tracking-wider shadow-2xl border-2 border-amber-200 drop-shadow flex items-center gap-1 backdrop-blur-md animate-pulse">🚨 MẤT FYP</span>`
@@ -6470,7 +6492,7 @@
                         <img src="${coverProxied}" alt="Cover" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" onerror="if (!this.dataset.retried) { this.dataset.retried = '1'; this.src = getProxiedImage('${v.cover_url}', 'Video', currentCheckCookie); } else { this.src='https://placehold.co/300x400/111726/38bdf8?text=TikTok'; }" />
                         
                         <!-- Top-left Region Flag Badge -->
-                        <span class="absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-black/80 flex items-center gap-1 text-[10px] text-white font-bold backdrop-blur-sm border border-slate-700/60 shadow" title="Quốc gia đăng video: ${escapeHtml(formatCountryFull(v.region, v.region_display))}">
+                        <span class="absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-black/80 flex items-center gap-1 text-[10px] text-white font-bold backdrop-blur-sm border border-slate-700/60 shadow" title="Vùng phân phối video: ${escapeHtml(formatCountryFull(v.region, v.region_display))}">
                             ${getCountryFlag(v.region)} <span>${formatCountryCode(v.region)}</span>
                         </span>
 
@@ -8133,7 +8155,7 @@
                                             <th class="p-3 text-center">Mô tả & Thời gian</th>
                                             <th class="p-3 text-center w-24">Lượt xem</th>
                                             <th class="p-3 text-center w-36">Tương tác</th>
-                                            <th class="p-3 text-center w-20">Quốc gia</th>
+                                            <th class="p-3 text-center w-20">View phân phối</th>
                                             <th class="p-3 text-center whitespace-nowrap px-4 min-w-[110px]">Shadowban</th>
                                             <th class="p-3 text-center whitespace-nowrap leading-tight px-3 min-w-[110px]">TRÙNG LẶP &<br>ÁN PHẠT</th>
                                             <th class="p-3 text-center whitespace-nowrap px-4 min-w-[130px]">Aweme ID</th>
@@ -8456,7 +8478,9 @@
             updateStudioStats();
 
             // Làm mới bảng video cho nick mới
-            loadStudioPosts(true);
+            if (!document.getElementById('checkPostModal').classList.contains('hidden')) {
+                loadStudioPosts(true);
+            }
             showToast(`Đã chuyển sang kênh: ${target.nickname || target.username}`);
         }
 
@@ -8530,14 +8554,14 @@
 
                 return `
                     <div onclick="switchStudioAccount('${acc.uid}')" class="flex items-center justify-between p-2 rounded-xl cursor-pointer transition ${isActive ? 'bg-cyan-950/70 border border-cyan-500/50' : 'hover:bg-slate-800/80 border border-transparent'}">
-                        <div class="flex items-center gap-2 overflow-hidden">
+                        <div class="flex items-center gap-2 min-w-0">
                             <img src="${av}" class="w-8 h-8 rounded-xl object-cover border border-slate-700 flex-shrink-0" onerror="handleStudioAvatarError(this)" data-fallback-name="${escapeHtml(acc.nickname || acc.username || 'User')}" />
-                            <div class="text-left overflow-hidden">
-                                <div class="text-xs font-bold text-white flex items-center gap-1.5 truncate">
-                                    <span class="truncate max-w-[120px]">${escapeHtml(acc.nickname || 'User')}</span>
+                            <div class="text-left min-w-0">
+                                <div class="text-xs font-bold text-white flex items-center gap-1.5">
+                                    <span class="min-w-0 [overflow-wrap:anywhere]">${escapeHtml(acc.nickname || 'User')}</span>
                                     ${flag}
                                 </div>
-                                <div class="text-[10px] text-cyan-400 font-mono truncate">${escapeHtml(acc.username || '')}</div>
+                                <div class="text-[10px] text-cyan-400 font-mono [overflow-wrap:anywhere]">${escapeHtml(acc.username || '')}</div>
                             </div>
                         </div>
                         <div class="flex items-center gap-1.5 flex-shrink-0 pl-1">
@@ -8667,15 +8691,17 @@
                 const count = accounts.length || 1;
 
                 container.innerHTML = `
-                    <div class="flex items-center gap-2 bg-dark-900/95 border border-cyan-500/40 rounded-2xl p-1.5 pl-2.5 pr-2 shadow-lg shadow-cyan-950/40 relative">
-                        <img src="${avatar}" class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl object-cover border border-cyan-400/50 flex-shrink-0 cursor-pointer" onclick="openCheckPostModal()" onerror="handleStudioAvatarError(this)" data-fallback-name="${escapeHtml(acc.nickname || acc.username || 'User')}" title="${escapeHtml((acc.nickname || 'User') + (acc.username ? ' (' + acc.username + ')' : ''))}" />
-                        <div class="hidden 2xl:block text-left pr-1 cursor-pointer" onclick="openCheckPostModal()">
-                            <div class="text-xs font-bold text-white flex items-center gap-1.5 leading-tight">
-                                <span class="whitespace-nowrap max-w-[120px] truncate">${escapeHtml(acc.nickname || 'User')}</span>
-                                ${flag}
-                            </div>
-                            <div class="text-[10px] text-cyan-400 font-mono leading-tight whitespace-nowrap max-w-[120px] truncate">${escapeHtml(acc.username ? ('@' + acc.username.replace(/^@+/, '')) : '')}</div>
-                        </div>
+                    <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0 max-w-full bg-dark-900/95 border border-cyan-500/40 rounded-2xl p-1.5 pl-2.5 pr-2 shadow-lg shadow-cyan-950/40 relative">
+                        <button type="button" onclick="toggleNavAccountDropdown(event)" aria-controls="navAccountDropdownMenu" title="Đổi nick" class="inline-flex items-center gap-2 min-w-0 rounded-xl text-left hover:bg-slate-800/80 transition">
+                            <img src="${avatar}" class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl object-cover border border-cyan-400/50 flex-shrink-0" onerror="handleStudioAvatarError(this)" data-fallback-name="${escapeHtml(acc.nickname || acc.username || 'User')}" title="${escapeHtml((acc.nickname || 'User') + (acc.username ? ' (' + acc.username + ')' : ''))}" />
+                            <span class="block min-w-0 text-left pr-1">
+                                <span class="text-xs font-bold text-white flex items-center gap-1.5 leading-tight">
+                                    <span class="min-w-0 [overflow-wrap:anywhere]">${escapeHtml(acc.nickname || acc.username || 'User')}</span>
+                                    ${flag}
+                                </span>
+                                <span class="block text-[10px] text-cyan-400 font-mono leading-tight [overflow-wrap:anywhere]">${escapeHtml(acc.username ? ('@' + acc.username.replace(/^@+/, '')) : '')}</span>
+                            </span>
+                        </button>
 
                         <!-- Dropdown chuyển đổi nick nhanh trên Navbar -->
                         <div class="relative inline-block">
@@ -8706,14 +8732,14 @@
                                         const aFlag = getCountryFlag(a.country);
                                         return `
                                             <div onclick="switchStudioAccount('${a.uid}'); closeNavAccountDropdown();" class="flex items-center justify-between p-2 rounded-xl cursor-pointer transition ${isActive ? 'bg-cyan-950/80 border border-cyan-500/60 shadow-sm' : 'hover:bg-slate-800/80 border border-transparent'}">
-                                                <div class="flex items-center gap-2 overflow-hidden">
+                                                <div class="flex items-center gap-2 min-w-0">
                                                     <img src="${aAv}" class="w-8 h-8 rounded-xl object-cover border border-slate-700 flex-shrink-0" onerror="handleStudioAvatarError(this)" data-fallback-name="${escapeHtml(a.nickname || a.username || 'User')}" />
-                                                    <div class="text-left overflow-hidden">
-                                                        <div class="text-xs font-bold text-white flex items-center gap-1.5 truncate">
-                                                            <span class="truncate max-w-[120px]">${escapeHtml(a.nickname || 'User')}</span>
+                                                    <div class="text-left min-w-0">
+                                                        <div class="text-xs font-bold text-white flex items-center gap-1.5">
+                                                            <span class="min-w-0 [overflow-wrap:anywhere]">${escapeHtml(a.nickname || 'User')}</span>
                                                             ${aFlag}
                                                         </div>
-                                                        <div class="text-[10px] text-cyan-400 font-mono truncate">${escapeHtml(a.username ? ('@' + a.username.replace(/^@+/, '')) : '')}</div>
+                                                        <div class="text-[10px] text-cyan-400 font-mono [overflow-wrap:anywhere]">${escapeHtml(a.username ? ('@' + a.username.replace(/^@+/, '')) : '')}</div>
                                                     </div>
                                                 </div>
                                                 <div class="flex items-center gap-1.5 flex-shrink-0 pl-1">
@@ -9813,7 +9839,7 @@
             document.getElementById('checkPostModal').classList.remove('hidden');
 
             // Bắt buộc tải mới nếu: forceReload = true HOẶC chưa có post HOẶC UID posts khác UID nick đang active
-            if (forceReload || studioPosts.length === 0 || currentLoadedStudioUid !== activeUid) {
+            if (forceReload || currentLoadedStudioUid !== activeUid) {
                 loadStudioPosts(true);
             } else {
                 filterStudioPosts();
@@ -9838,29 +9864,22 @@
                 return;
             }
 
-            studioPostsAbortController = new AbortController();
+            const controller = new AbortController();
+            studioPostsAbortController = controller;
 
             if (reset) {
                 studioPosts = [];
                 filteredStudioPosts = [];
                 studioCursor = 0;
+                studioHasMore = false;
                 currentLoadedStudioUid = null;
                 selectedStudioItemIds.clear();
                 updateBatchBar();
                 updateStudioStats();
 
-                // Hiển thị khung chờ rõ ràng trong bảng để người dùng thấy rõ kênh mới đang nạp
-                const tbody = document.getElementById('studioTableBody');
-                if (tbody) {
-                    tbody.innerHTML = `
-                        <tr>
-                            <td colspan="10" class="py-16 text-center text-slate-400">
-                                <i class="fa-solid fa-spinner animate-spin text-2xl text-cyan-400 mb-2"></i>
-                                <div class="text-xs font-semibold text-slate-300">Đang tải video của kênh ${escapeHtml(activeStudioSession.account?.nickname || activeStudioSession.account?.username || '')}...</div>
-                            </td>
-                        </tr>
-                    `;
-                }
+                document.getElementById('studioTableBody').textContent = '';
+                document.getElementById('studioEmptyState').classList.add('hidden');
+                document.getElementById('studioShownCount').textContent = '0';
                 const loadingState = document.getElementById('studioLoadingState');
                 if (loadingState) loadingState.classList.remove('hidden');
             }
@@ -9881,7 +9900,7 @@
                 const res = await fetch('/api/studio/posts', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    signal: studioPostsAbortController.signal,
+                    signal: controller.signal,
                     body: JSON.stringify({
                         cookie: activeStudioSession.cookie,
                         proxy: activeStudioSession.proxy || '',
@@ -9894,7 +9913,7 @@
 
                 // Kiểm tra xem trong lúc fetch, người dùng có đổi sang nick khác không
                 const activeNow = String(activeStudioSession?.account?.uid || '');
-                if (activeNow !== targetUid) {
+                if (controller.signal.aborted || activeNow !== targetUid) {
                     return; // Đã chuyển sang nick khác, bỏ qua dữ liệu cũ này
                 }
 
@@ -9944,13 +9963,16 @@
                 if (err.name === 'AbortError') return;
                 showToast("Lỗi tải video Studio: " + err.message);
             } finally {
-                isStudioLoading = false;
-                const loadingState = document.getElementById('studioLoadingState');
-                if (loadingState) loadingState.classList.add('hidden');
-                if (btnRefresh) btnRefresh.classList.remove('opacity-70');
-                if (btnLoadMore) {
-                    btnLoadMore.disabled = false;
-                    btnLoadMore.innerHTML = '<i class="fa-solid fa-arrow-down"></i> <span>Tải thêm video</span>';
+                if (studioPostsAbortController === controller) {
+                    studioPostsAbortController = null;
+                    isStudioLoading = false;
+                    const loadingState = document.getElementById('studioLoadingState');
+                    if (loadingState) loadingState.classList.add('hidden');
+                    if (btnRefresh) btnRefresh.classList.remove('opacity-70');
+                    if (btnLoadMore) {
+                        btnLoadMore.disabled = false;
+                        btnLoadMore.innerHTML = '<i class="fa-solid fa-arrow-down"></i> <span>Tải thêm video</span>';
+                    }
                 }
             }
         }
@@ -10033,15 +10055,16 @@
 
         function filterStudioPosts() {
             filteredStudioPosts = studioPosts.filter(v => {
-                const isCopy = Boolean(v.is_copyright || v.status_code === 141 || (v.penalty_details && v.penalty_details.toLowerCase().includes('bản quyền')));
-                // Khi ở tab "Tất cả": Ẩn các video riêng tư thông thường, NHƯNG các video bản quyền/án phạt phải hiển thị để người dùng thấy!
-                if (studioFilter === 'all' && v.visibility_code === 2 && !isCopy && !v.has_penalty) return false;
+                const isCopy = isRealCopyrightVideo(v);
+                const isTakedown = isTakedownVideo(v);
+                // Khi ở tab "Tất cả": Ẩn các video riêng tư thông thường, NHƯNG các video vi phạm / bản quyền / án phạt phải hiển thị để người dùng thấy!
+                if (studioFilter === 'all' && v.visibility_code === 2 && !isCopy && !isTakedown && !v.has_penalty) return false;
 
                 // Filter tab
                 if (studioFilter === 'public' && v.visibility_code !== 1) return false;
                 if (studioFilter === 'private' && v.visibility_code !== 2) return false;
                 if (studioFilter === 'friends' && v.visibility_code !== 3) return false;
-                if (studioFilter === 'dup' && !v.is_dup && !v.has_penalty && !isCopy) return false;
+                if (studioFilter === 'dup' && !v.is_dup && !v.has_penalty && !isCopy && !isTakedown) return false;
 
                 // Search query
                 if (studioSearchQuery) {
@@ -10083,6 +10106,9 @@
                 const isPriv = item.visibility_code === 2;
                 const isFrd = item.visibility_code === 3;
                 const isPub = item.visibility_code === 1;
+                const isCopy = isRealCopyrightVideo(item);
+                const isTakedown = isTakedownVideo(item);
+                const studioPenShort = escapeHtml(getConcisePenaltyLabel(item, isTakedown ? 'Vi phạm TCCĐ' : 'Mất FYP'));
                 const isStudioSameChDup = Boolean(item.is_same_channel_dup || (item.group_id && String(item.group_id) !== String(item.item_id) && studioPosts.some(x => String(x.item_id || x.aweme_id) === String(item.group_id))));
 
                 return `
@@ -10106,15 +10132,19 @@
                         <td class="py-1 px-1 text-center border-r border-slate-800/80">
                             <div class="relative w-12 h-16 rounded-md overflow-hidden bg-slate-950 border border-slate-700/80 group inline-block cursor-pointer shadow-sm" onclick="openStudioVideoLink('${item.item_id}', '${item.share_url}')">
                                 <img src="${cover}" class="w-full h-full object-cover group-hover:scale-110 transition duration-300" onerror="if (!this.dataset.retried) { this.dataset.retried = '1'; this.src = getProxiedImage('${item.cover_url}', 'Video', (activeStudioSession ? activeStudioSession.cookie : '')); } else { this.src='data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D\'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg\'%20viewBox%3D\'0%200%2096%20128\'%3E%3Crect%20width%3D\'100%25\'%20height%3D\'100%25\'%20fill%3D\'%230f172a\'/><text%20x%3D\'50%25\'%20y%3D\'50%25\'%20dominant-baseline%3D\'middle\'%20text-anchor%3D\'middle\'%20font-size%3D\'28\'%20fill%3D\'%2338bdf8\'>%F0%9F%8E%AC%3C%2Ftext%3E%3C%2Fsvg%3E'; }" referrerpolicy="no-referrer" />
-                                ${(item.is_copyright || item.status_code === 141) ? `
+                                ${isCopy ? `
                                     <div class="absolute inset-x-0 bottom-0 py-0.5 bg-rose-950/95 border-t border-rose-700/80 text-[8px] font-black text-rose-200 text-center tracking-tighter leading-none shadow">
                                         Bản quyền
+                                    </div>
+                                ` : (isTakedown ? `
+                                    <div class="absolute inset-x-0 bottom-0 py-0.5 bg-rose-950/95 border-t border-rose-700/80 text-[8px] font-black text-rose-200 text-center tracking-tighter leading-none shadow">
+                                        Vi phạm
                                     </div>
                                 ` : (item.duration_str ? `
                                     <span class="absolute bottom-0.5 right-0.5 px-1 py-0 rounded text-[9px] font-bold text-white font-mono bg-black/85 backdrop-blur-sm">
                                         ${item.duration_str}
                                     </span>
-                                ` : '')}
+                                ` : ''))}
                                 <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition">
                                     <i class="fa-solid fa-play text-[10px]"></i>
                                 </div>
@@ -10131,17 +10161,12 @@
                                     <i class="fa-regular fa-clock text-cyan-400 text-[10px]"></i>
                                     <span>${item.date_str} (UTC)</span>
                                 </div>
-                                ${(item.is_copyright || item.status_code === 141) ? `
-                                    <div class="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-700/80 text-rose-300 font-bold shadow-sm">
-                                        <i class="fa-solid fa-copyright text-rose-400 text-[8px]"></i>
-                                        <span>Khiếu nại bản quyền</span>
-                                    </div>
-                                ` : ((item.group_id && item.group_id !== item.item_id && (item.is_dup || item.is_crp_punished)) ? `
+                                ${(item.group_id && item.group_id !== item.item_id && (item.is_dup || item.is_crp_punished)) ? `
                                     <div class="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.2 rounded bg-rose-950/80 border border-rose-800 text-rose-300 font-bold">
                                         <i class="fa-solid fa-triangle-exclamation text-[8px]"></i>
                                         <span>${isStudioSameChDup ? 'Trùng chính kênh' : 'Trùng'} (#${item.group_id})</span>
                                     </div>
-                                ` : '')}
+                                ` : ''}
                             </div>
                         </td>
 
@@ -10185,8 +10210,8 @@
 
                         <!-- Shadowban -->
                         <td class="py-1 px-1 text-center border-r border-slate-800/80">
-                            ${(item.is_copyright || item.status_code === 141) ? `
-                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1 shadow-sm">
+                            ${(isCopy || isTakedown) ? `
+                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1 shadow-sm cursor-help" data-tip="${escapeHtml(item.penalty_details || 'Bị hạn chế đề xuất Xu hướng (FYP)')}">
                                     <i class="fa-solid fa-ban text-[8px] text-rose-400"></i> Mất FYP
                                 </span>
                             ` : ((item.is_fyp_restricted || (item.has_penalty && !item.is_dup && !item.is_crp_punished)) ? `
@@ -10201,18 +10226,19 @@
                         </td>
 
                         <!-- Án phạt -->
-                        <td class="py-1 px-2 w-36 text-center border-r border-slate-800/80">
-                            ${(item.is_copyright || item.status_code === 141) ? `
-                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1 shadow-sm" data-tip="${escapeHtml(item.penalty_details || 'Vi phạm bản quyền âm thanh / hình ảnh (TikTok tự khóa Riêng tư)')}">
+                        <td class="py-1 px-2 w-40 text-center border-r border-slate-800/80">
+                            ${isCopy ? `
+                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1 shadow-sm cursor-help" data-tip="${escapeHtml(item.penalty_details || 'Vi phạm bản quyền âm thanh / hình ảnh (TikTok tự khóa Riêng tư)')}">
                                     <i class="fa-solid fa-copyright text-[8px] text-rose-400"></i> Bản quyền
                                 </span>
                             ` : (item.is_crp_punished ? `
                                 <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-700 text-[10px] font-bold inline-flex items-center gap-1 cursor-help whitespace-nowrap shadow-sm" data-tip="${escapeHtml(item.penalty_details || 'Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT')}">
                                     <i class="fa-solid fa-triangle-exclamation text-[8px] text-amber-300"></i> Không nguyên bản
                                 </span>
-                            ` : (item.has_penalty ? `
-                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-help whitespace-nowrap" data-tip="${escapeHtml(item.penalty_details || 'Đang dính án phạt kiểm duyệt TikTok')}">
-                                    <i class="fa-solid fa-triangle-exclamation text-[8px]"></i> Mất FYP
+                            ` : ((item.has_penalty || isTakedown) ? `
+                                <span class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-help whitespace-normal leading-tight text-center max-w-[150px]" data-tip="${escapeHtml(item.penalty_details || 'Đang dính án phạt kiểm duyệt TikTok')}">
+                                    <i class="fa-solid fa-triangle-exclamation text-[8px] flex-shrink-0"></i>
+                                    <span>${studioPenShort}</span>
                                 </span>
                             ` : `
                                 <span class="px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800 text-[10px] font-bold inline-flex items-center gap-1">
@@ -10224,10 +10250,16 @@
                         <!-- Trạng thái: Thêm icon Khóa cho Riêng tư, căn giữa rõ nét -->
                         <td class="py-1 px-2 w-28 text-center border-r border-slate-800/80">
                             <div class="flex flex-col items-center justify-center leading-tight">
-                                ${(item.is_copyright || item.status_code === 141) ? `
+                                ${isCopy ? `
                                     <span id="visBadge_${item.item_id}" class="text-[11px] font-bold text-rose-400 inline-flex items-center justify-center gap-1">
                                         <i class="fa-solid fa-lock text-[10px] text-rose-400"></i>
                                         <span>Khóa Bản quyền</span>
+                                    </span>
+                                    <span class="text-[9px] text-rose-400/80 font-medium">(Ẩn)</span>
+                                ` : (isTakedown ? `
+                                    <span id="visBadge_${item.item_id}" class="text-[11px] font-bold text-rose-400 inline-flex items-center justify-center gap-1">
+                                        <i class="fa-solid fa-lock text-[10px] text-rose-400"></i>
+                                        <span>Khóa Vi phạm</span>
                                     </span>
                                     <span class="text-[9px] text-rose-400/80 font-medium">(Ẩn)</span>
                                 ` : (isPriv ? `
@@ -10246,7 +10278,7 @@
                                         <i class="fa-solid fa-globe text-[10px] text-emerald-400"></i>
                                         <span>Công khai</span>
                                     </span>
-                                `))}
+                                `)))}
                                 ${(() => {
                                     const appSt = Number(item.appeal_status || item.crp_appeal_status || 0);
                                     const hasStrike = Boolean(item.has_penalty || item.is_crp_punished || item.is_fyp_restricted || item.is_restored || appSt > 0);
@@ -11201,7 +11233,7 @@
     >
         <i class="fa-solid fa-arrow-up group-hover:-translate-y-0.5 transition duration-200"></i>
     </button>
-    <script src="/static/channel_groups_board.js?v=20261130_groups1"></script>
+    <script src="/static/channel_groups_board.js?v=20261205_region1"></script>
     <script src="/static/youtube_monitor.js?v=20261129_tooltips1"></script>
     <script src="/static/outlook_oauth_tab.js?v=20261129_1"></script>
 </body>

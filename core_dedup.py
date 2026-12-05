@@ -3548,12 +3548,11 @@ def fetch_channel_info_and_posts(
                 it["shadow"] = False
                 it["has_penalty"] = False
 
-        # Nhận diện khiếu nại bản quyền & vi phạm tiêu chuẩn thật sự
+        # Nhận diện khiếu nại bản quyền thật sự & vi phạm tiêu chuẩn (Mã 141 có thể là Vi phạm TCCĐ hoặc Bản quyền)
+        raw_pen_low = str(it.get("penalty_details") or "").lower()
         is_copyright = bool(
-            st_code == 141
-            or it.get("is_copyright") is True
-            or (isinstance(it.get("desc"), str) and "bản quyền" in it["desc"].lower())
-            or (isinstance(it.get("penalty_details"), str) and "bản quyền" in it["penalty_details"].lower())
+            it.get("is_copyright") is True
+            or any(kw in raw_pen_low for kw in ("bản quyền", "copyright", "tắt âm", "âm thanh vi phạm"))
         )
         is_takedown = bool(st_code in (141, 142, 144) or (it.get("is_takedown") is True and st_code not in (140, 143)))
 
@@ -3567,12 +3566,7 @@ def fetch_channel_info_and_posts(
         pc_status = int(penalty_ctx.get("status") or 0)
         pc_vid_status = int(penalty_ctx.get("video_status") or 0)
 
-        if pc_vid_status == 141:
-            is_copyright = True
-            is_takedown = True
-            if not st_code:
-                st_code = 141
-        elif pc_vid_status in (142, 144):
+        if pc_vid_status in (141, 142, 144):
             is_takedown = True
             if not st_code:
                 st_code = pc_vid_status
@@ -3594,7 +3588,7 @@ def fetch_channel_info_and_posts(
         is_prohibited = bool(it.get("isProhibited", False))
 
         status_dict = it.get("status") if isinstance(it.get("status"), dict) else {}
-        is_priv = bool(status_dict.get("is_private") or it.get("is_private") or it.get("privateItem") or is_copyright or (it.get("visibility") == 2))
+        is_priv = bool(status_dict.get("is_private") or it.get("is_private") or it.get("privateItem") or is_copyright or is_takedown or (it.get("visibility") == 2))
 
         dur = it.get("duration") or (it.get("video", {}).get("duration") if isinstance(it.get("video"), dict) else 0) or 0
         try:
@@ -3697,11 +3691,11 @@ def fetch_channel_info_and_posts(
         shadow_reason = raw_shadow_str or raw_pen_str
         # Shadowban & FYP restriction: Xác định từ tín hiệu thực của TikTok (status 141, penaltyContext TNS/EC, NFF, oEmbed 403, item_control, isProhibited, mute)
         if is_copyright:
-            shadow_reason = "Vi phạm bản quyền âm thanh / hình ảnh (TikTok tự khóa Riêng tư & ngừng đề xuất Xu hướng)"
+            shadow_reason = shadow_reason or "Vi phạm bản quyền âm thanh / hình ảnh (TikTok tự khóa Riêng tư & ngừng đề xuất Xu hướng)"
             is_fyp = True
             is_shadow = True
         elif is_takedown:
-            shadow_reason = "Video bị TikTok gỡ bỏ do vi phạm Tiêu chuẩn Cộng đồng"
+            shadow_reason = shadow_reason or "Video bị TikTok khóa / gỡ bỏ do vi phạm Tiêu chuẩn Cộng đồng"
             is_fyp = True
             is_shadow = True
         elif is_prohibited:
@@ -3873,7 +3867,8 @@ def fetch_channel_info_and_posts(
 
     shared_country, country_source = resolve_account_country(
         username, str(check_user_info.get('uid') or ''),
-        posts=(raw_items or []) + video_list, profile_country=detected_account_country)
+        posts=(raw_items or []) + video_list, profile_country=detected_account_country,
+        borrowed=True, sec_uid=sec_uid, paid_cost=scan_cost_ctx if not max_cursor else None)
     # Internal API routing may default to US; that is never a display country.
     channel_info['region'] = shared_country or ''
     channel_info['region_display'] = format_full_country_display(shared_country) if shared_country else 'Không rõ'
@@ -3952,23 +3947,94 @@ def _is_valid_country_code(code: Any) -> bool:
     return len(c) == 2 and c.isalpha() and c not in ("UN", "XX", "ZZ", "EU")
 
 
-COUNTRY_SOURCES = {'author_profile', 'profile', 'euler'}
+COUNTRY_SOURCES = {'author_profile', 'profile', 'euler', 'tikhub'}
 COUNTRY_CACHE_TTL = 0
 
 
 def _get_cached_account_country(username: str = '', uid: str = '') -> str:
-    """Country cache disabled: always re-check live instead of reusing cached country."""
+    """Reuse paid country evidence only when the current scan knows the account UID."""
+    uid = str(uid or '')
+    if not re.fullmatch(r'[1-9][0-9]*', uid):
+        return ''
+    with _ACCOUNT_COUNTRY_CACHE_LOCK:
+        entry = _load_account_country_cache_unlocked()['by_uid'].get(uid)
+        if isinstance(entry, dict) and entry.get('source') == 'tikhub':
+            return valid_country(entry.get('country'))
     return ''
 
 
 def _set_cached_account_country(username: str, uid: str, country_code: str, source: str = '') -> None:
-    """Country cache disabled: do not persist cached country across checks."""
-    return
+    if source == 'tikhub':
+        restore_tikhub_country_cache([(uid, country_code)])
 
 
-def resolve_account_country(username, uid='', *, posts=None, profile_country='', borrowed=False, sec_uid=''):
-    """Live country lookup: existing author data -> borrowed profile -> Euler -> unknown (no cache)."""
+def restore_tikhub_country_cache(results) -> int:
+    """Import previously verified TikHub results without replacing an existing entry."""
+    added = 0
+    with _ACCOUNT_COUNTRY_CACHE_LOCK:
+        entries = _load_account_country_cache_unlocked()['by_uid']
+        for uid, country in results:
+            uid = str(uid or '')
+            country = valid_country(country)
+            if not country or not re.fullmatch(r'[1-9][0-9]*', uid):
+                continue
+            existing = entries.get(uid)
+            if isinstance(existing, dict) and existing.get('source') == 'tikhub' and valid_country(existing.get('country')):
+                continue
+            entries[uid] = {'country': country, 'source': 'tikhub'}
+            added += 1
+        if added:
+            _save_account_country_cache_unlocked()
+    return added
+
+
+# Simultaneous scans for one UID share the same paid result. Other accounts can run in parallel.
+_TIKHUB_COUNTRY_LOCKS = tuple(threading.Lock() for _ in range(64))
+
+
+TIKHUB_COUNTRY_COST_USD = 0.001
+
+
+def _fetch_tikhub_account_country(username, uid, cost, api_key=None):
+    handle = str(username or '').strip().lstrip('@').lower()
+    if not re.fullmatch(r'[a-z0-9._-]{2,36}', handle):
+        return ''
+    key = api_key if api_key is not None else _get_tikhub_api_key()
+    if not key:
+        return ''
+    try:
+        response = requests.get(
+            'https://api.tikhub.io/api/v1/tiktok/app/v3/fetch_user_country_by_username',
+            params={'username': handle},
+            headers={'Authorization': f'Bearer {key}', 'Accept': 'application/json'},
+            timeout=(3, 8), allow_redirects=False,
+        )
+        if response.status_code != 200:
+            return ''
+        cost['api_calls'] = cost.get('api_calls', 0) + 1
+        cost['cost_usd'] = round(cost.get('cost_usd', 0.0) + TIKHUB_COUNTRY_COST_USD, 6)
+        body = response.json()
+        data = body.get('data') if isinstance(body, dict) and body.get('code') == 200 else None
+        if not isinstance(data, dict) or str(data.get('username') or '').lower() != handle:
+            return ''
+        returned_uid = str(data.get('user_id') or '')
+        if not re.fullmatch(r'[1-9][0-9]*', returned_uid) or (str(uid).isdigit() and returned_uid != str(uid)):
+            return ''
+        country = valid_country(data.get('country'))
+        if country:
+            _set_cached_account_country(handle, returned_uid, country, 'tikhub')
+        return country
+    except (requests.RequestException, ValueError):
+        return ''
+
+
+def resolve_account_country(username, uid='', *, posts=None, profile_country='', borrowed=False,
+                            sec_uid='', paid_cost=None, tikhub_api_key=None):
+    """Read free account evidence first. Only foreground scans with a cost record may use TikHub."""
     country, source = country_evidence(posts, profile_country)
+    if not country:
+        country = _get_cached_account_country(username, uid)
+        source = 'tikhub_cache' if country else ''
     if not country and borrowed:
         country = _fetch_account_country_free_borrowed(username, sec_uid, uid=uid)
         source = 'profile' if country else ''
@@ -3977,6 +4043,15 @@ def resolve_account_country(username, uid='', *, posts=None, profile_country='',
         with _COUNTRY_RESOLVE_LOCK:
             country = euler_country_client.lookup(username)
             source = 'euler' if country else ''
+    if not country and paid_cost is not None:
+        lookup_key = str(uid) if str(uid).isdigit() else str(username or '').lower()
+        with _TIKHUB_COUNTRY_LOCKS[hash(lookup_key) % len(_TIKHUB_COUNTRY_LOCKS)]:
+            country = _get_cached_account_country(username, uid)
+            if country:
+                source = 'tikhub_cache'
+            else:
+                country = _fetch_tikhub_account_country(username, uid, paid_cost, tikhub_api_key)
+                source = 'tikhub' if country else ''
     return country, source
 
 
@@ -4208,10 +4283,13 @@ def check_single_account_profile_tikhub(raw_input: str, api_key: str = "") -> Di
         except Exception:
             pass
 
-    cached_hit = bool(_get_cached_account_country(unique_id, uid))
     profile_country = next((valid_country(usr.get(k)) for k in ('region', 'country', 'account_region') if valid_country(usr.get(k))), '')
+    country_cost = {}
     country_code, country_source = resolve_account_country(
-        unique_id, uid, profile_country=profile_country, borrowed=True, sec_uid=sec_uid)
+        unique_id, uid, profile_country=profile_country, borrowed=True, sec_uid=sec_uid,
+        paid_cost=country_cost, tikhub_api_key=tik_key)
+    api_calls += country_cost.get('api_calls', 0)
+    cached_hit = country_source == 'tikhub_cache'
 
     region_disp = format_full_country_display(country_code) if country_code else "Không rõ"
     label_info = _parse_account_labels(usr.get("account_labels"))
