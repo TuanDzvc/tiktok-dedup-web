@@ -439,9 +439,15 @@ if($acctEmailClean){
     $profileRoot=Join-Path $workerRoot ('profile-'+$job.id)
 }
 $ok=$false;$refresh='';$recovery=[string]$job.account.recovery_email
-$isChangeRecovery=([string]$job.mode -eq 'change_recovery') -and [bool]$job.new_recovery_email
+$doChangeRecovery=([string]$job.mode -in @('change_recovery','change_both')) -and [bool]$job.new_recovery_email
+$doChangePassword=([string]$job.mode -in @('change_password','change_both')) -and [bool]$job.new_password
+$needOAuth=(-not $doChangeRecovery -and -not $doChangePassword) -or $doChangePassword
+$recoveryDone=-not $doChangeRecovery
+$passwordChanged=-not $doChangePassword
 $oldRecovery=$recovery
 $newRecovery=[string]$job.new_recovery_email
+$activePassword=[string]$job.account.password
+$newPassword=[string]$job.new_password
 $script:phase='runtime';$failureCode='';$failureLine=0;$failureType='';$browserExit=$null;$nativeError=$null
 $script:activeBrowser='Fingerprint Chromium 148'
 try {
@@ -488,28 +494,36 @@ try {
         try{$session=Connect-InitialTab $cdpBase;break}
         catch{if([DateTime]::UtcNow -gt $until){throw};Heartbeat;Start-Sleep -Milliseconds 300}
     }while($true)
-    $script:phase='microsoft_login'
-    if($isChangeRecovery){
-        if(-not $oldRecovery){$oldRecovery=([string]$job.account.email).Split('@')[0]+'@fviainboxes.com'}
-        $recovery=$oldRecovery
-        Stage ([regex]::Unescape('\u0110ang m\u1edf trang b\u1ea3o m\u1eadt Microsoft \u0111\u1ec3 \u0111\u1ed5i mail kh\u00f4i ph\u1ee5c'))
-        $null=Cdp $session 'Page.navigate' @{url='https://account.live.com/proofs/Manage?mkt=en-US'}
-    }else{
-        $script:phase='oauth_setup'
-        $null=Cdp $session 'Fetch.enable' @{patterns=@(@{urlPattern='https://localhost*';requestStage='Request'})}
+    $script:phase='oauth_setup'
+    $verifier='';$oauthState='';$query=''
+    if($needOAuth){
         $rng=New-Object Security.Cryptography.RNGCryptoServiceProvider
         $bytes=New-Object byte[] 48;$rng.GetBytes($bytes);$verifier=[Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
         $bytes=New-Object byte[] 32;$rng.GetBytes($bytes);$oauthState=[Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_');$rng.Dispose()
         $sha=[Security.Cryptography.SHA256]::Create();$challenge=[Convert]::ToBase64String($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier))).TrimEnd('=').Replace('+','-').Replace('/','_');$sha.Dispose()
         $params=@{client_id=$job.client_id;redirect_uri='https://localhost';response_type='code';scope='openid offline_access https://graph.microsoft.com/Mail.Read';code_challenge=$challenge;code_challenge_method='S256';state=$oauthState;login_hint=$job.account.email;prompt='select_account'}
         $query=($params.GetEnumerator()|ForEach-Object {[Uri]::EscapeDataString($_.Key)+'='+[Uri]::EscapeDataString([string]$_.Value)}) -join '&'
-        $script:phase='microsoft_login'
+    }
+    $script:phase='microsoft_login'
+    if($doChangeRecovery){
+        if(-not $oldRecovery){$oldRecovery=([string]$job.account.email).Split('@')[0]+'@fviainboxes.com'}
+        $recovery=$oldRecovery
+        Stage ([regex]::Unescape('\u0110ang m\u1edf trang b\u1ea3o m\u1eadt Microsoft \u0111\u1ec3 \u0111\u1ed5i mail kh\u00f4i ph\u1ee5c'))
+        $null=Cdp $session 'Page.navigate' @{url='https://account.live.com/proofs/Manage?mkt=en-US'}
+    }elseif($doChangePassword){
+        if(-not $oldRecovery){$oldRecovery=([string]$job.account.email).Split('@')[0]+'@fviainboxes.com'}
+        $recovery=$oldRecovery
+        Stage ([regex]::Unescape('\u0110ang m\u1edf trang \u0111\u1ed5i m\u1eadt kh\u1ea9u Microsoft'))
+        $null=Cdp $session 'Page.navigate' @{url='https://account.live.com/password/change?mkt=en-US'}
+    }else{
+        $null=Cdp $session 'Fetch.enable' @{patterns=@(@{urlPattern='https://localhost*';requestStage='Request'})}
         Stage ([regex]::Unescape('\u0110ang m\u1edf trang \u0111\u0103ng nh\u1eadp Microsoft tr\u00ean m\u00e1y kh\u00e1ch'))
         $null=Cdp $session 'Page.navigate' @{url=('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?'+$query)}
     }
     $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
     $submitted=@{};$recoverySteps=@{};$callback='';$baseline=@{};$lastRecovery=[DateTime]::UtcNow.AddMinutes(-1);$codeRequested=[DateTime]::UtcNow;$manualRecovery=$false
     $rcState=@{addedNew=$false;navigatedAdd=$false;switchedToNew=$false;removeClicks=0;lastAction=[DateTime]::UtcNow.AddSeconds(-10)}
+    $pwState=@{submitted=$false;submittedAt=[DateTime]::MinValue}
     while([DateTime]::UtcNow -lt $deadline){
         Heartbeat
         foreach($event in ($session.DrainEventsJson()|ConvertFrom-Json)){
@@ -518,7 +532,7 @@ try {
                 $null=Cdp $session 'Fetch.fulfillRequest' @{requestId=$event.params.requestId;responseCode=200;responseHeaders=@(@{name='Content-Type';value='text/html'});body=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('<h3>OAuth authorization received. Returning result to TikFlow.</h3>'))}
             }
         }
-        if($callback -and -not $isChangeRecovery){
+        if($callback -and $recoveryDone -and $passwordChanged){
             $uri=[Uri]$callback;$qs=[Web.HttpUtility]::ParseQueryString($uri.Query)
             if($uri.Scheme -ne 'https' -or $uri.Host -ne 'localhost' -or $qs['state'] -cne $oauthState -or -not $qs['code']){throw 'OAuth callback validation failed'}
             Stage ([regex]::Unescape('\u0110ang nh\u1eadn token OAuth v\u1edbi quy\u1ec1n ch\u1ec9 \u0111\u1ecdc th\u01b0'))
@@ -561,7 +575,47 @@ try {
             $acctTile=Button $p ([regex]::Escape([string]$job.account.email))
             if($acctTile){Stage ([regex]::Unescape('\u0110ang ch\u1ecdn t\u00e0i kho\u1ea3n \u0111\u00e3 \u0111\u0103ng nh\u1eadp'));Click $session $acctTile;Start-Sleep -Milliseconds 500;continue}
         }
-        if($emailInput -and $url.AbsolutePath -notmatch '/proofs/' -and $body -notmatch 'security info|verify.*identity|recovery|add.*email|send.*code|ways to prove|what email' -and -not $submitted.email){
+        $pwInputs=@($p.inputs|Where-Object {$_.type -eq 'password'})
+        if($doChangePassword -and -not $passwordChanged -and $recoveryDone){
+            if($pwState.submitted){
+                $pwDone=$false
+                if($body -match 'your password has been changed|password has been updated|m\u1eadt kh\u1ea9u c\u1ee7a b\u1ea1n \u0111\u00e3 \u0111\u01b0\u1ee3c \u0111\u1ed5i'){$pwDone=$true}
+                elseif($url.AbsolutePath -notmatch '/password/change' -and $pwInputs.Count -eq 0 -and ([DateTime]::UtcNow-$pwState.submittedAt).TotalSeconds -ge 2 -and $url.Host -match 'account\.live\.com|account\.microsoft\.com|login\.live\.com|login\.microsoftonline\.com'){$pwDone=$true}
+                if($pwDone){
+                    $passwordChanged=$true
+                    $activePassword=$newPassword
+                    $submitted=@{}
+                    $recoverySteps.Clear()
+                    Stage ([regex]::Unescape('\u0110\u00e3 \u0111\u1ed5i m\u1eadt kh\u1ea9u Microsoft th\u00e0nh c\u00f4ng; \u0111ang l\u1ea5y l\u1ea1i OAuth2 m\u1edbi'))
+                    $null=Cdp $session 'Fetch.enable' @{patterns=@(@{urlPattern='https://localhost*';requestStage='Request'})}
+                    $null=Cdp $session 'Page.navigate' @{url=('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?'+$query)}
+                    Start-Sleep -Milliseconds 800;continue
+                }
+                if(([DateTime]::UtcNow-$pwState.submittedAt).TotalSeconds -ge 2 -and $body -match "choose a stronger password|you've used that password|password must contain|doesn't match|make sure your password|m\u1eadt kh\u1ea9u.*y\u1ebfu|\u0111\u00e3 d\u00f9ng m\u1eadt kh\u1ea9u"){
+                    $failureCode='password_change_failed';throw 'Microsoft rejected new password'
+                }
+            }
+            if($url.AbsolutePath -match '/password/change' -and $pwInputs.Count -ge 2){
+                if(-not $pwState.submitted){
+                    $curBox=@($pwInputs|Where-Object {$_.id -match 'cur|old' -or $_.name -match 'current|old' -or $_.label -match 'current|old|hi\u1ec7n t\u1ea1i'}|Select-Object -First 1)[0]
+                    $newBox=@($pwInputs|Where-Object {$_.id -match 'new' -or $_.name -match 'new' -or $_.label -match '^new password|m\u1eadt kh\u1ea9u m\u1edbi'}|Select-Object -First 1)[0]
+                    $retypeBox=@($pwInputs|Where-Object {$_.id -match 'retype|confirm' -or $_.name -match 'retype|confirm' -or $_.label -match 'reenter|re-enter|confirm|nh\u1eadp l\u1ea1i'}|Select-Object -First 1)[0]
+                    if($pwInputs.Count -ge 3 -and (-not $curBox -or -not $newBox -or -not $retypeBox)){$curBox=$pwInputs[0];$newBox=$pwInputs[1];$retypeBox=$pwInputs[2]}
+                    elseif($pwInputs.Count -eq 2 -and (-not $newBox -or -not $retypeBox)){$newBox=$pwInputs[0];$retypeBox=$pwInputs[1]}
+                    Stage ([regex]::Unescape('\u0110ang \u0111i\u1ec1n m\u1eadt kh\u1ea9u m\u1edbi tr\u00ean trang \u0111\u1ed5i m\u1eadt kh\u1ea9u Microsoft'))
+                    if($curBox){Fill $session $curBox $activePassword}
+                    if($newBox){Fill $session $newBox $newPassword}
+                    if($retypeBox){Fill $session $retypeBox $newPassword}
+                    Start-Sleep -Milliseconds 200
+                    $freshPw=Probe $session
+                    $savePwBtn=Button $freshPw '^(save|change password|update|next|submit|l\u01b0u|\u0111\u1ed5i m\u1eadt kh\u1ea9u|ti\u1ebfp theo)$'
+                    if($savePwBtn){Click $session $savePwBtn;$pwState.submitted=$true;$pwState.submittedAt=[DateTime]::UtcNow}
+                    Start-Sleep -Milliseconds 600;continue
+                }
+                Start-Sleep -Milliseconds 500;continue
+            }
+        }
+        if($emailInput -and $url.AbsolutePath -notmatch '/proofs/|/password/' -and $body -notmatch 'security info|verify.*identity|recovery|add.*email|send.*code|ways to prove|what email' -and -not $submitted.email){
             Stage ([regex]::Unescape('\u0110ang nh\u1eadp \u0111\u1ecba ch\u1ec9 mail \u0111\u00e3 ch\u1ecdn'))
             Fill $session $emailInput ([string]$job.account.email)
             Start-Sleep -Milliseconds 150
@@ -572,14 +626,14 @@ try {
             continue
         }
         if(-not $recovery){$recovery=([string]$job.account.email).Split('@')[0]+'@fviainboxes.com'}
-        if(Password-First $session $p $submitted ([string]$job.account.password)){
+        if(Password-First $session $p $submitted $activePassword){
             if($script:passwordNeedsInspection){$deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)}
             continue
         }
         # Wait for Microsoft to leave the password form before recovery handling.
         if($passwordInput){Start-Sleep -Milliseconds 500;continue}
 
-        if($isChangeRecovery){
+        if($doChangeRecovery -and -not $recoveryDone){
             $doneBtn=Button $p '^(done|looks good|ho.n t.t|xong|tr.ng .n|c. v. .n)$'
             if($doneBtn -and $url.AbsolutePath -match '/proofs/'){
                 Click $session $doneBtn;Start-Sleep -Milliseconds 500;continue
@@ -609,7 +663,12 @@ try {
                         }
                         Start-Sleep -Milliseconds 700;continue
                     }
-                    $recovery=$newRecovery;$ok=$true;break
+                    $recovery=$newRecovery;$recoveryDone=$true
+                    if(-not $doChangePassword){$ok=$true;break}
+                    Stage ([regex]::Unescape('\u0110\u00e3 \u0111\u1ed5i mail KP xong; \u0111ang chuy\u1ec3n sang trang \u0111\u1ed5i m\u1eadt kh\u1ea9u Microsoft'))
+                    $submitted.code=$false;$recoverySteps.Clear()
+                    $null=Cdp $session 'Page.navigate' @{url='https://account.live.com/password/change?mkt=en-US'}
+                    Start-Sleep -Milliseconds 800;continue
                 }
             }
             $isAddScreen=($url.AbsolutePath -match '/proofs/add') -or ($body -match 'add a new way|what email do you want to add|enter your email|add an alternate email|g\u1eedi m\u00e3 qua email')
@@ -749,8 +808,8 @@ finally {
     }
 }
 $resultPath=Join-Path $workerRoot ('result-'+$job.id+'.bin')
-$finalRecovery=if($isChangeRecovery -and -not $ok){$oldRecovery}else{$recovery}
-$resultBody=@{job_id=$job.id;lease=$job.lease;kind='result';ok=$ok;refresh_token=$refresh;recovery_email=$finalRecovery;failure_code=$failureCode;failure_line=$failureLine;failure_type=$failureType;browser_exit=$browserExit;native_error=$nativeError}
+$finalRecovery=if($doChangeRecovery -and -not $recoveryDone){$oldRecovery}else{$recovery}
+$resultBody=@{job_id=$job.id;lease=$job.lease;kind='result';ok=$ok;refresh_token=$refresh;recovery_email=$finalRecovery;recovery_changed=$recoveryDone;password_changed=$passwordChanged;failure_code=$failureCode;failure_line=$failureLine;failure_type=$failureType;browser_exit=$browserExit;native_error=$nativeError}
 Write-Protected $resultPath $resultBody
 for($attempt=0;$attempt -lt 3;$attempt++){
     try {$null=Api 'event' $resultBody;Remove-Item -LiteralPath $resultPath -Force -ErrorAction SilentlyContinue;break}

@@ -178,6 +178,72 @@ class DevMailWorkerTests(unittest.TestCase):
             self.assertEqual(after['rows'][0]['recovery_email'], 'garrettjaden8702lpm@fviainboxes.com')
             self.assertIn('Chưa hoàn tất đổi mail khôi phục', after['rows'][0]['status'])
 
+    def test_local_dev_change_both_updates_recovery_password_and_oauth2(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {'LOCALAPPDATA': temporary}):
+            source = Path(temporary) / 'repo' / 'static'
+            source.mkdir(parents=True)
+            for name in ('mail_worker.ps1', 'mail_cdp_worker.cs'):
+                (source / name).write_text('fixture')
+            runner = dev.LocalDevRecoveryRunner(verify_token=lambda *a: (True, 'OK'))
+            snap = {
+                'current_folder': 'Default',
+                'settings': {'threads': 1, 'timeout': 240, 'show_browser': True},
+                'rows': [{
+                    'row_id': 'r1',
+                    'email': 'garrettjaden8702@hotmail.com',
+                    'password': 'pw1',
+                    'recovery_email': 'garrettjaden8702lpm@fviainboxes.com',
+                    'oauth2_token': 'old-token',
+                    'client_id': dev.CLIENT_ID,
+                    'status': 'OK',
+                    'checked': True,
+                }],
+                'logs': [],
+            }
+            fake_proc = SimpleNamespace(pid=99999, poll=lambda: None)
+            with patch.object(dev.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
+                 patch.object(dev.subprocess, 'Popen', return_value=fake_proc):
+                merged = runner.start(
+                    snap,
+                    {
+                        'mode': 'change_both',
+                        'row_ids': ['r1'],
+                        'recovery_suffix': 'tuandzvcc',
+                        'new_password': 'NewPass!2026',
+                    },
+                    'http://127.0.0.1:8000',
+                    'Bearer jwt1',
+                    'https://render.invalid',
+                    source.parent,
+                )
+            self.assertTrue(merged['job']['running'])
+            jid = next(iter(runner._jobs))
+            lease = runner._jobs[jid]['lease']
+            with patch.object(dev.requests, 'post') as post_render:
+                runner.handle_event(
+                    runner._wid,
+                    runner._token,
+                    {
+                        'job_id': jid,
+                        'lease': lease,
+                        'kind': 'result',
+                        'ok': True,
+                        'recovery_email': 'garrettjaden8702tuandzvcc@fviainboxes.com',
+                        'recovery_changed': True,
+                        'password_changed': True,
+                        'refresh_token': 'M.C500_NEW_TOKEN_VALID_12345',
+                    },
+                )
+            self.assertEqual(
+                post_render.call_args.kwargs['json']['raw_text'],
+                f'garrettjaden8702@hotmail.com|NewPass!2026|garrettjaden8702tuandzvcc@fviainboxes.com|M.C500_NEW_TOKEN_VALID_12345|{dev.CLIENT_ID}',
+            )
+            after = runner.merge_snapshot(snap)
+            self.assertEqual(after['rows'][0]['password'], 'NewPass!2026')
+            self.assertEqual(after['rows'][0]['recovery_email'], 'garrettjaden8702tuandzvcc@fviainboxes.com')
+            self.assertEqual(after['rows'][0]['oauth2_token'], 'M.C500_NEW_TOKEN_VALID_12345')
+            self.assertFalse(after['rows'][0]['checked'])
+
 
 if __name__ == '__main__':
     unittest.main()

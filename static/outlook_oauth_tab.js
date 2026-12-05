@@ -3,12 +3,15 @@
     const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const byId = (id) => document.getElementById(id);
     const recoverySuffixKey = 'tikflow_mail_recovery_preview_suffix';
+    const newPasswordKey = 'tikflow_mail_new_password';
     const recoveryDomain = 'fviainboxes.com';
     const validRecoverySuffix = /^[a-z0-9._-]{0,40}$/i;
     let recoverySuffix = '';
+    let newPasswordSetting = '';
     try {
         const savedSuffix = localStorage.getItem(recoverySuffixKey) || '';
         if (validRecoverySuffix.test(savedSuffix)) recoverySuffix = savedSuffix;
+        newPasswordSetting = localStorage.getItem(newPasswordKey) || '';
     } catch (_) {}
 
     function previewRecoveryAddress(email, suffix) {
@@ -76,17 +79,25 @@
                     class="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-slate-600 bg-[#16181d] p-0 text-slate-100 shadow-2xl backdrop:bg-black/60">
                     <form id="omRecoveryPreviewForm" class="space-y-4 p-5">
                         <div class="flex items-center justify-between gap-2">
-                            <h2 id="omRecoverySettingsTitle" class="font-extrabold">Cài đặt email khôi phục</h2>
+                            <h2 id="omRecoverySettingsTitle" class="font-extrabold">Cài đặt đổi mail KP & mật khẩu</h2>
                             <button type="button" id="omRecoverySettingsClose" aria-label="Đóng" class="rounded-lg bg-slate-800 px-2.5 py-1 hover:bg-slate-700">×</button>
                         </div>
-                        <label for="omRecoveryPreviewSuffix" class="block text-xs font-semibold">Hậu tố</label>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <input id="omRecoveryPreviewSuffix" type="text" maxlength="40" autocomplete="off" spellcheck="false"
-                                value="${esc(recoverySuffix)}" placeholder="tuandzvcc"
-                                class="min-w-0 flex-1 rounded border border-slate-600 bg-slate-950 px-2 py-1.5 font-mono text-xs text-white">
-                            <span class="font-mono text-xs text-slate-400">@${recoveryDomain}</span>
+                        <div class="space-y-1.5">
+                            <label for="omRecoveryPreviewSuffix" class="block text-xs font-semibold">Hậu tố email khôi phục</label>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <input id="omRecoveryPreviewSuffix" type="text" maxlength="40" autocomplete="off" spellcheck="false"
+                                    value="${esc(recoverySuffix)}" placeholder="tuandzvcc"
+                                    class="min-w-0 flex-1 rounded border border-slate-600 bg-slate-950 px-2 py-1.5 font-mono text-xs text-white">
+                                <span class="font-mono text-xs text-slate-400">@${recoveryDomain}</span>
+                            </div>
                         </div>
-                        <p class="text-xs text-slate-400">Lưu hậu tố để bot tự tạo mail khôi phục mới (&lt;tên_mail&gt;&lt;hậu_tố&gt;@fviainboxes.com) khi bấm <b>Đổi mail khôi phục</b>. Cột RecoverEmail chỉ đổi sau khi bot chạy xong.</p>
+                        <div class="space-y-1.5">
+                            <label for="omSettingsNewPassword" class="block text-xs font-semibold">Mật khẩu mới</label>
+                            <input id="omSettingsNewPassword" type="text" maxlength="128" autocomplete="off" spellcheck="false"
+                                value="${esc(newPasswordSetting)}" placeholder="Ít nhất 8 ký tự (chữ hoa, thường, số/ký tự)"
+                                class="w-full rounded border border-slate-600 bg-slate-950 px-2 py-1.5 font-mono text-xs text-white">
+                        </div>
+                        <p class="text-xs text-slate-400">Hậu tố tạo mail KP mới (&lt;tên_mail&gt;&lt;hậu_tố&gt;@fviainboxes.com). Đổi mật khẩu xong bot sẽ tự lấy và cập nhật lại <b>Oauth2Token</b> mới. Bảng chỉ đổi sau khi bot chạy xong.</p>
                         <div class="flex justify-end">
                             <button type="submit" id="omRecoveryPreviewSave" class="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-500">Lưu</button>
                         </div>
@@ -157,7 +168,6 @@
                             </div>
 
                             <div class="flex flex-wrap items-center gap-1.5">
-                                <button type="button" id="omBtnChangeRecovery" disabled class="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-sky-400/50 text-xs font-extrabold text-white shadow transition">Đổi mail khôi phục</button>
                                 <button type="button" id="omBtnStart" disabled class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-emerald-400/50 text-xs font-extrabold text-white shadow transition">▶ Bắt Đầu</button>
                                 <button type="button" id="omBtnStop" disabled class="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:cursor-not-allowed border border-rose-400/50 text-xs font-extrabold text-white transition">⏹ Dừng Lại</button>
                                 <button type="button" id="omBtnRetryFailed" disabled class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:cursor-not-allowed border border-slate-500 text-xs font-bold text-slate-100 transition">↻ Chạy lại Lỗi</button>
@@ -166,7 +176,7 @@
 
                         <!-- Search & Batch Code Actions Bar -->
                         <div class="flex flex-wrap items-center gap-2">
-                            <div class="relative flex-1 min-w-[220px]">
+                            <div class="relative flex-1 min-w-[200px]">
                                 <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
                                 <input id="omSearchInput" type="text" autocomplete="off" spellcheck="false"
                                     placeholder="Tìm kiếm nhanh theo Email, Mail KP, IP, Code, Trạng thái..."
@@ -174,6 +184,9 @@
                                 <button type="button" id="omBtnClearSearch" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white font-bold text-sm leading-none">×</button>
                             </div>
                             <span id="omFilterCount" class="text-xs font-mono font-bold text-slate-400 px-1">Hiển thị: 0/0</span>
+                            <button type="button" id="omBtnChangeRecovery" disabled class="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-sky-400/50 text-xs font-extrabold text-white shadow transition">Đổi mail khôi phục</button>
+                            <button type="button" id="omBtnChangePassword" disabled class="px-2.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-amber-400/50 text-xs font-extrabold text-white shadow transition">Đổi mật khẩu</button>
+                            <button type="button" id="omBtnChangeBoth" disabled class="px-2.5 py-1.5 rounded-lg bg-violet-700 hover:bg-violet-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-violet-400/50 text-xs font-extrabold text-white shadow transition">Đổi KP + Pass</button>
                             <button type="button" id="omBtnBatchGetCode" disabled class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-extrabold transition" data-tip="Đọc mã OTP mới nhất từ hộp thư cho các dòng đã tích chọn">📩 Lấy Code dòng chọn</button>
                             <button type="button" id="omBtnVerifyTokens" disabled class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:bg-slate-800/60 disabled:text-slate-500 disabled:border-slate-700/60 disabled:cursor-not-allowed border border-emerald-500/40 text-xs font-bold text-emerald-300 transition" data-tip="Kiểm tra OAuth2 Token của các dòng đã tích chọn còn đọc được Inbox không">🔍 Check Token</button>
                             <button type="button" id="omBtnDeleteSelected" disabled class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950 disabled:opacity-40 disabled:bg-slate-800/60 disabled:text-slate-500 disabled:border-slate-700/60 disabled:cursor-not-allowed border border-rose-500/40 text-xs font-bold text-rose-300 transition" data-tip="Xóa các dòng đang tích chọn khỏi bảng">🗑 Xóa chọn</button>
@@ -347,14 +360,20 @@
             byId('omBtnStart').disabled = running || startPending;
             byId('omBtnStart').title = reason || 'Chạy các mail đã chọn trên máy khách';
         }
-        if (byId('omBtnChangeRecovery')) {
-            const recReason = running ? 'Đang có lượt chạy.'
-                : !hasChecked ? 'Tích chọn ít nhất một mail ở dưới để đổi mail khôi phục.'
-                : !workerOnline ? 'Worker máy khách đang Offline. Mở lại file BAT trong máy khách/Sandbox và chờ Online.'
-                : '';
-            byId('omBtnChangeRecovery').disabled = running || startPending || !hasChecked;
-            byId('omBtnChangeRecovery').title = recReason || 'Cho bot chạy đổi sang mail khôi phục mới theo hậu tố đã cài đặt';
-        }
+        const secReason = running ? 'Đang có lượt chạy.'
+            : !hasChecked ? 'Tích chọn ít nhất một mail ở dưới để chạy.'
+            : !workerOnline ? 'Worker máy khách đang Offline. Mở lại file BAT hoặc chọn PC dev.'
+            : '';
+        [
+            ['omBtnChangeRecovery', 'Đổi sang mail khôi phục mới theo hậu tố đã cài đặt'],
+            ['omBtnChangePassword', 'Đổi sang mật khẩu mới và tự lấy lại OAuth2'],
+            ['omBtnChangeBoth', 'Chạy 1 lượt đổi cả mail khôi phục, mật khẩu và lấy lại OAuth2'],
+        ].forEach(([btnId, tip]) => {
+            const btn = byId(btnId);
+            if (!btn) return;
+            btn.disabled = running || startPending || !hasChecked;
+            btn.title = secReason || tip;
+        });
         if (byId('omBtnStop')) byId('omBtnStop').disabled = !running;
         if (byId('omBtnRetryFailed')) byId('omBtnRetryFailed').disabled = running || startPending || !hasFailed;
 
@@ -660,59 +679,75 @@
     }
 
     // Bind UI events
-    byId('omBtnChangeRecovery')?.addEventListener('click', async () => {
+    async function runSecurityUpdate(mode) {
         if (!isTuandzvcc()) return;
+        const wantRec = mode === 'change_recovery' || mode === 'change_both';
+        const wantPwd = mode === 'change_password' || mode === 'change_both';
         const selected = visibleRows().filter((row) => row.checked);
-        if (!selected.length) return toast('Tích chọn ít nhất một tài khoản để bot chạy đổi mail khôi phục.');
-        if (!recoverySuffix) {
+        if (!selected.length) return toast('Tích chọn ít nhất một tài khoản để chạy.');
+        if (wantRec && !recoverySuffix) {
             toast('Điền hậu tố email khôi phục trong Cài đặt trước.');
+            byId('omRecoverySettingsOpen').click();
+            return;
+        }
+        if (wantPwd && (!newPasswordSetting || newPasswordSetting.length < 8)) {
+            toast('Điền mật khẩu mới (ít nhất 8 ký tự) trong Cài đặt trước.');
             byId('omRecoverySettingsOpen').click();
             return;
         }
         const targetIds = [];
         for (const row of selected) {
-            const address = previewRecoveryAddress(row.email, recoverySuffix);
-            if (!address) return toast(`Tên tài khoản ${row.email} và hậu tố tạo thành địa chỉ không hợp lệ.`);
-            if (address !== String(row.recovery_email || '').trim().toLowerCase()) {
-                targetIds.push(row.row_id);
+            let needRec = false;
+            if (wantRec) {
+                const address = previewRecoveryAddress(row.email, recoverySuffix);
+                if (!address) return toast(`Tên tài khoản ${row.email} và hậu tố tạo thành địa chỉ không hợp lệ.`);
+                needRec = address !== String(row.recovery_email || '').trim().toLowerCase();
             }
+            const needPwd = wantPwd && (newPasswordSetting !== String(row.password || ''));
+            if (needRec || needPwd) targetIds.push(row.row_id);
         }
         if (!targetIds.length) {
-            return toast('Các tài khoản đã chọn đều đang dùng đúng mail khôi phục này rồi.');
+            return toast('Các tài khoản đã chọn đều đã dùng sẵn thông tin mới này rồi.');
         }
         if (!requireOnlineWorker()) return;
         startPending = true; syncActionButtons();
+        const modeLabel = mode === 'change_recovery' ? 'đổi mail KP' : mode === 'change_password' ? 'đổi mật khẩu + OAuth2' : 'đổi mail KP + mật khẩu';
         try {
             const isDev = byId('omWorkerSelect').value === '__dev__';
-            if (isDev) toast('Đang mở trình duyệt đổi mail KP trên PC dev…');
+            if (isDev) toast(`Đang mở trình duyệt ${modeLabel} trên PC dev…`);
             const workerId = isDev ? '__dev__' : byId('omWorkerSelect').value;
             const snap = await omApi('start', {
-                mode: 'change_recovery',
+                mode,
                 is_dev: isDev,
                 row_ids: targetIds,
-                recovery_suffix: recoverySuffix,
+                recovery_suffix: wantRec ? recoverySuffix : '',
+                new_password: wantPwd ? newPasswordSetting : '',
                 settings: currentSettingsPayload(),
                 worker_id: workerId,
             });
             const mistookOAuth = (snap.rows || []).some((r) => targetIds.includes(r.row_id) && r.status === 'Chờ worker');
             if (mistookOAuth) {
                 await omApi('stop', {}).catch(() => {});
-                throw new Error('Server Render chưa cập nhật code Đổi mail khôi phục mới; đã tự hủy để tránh chạy nhầm sang OAuth.');
+                throw new Error('Server Render chưa cập nhật code mới; đã tự hủy để tránh chạy nhầm sang OAuth.');
             }
             applySnapshot(snap, false);
             toast(isDev
-                ? `Đã bắt đầu đổi mail KP cho ${targetIds.length} mail trên PC dev.`
-                : `Đã gửi lệnh đổi mail KP cho ${targetIds.length} mail đến máy khách.`);
+                ? `Đã bắt đầu ${modeLabel} cho ${targetIds.length} mail trên PC dev.`
+                : `Đã gửi lệnh ${modeLabel} cho ${targetIds.length} mail đến máy khách.`);
         } catch (err) {
             toast(err.message);
         } finally {
             startPending = false; syncActionButtons();
         }
-    });
+    }
+    byId('omBtnChangeRecovery')?.addEventListener('click', () => runSecurityUpdate('change_recovery'));
+    byId('omBtnChangePassword')?.addEventListener('click', () => runSecurityUpdate('change_password'));
+    byId('omBtnChangeBoth')?.addEventListener('click', () => runSecurityUpdate('change_both'));
     byId('omRecoverySettingsOpen')?.addEventListener('click', () => {
         if (!isTuandzvcc()) return;
         const dialog = byId('omRecoverySettingsDialog');
         byId('omRecoveryPreviewSuffix').value = recoverySuffix;
+        if (byId('omSettingsNewPassword')) byId('omSettingsNewPassword').value = newPasswordSetting;
         if (!dialog.open) dialog.showModal();
     });
     byId('omRecoverySettingsClose')?.addEventListener('click', () => byId('omRecoverySettingsDialog').close());
@@ -720,16 +755,21 @@
         event.preventDefault();
         if (!isTuandzvcc()) return;
         const input = byId('omRecoveryPreviewSuffix');
+        const pwdInput = byId('omSettingsNewPassword');
         const suffix = input.value.trim();
+        const pwd = (pwdInput?.value || '').trim();
         if (!validRecoverySuffix.test(suffix)) return toast('Hậu tố chỉ dùng chữ, số, dấu chấm, gạch ngang hoặc gạch dưới.');
+        if (pwd && (pwd.length < 8 || pwd.length > 128)) return toast('Mật khẩu mới cần dài từ 8 đến 128 ký tự.');
         try {
             localStorage.setItem(recoverySuffixKey, suffix);
+            localStorage.setItem(newPasswordKey, pwd);
         } catch (_) {
-            return toast('Trình duyệt không lưu được hậu tố.');
+            return toast('Trình duyệt không lưu được cài đặt.');
         }
         input.value = recoverySuffix = suffix;
+        if (pwdInput) pwdInput.value = newPasswordSetting = pwd;
         byId('omRecoverySettingsDialog').close();
-        toast(suffix ? 'Đã lưu hậu tố mail khôi phục.' : 'Đã xóa hậu tố mail khôi phục.');
+        toast('Đã lưu cài đặt mail KP & mật khẩu mới.');
     });
     byId('omMailInput')?.addEventListener('input', updateInputCounters);
     byId('omProxyInput')?.addEventListener('input', updateInputCounters);

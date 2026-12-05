@@ -2344,7 +2344,8 @@ async def client_mail_cloud_owner(req: Request, call_next):
                 is_dev_target = isinstance(req_payload, dict) and (
                     bool(req_payload.get('is_dev')) or target_wid in ('', '__dev__', current_dev_id())
                 )
-                if isinstance(req_payload, dict) and req_payload.get('mode') == 'change_recovery' and is_dev_target:
+                from outlook_client_worker import _SECURITY_MODES
+                if isinstance(req_payload, dict) and req_payload.get('mode') in _SECURITY_MODES and is_dev_target:
                     local_origin = f"http://127.0.0.1:{req.url.port or 8000}"
                     def start_local_recovery():
                         try:
@@ -2390,7 +2391,8 @@ async def client_mail_cloud_owner(req: Request, call_next):
                             req_payload = json.loads(body)
                         except Exception:
                             req_payload = {}
-                        if isinstance(req_payload, dict) and req_payload.get('mode') == 'change_recovery' and isinstance(snapshot, dict):
+                        from outlook_client_worker import _SECURITY_MODES
+                        if isinstance(req_payload, dict) and req_payload.get('mode') in _SECURITY_MODES and isinstance(snapshot, dict):
                             req_ids = {str(x) for x in (req_payload.get('row_ids') or [])}
                             rows_list = snapshot.get('rows') if isinstance(snapshot.get('rows'), list) else []
                             queued_old = any(

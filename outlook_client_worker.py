@@ -15,6 +15,7 @@ from pathlib import Path
 
 _RECOVERY_SUFFIX_RE = re.compile(r'^[a-z0-9._-]{1,40}$')
 _RECOVERY_DOMAIN = 'fviainboxes.com'
+_SECURITY_MODES = ('change_recovery', 'change_password', 'change_both')
 
 
 def _build_recovery_address(email: str, suffix: str) -> str:
@@ -28,6 +29,46 @@ def _build_recovery_address(email: str, suffix: str) -> str:
     if len(local) > 64 or local.startswith('.') or local.endswith('.') or '..' in local:
         return ''
     return f'{local}@{_RECOVERY_DOMAIN}'
+
+
+def _validate_new_password(raw_pwd: str) -> str:
+    pwd = str(raw_pwd or '').strip()
+    if not pwd:
+        return ''
+    if len(pwd) < 8 or len(pwd) > 128 or any(ord(c) < 32 for c in pwd):
+        raise ValueError('Mật khẩu mới cần dài 8-128 ký tự và không chứa ký tự xuống dòng.')
+    return pwd
+
+
+def _prepare_security_targets(mode: str, payload: dict, targets: list[dict]) -> tuple[list[dict], dict[str, dict[str, str]]]:
+    want_recovery = mode in ('change_recovery', 'change_both')
+    want_password = mode in ('change_password', 'change_both')
+    suffix = str(payload.get('recovery_suffix') or '').strip().lower() if want_recovery else ''
+    if want_recovery and not _RECOVERY_SUFFIX_RE.fullmatch(suffix):
+        raise ValueError('Điền hậu tố hợp lệ trong Cài đặt trước khi chạy Đổi mail khôi phục.')
+    new_pwd = _validate_new_password(payload.get('new_password') or '') if want_password else ''
+    if want_password and not new_pwd:
+        raise ValueError('Điền mật khẩu mới trong Cài đặt trước khi chạy Đổi mật khẩu.')
+    filtered = []
+    plan: dict[str, dict[str, str]] = {}
+    for row in targets:
+        new_rec = _build_recovery_address(row.get('email', ''), suffix) if want_recovery else ''
+        if want_recovery and not new_rec:
+            raise ValueError(f"Email {row.get('email', '')} kết hợp hậu tố tạo thành địa chỉ không hợp lệ.")
+        cur_rec = str(row.get('recovery_email') or '').strip().lower()
+        cur_pwd = str(row.get('password') or '')
+        need_rec = want_recovery and (new_rec != cur_rec)
+        need_pwd = want_password and (new_pwd != cur_pwd)
+        if not need_rec and not need_pwd:
+            continue
+        plan[str(row['row_id'])] = {
+            'new_recovery_email': new_rec if need_rec else '',
+            'new_password': new_pwd if need_pwd else '',
+        }
+        filtered.append(row)
+    if not filtered:
+        raise ValueError('Các tài khoản đã chọn đều đã dùng sẵn thông tin mới này rồi.')
+    return filtered, plan
 
 from youtube_monitor import CloudStore, MonitorError
 from outlook_web_engine import CLIENT_ID, FP_BROWSER_URL, FP_BROWSER_SHA256, FP_BROWSER_VERSION, verify_saved_refresh_token
@@ -85,6 +126,12 @@ class ClientMailWorker:
             raise PermissionError('Worker không hợp lệ hoặc đã thu hồi.')
         return row
 
+    def _cancel_job_row_unlocked(self, job, status_text='Đã dừng'):
+        row=self.service._find_row_unlocked(job.get('folder',''),job.get('row_id',''))
+        if row is not None:
+            row['active_running']=False
+            row['status']=status_text
+
     def revoke(self, wid):
         with self.service._lock:
             row=self.state.get('client_workers',{}).get(wid)
@@ -93,6 +140,7 @@ class ClientMailWorker:
             for job in self.state.get('client_jobs',{}).values():
                 if job['worker_id']==wid and job['status'] in ('queued','running'):
                     job['status']='cancelled'
+                    self._cancel_job_row_unlocked(job)
             self.refresh_status()
             self.service._save_unlocked()
         return self.service.get_snapshot()
@@ -103,13 +151,11 @@ class ClientMailWorker:
         for job in jobs:
             if job['status']=='running' and self.clock()-job.get('last_seen',0)>90:
                 job['status']='lost'
-                job['status_applied']=False
+                self._cancel_job_row_unlocked(job,'Mất kết nối worker')
+                continue
             row=self.service._find_row_unlocked(job['folder'],job['row_id'])
             if row is not None:
                 row['active_running']=job['status']=='running'
-                if job['status'] in ('lost','cancelled') and not job.get('status_applied'):
-                    row['status']='Mất kết nối worker' if job['status']=='lost' else 'Đã dừng'
-                    job['status_applied']=True
         self.service._total_count=len(jobs)
         self.service._done_count=sum(j['status'] not in ('queued','running') for j in jobs)
         self.service._ok_count=sum(j['status']=='done' for j in jobs)
@@ -135,23 +181,9 @@ class ClientMailWorker:
                 targets=[r for r in rows if r.get('status') not in ('OK','Đã đổi KP','Chờ chạy')]
             if not targets:raise ValueError('Tích chọn ít nhất một mail để chạy.')
 
-            change_targets={}
-            if mode=='change_recovery':
-                suffix=str(payload.get('recovery_suffix') or '').strip().lower()
-                if not _RECOVERY_SUFFIX_RE.fullmatch(suffix):
-                    raise ValueError('Điền hậu tố hợp lệ trong Cài đặt trước khi chạy Đổi mail khôi phục.')
-                filtered=[]
-                for row in targets:
-                    new_rec=_build_recovery_address(row.get('email',''),suffix)
-                    if not new_rec:
-                        raise ValueError(f"Email {row.get('email','')} kết hợp hậu tố tạo thành địa chỉ không hợp lệ.")
-                    if new_rec==str(row.get('recovery_email') or '').strip().lower():
-                        continue
-                    change_targets[row['row_id']]=new_rec
-                    filtered.append(row)
-                if not filtered:
-                    raise ValueError('Các tài khoản đã chọn đều đang dùng đúng mail khôi phục này rồi.')
-                targets=filtered
+            security_plan={}
+            if mode in _SECURITY_MODES:
+                targets,security_plan=_prepare_security_targets(mode,payload,targets)
 
             settings=self.state.get('settings') or {}
             proxies=self.service._parsed_proxies(settings.get('proxies_text',''))
@@ -161,6 +193,8 @@ class ClientMailWorker:
             # Old job records carry no credentials, but bound retained history.
             jobs={k:v for k,v in jobs.items() if v.get('status') in ('queued','running') or self.clock()-v.get('created_at',0)<86400}
             self.state['client_jobs']=jobs
+            status_labels={'change_recovery':'Chờ đổi KP','change_password':'Chờ đổi Pass','change_both':'Chờ đổi KP+Pass'}
+            action_labels={'change_recovery':'đổi mail khôi phục','change_password':'đổi mật khẩu','change_both':'đổi mail KP & mật khẩu'}
             for index,row in enumerate(targets):
                 for previous in jobs.values():
                     if previous.get('folder')==folder and previous.get('row_id')==row['row_id'] and previous['status']=='lost':
@@ -168,24 +202,28 @@ class ClientMailWorker:
                 if proxies and not row.get('proxy'):row['proxy']=proxies[index%len(proxies)]
                 jid=secrets.token_hex(16)
                 job_entry={'id':jid,'batch_id':batch,'worker_id':wid,'folder':folder,'row_id':row['row_id'],
-                    'mode':'change_recovery' if mode=='change_recovery' else 'oauth',
+                    'mode':mode if mode in _SECURITY_MODES else 'oauth',
                     'status':'queued','created_at':self.clock(),'last_seen':self.clock(),'lease':secrets.token_urlsafe(24),
                     'timeout':max(60,min(600,int(settings.get('timeout') or 240))),
                     'show_browser':bool(settings.get('show_browser',True))}
-                if mode=='change_recovery':
-                    job_entry['new_recovery_email']=change_targets[row['row_id']]
+                if mode in _SECURITY_MODES:
+                    plan=security_plan[str(row['row_id'])]
+                    if plan['new_recovery_email']:job_entry['new_recovery_email']=plan['new_recovery_email']
+                    if plan['new_password']:job_entry['new_password']=plan['new_password']
                 jobs[jid]=job_entry
-                row['status']='Chờ đổi KP' if mode=='change_recovery' else 'Chờ worker'
+                row['status']=status_labels.get(mode,'Chờ worker')
                 row['active_running']=False
             self.service._save_unlocked()
-            action_label='đổi mail khôi phục' if mode=='change_recovery' else 'chạy'
+            action_label=action_labels.get(mode,'chạy')
             self.service._add_log('Đã gửi '+str(len(targets))+' mail ('+action_label+') đến worker máy khách. Server không mở trình duyệt.','summary')
         return self.service.get_snapshot()
 
     def stop(self):
         with self.service._lock:
             for job in self.state.get('client_jobs',{}).values():
-                if job['status'] in ('queued','running'):job['status']='cancelled'
+                if job['status'] in ('queued','running'):
+                    job['status']='cancelled'
+                    self._cancel_job_row_unlocked(job)
             self.refresh_status();self.service._save_unlocked()
             self.service._add_log('Đã gửi lệnh dừng tới worker máy khách.','summary')
         return self.service.get_snapshot()
@@ -232,7 +270,7 @@ class ClientMailWorker:
             kind=body.get('kind')
             if kind=='log':
                 text=localize_mail_message(str(body.get('text') or ''))[:500]
-                for secret in (row.get('password'),row.get('oauth2_token')):
+                for secret in (row.get('password'),row.get('oauth2_token'),job.get('new_password')):
                     if secret:text=text.replace(str(secret),'[ẩn]')
                 self.service._add_log(text,'info')
                 row['status']=text[:100]
@@ -252,6 +290,7 @@ class ClientMailWorker:
                     'oauth_setup':'Lỗi khởi tạo OAuth trước khi đăng nhập',
                     'microsoft_login':'Lỗi trong luồng đăng nhập Microsoft',
                     'recovery_change_failed':'Chưa hoàn tất đổi mail khôi phục trên Microsoft',
+                    'password_change_failed':'Chưa hoàn tất đổi mật khẩu trên Microsoft',
                     'verification_timeout':'Hết thời gian chờ đăng nhập/xác minh',
                     'recovery_code_rejected':'Microsoft từ chối mã xác minh; cần yêu cầu mã mới đúng phiên đăng nhập',
                 }
@@ -262,17 +301,34 @@ class ClientMailWorker:
                     if isinstance(body.get('browser_exit'),int):details.append('exit '+str(body['browser_exit']))
                     if isinstance(body.get('native_error'),int):details.append('Windows '+str(body['native_error']))
                     return msg+(' ('+', '.join(details)+')' if details else '')
-                if job_mode=='change_recovery':
+                if job_mode in _SECURITY_MODES:
                     expected_rec=str(job.get('new_recovery_email') or '').strip().lower()
+                    expected_pwd=str(job.get('new_password') or '')
                     actual_rec=str(body.get('recovery_email') or '').strip().lower()
-                    if body.get('ok') and expected_rec and actual_rec==expected_rec and expected_rec.endswith('@'+_RECOVERY_DOMAIN):
-                        if 20<=len(token_value)<=16000:
-                            verified,_=self.verify_token(token_value,CLIENT_ID,row.get('proxy') or '')
-                            if verified:row.update(oauth2_token=token_value,client_id=CLIENT_ID)
-                        row.update(recovery_email=expected_rec,status='OK' if row.get('oauth2_token') else 'Đã đổi KP',checked=False,active_running=False)
+                    rec_changed=(not expected_rec) or (actual_rec==expected_rec and expected_rec.endswith('@'+_RECOVERY_DOMAIN) and (body.get('recovery_changed', True)))
+                    pw_changed=bool(body.get('password_changed')) if expected_pwd else False
+                    if expected_rec and rec_changed and (body.get('ok') or body.get('recovery_changed')):
+                        row['recovery_email']=expected_rec
+                    if expected_pwd and pw_changed:
+                        row['password']=expected_pwd
+                    oauth_ok=True
+                    if expected_pwd:
+                        oauth_ok=bool(20<=len(token_value)<=16000 and self.verify_token(token_value,CLIENT_ID,row.get('proxy') or '')[0])
+                        if oauth_ok:
+                            row.update(oauth2_token=token_value,client_id=CLIENT_ID)
+                    elif 20<=len(token_value)<=16000:
+                        verified,_=self.verify_token(token_value,CLIENT_ID,row.get('proxy') or '')
+                        if verified:row.update(oauth2_token=token_value,client_id=CLIENT_ID)
+                    all_done=bool(body.get('ok')) and rec_changed and (not expected_pwd or (pw_changed and oauth_ok))
+                    if all_done:
+                        row.update(status='OK' if row.get('oauth2_token') else 'Đã đổi KP',checked=False,active_running=False)
                         job['status']='done'
                     else:
-                        reason=format_failure('Đổi mail khôi phục thất bại')
+                        if expected_pwd and pw_changed and not oauth_ok:
+                            reason='Đã đổi pass; chưa lấy lại được OAuth2 mới'
+                        else:
+                            default_err='Đổi mật khẩu thất bại' if (expected_pwd and not expected_rec) else 'Đổi bảo mật thất bại'
+                            reason=format_failure(default_err)
                         row.update(status=reason,active_running=False)
                         job['status']='error'
                 elif body.get('ok') and 20<=len(token_value)<=16000:
@@ -289,8 +345,12 @@ class ClientMailWorker:
                 except Exception:
                     self.service._state=before
                     raise
-                if job_mode=='change_recovery':
-                    self.service._add_log('Đổi mail KP '+str(row.get('email') or '')+': '+(('→ '+str(row.get('recovery_email') or '')) if job['status']=='done' else reason),'ok' if job['status']=='done' else 'err')
+                if job_mode in _SECURITY_MODES:
+                    summary_parts=[]
+                    if job.get('new_recovery_email'):summary_parts.append('KP → '+str(row.get('recovery_email') or ''))
+                    if job.get('new_password'):summary_parts.append('Pass + OAuth2')
+                    label='Đổi '+(' & '.join(summary_parts) or 'bảo mật')+' '+str(row.get('email') or '')
+                    self.service._add_log(label+(': OK' if job['status']=='done' else ': '+reason),'ok' if job['status']=='done' else 'err')
                 else:
                     self.service._add_log('Worker hoàn tất một mail: '+('OK' if job['status']=='done' else reason),'summary')
                 self.refresh_status()

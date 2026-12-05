@@ -225,5 +225,48 @@ class ClientWorkerTests(unittest.TestCase):
         self.w.refresh_status()
         self.assertEqual(row['status'], 'OK')
 
+    def test_change_password_updates_password_and_refreshes_oauth2(self):
+        row = self.s._state['folders']['Default'][0]
+        row['oauth2_token'] = 'old-oauth-token-value'
+        self.w.start({'worker_id': self.wid, 'mode': 'change_password', 'new_password': 'NewStrongPass!2026'})
+        self.assertEqual(row['password'], 'fixture-password')
+        job = self.w.poll(self.wid, self.key, {})['jobs'][0]
+        self.assertEqual(job['mode'], 'change_password')
+        self.assertEqual(job['new_password'], 'NewStrongPass!2026')
+        self.w.event(self.wid, self.key, {'job_id': job['id'], 'lease': job['lease'],
+            'kind': 'log', 'text': 'secret NewStrongPass!2026 logged'})
+        self.assertNotIn('NewStrongPass!2026', self.s.logs[-1])
+        self.w.event(self.wid, self.key, {'job_id': job['id'], 'lease': job['lease'],
+            'kind': 'result', 'ok': True, 'password_changed': True,
+            'refresh_token': 'M.C500_NEW_REFRESH_TOKEN_VALID'})
+        self.assertEqual(row['password'], 'NewStrongPass!2026')
+        self.assertEqual(row['oauth2_token'], 'M.C500_NEW_REFRESH_TOKEN_VALID')
+        self.assertEqual(row['status'], 'OK')
+        self.assertFalse(row['checked'])
+
+    def test_change_both_updates_recovery_password_and_oauth2(self):
+        row = self.s._state['folders']['Default'][0]
+        row['recovery_email'] = 'fixtureold@fviainboxes.com'
+        row['oauth2_token'] = 'old-oauth-token-value'
+        self.w.start({
+            'worker_id': self.wid,
+            'mode': 'change_both',
+            'recovery_suffix': 'tuandzvcc',
+            'new_password': 'ComboStrongPass!99',
+        })
+        job = self.w.poll(self.wid, self.key, {})['jobs'][0]
+        self.assertEqual(job['mode'], 'change_both')
+        self.assertEqual(job['new_recovery_email'], 'fixturetuandzvcc@fviainboxes.com')
+        self.assertEqual(job['new_password'], 'ComboStrongPass!99')
+        self.w.event(self.wid, self.key, {'job_id': job['id'], 'lease': job['lease'],
+            'kind': 'result', 'ok': True,
+            'recovery_email': 'fixturetuandzvcc@fviainboxes.com',
+            'recovery_changed': True, 'password_changed': True,
+            'refresh_token': 'M.C500_COMBO_REFRESH_TOKEN_OK'})
+        self.assertEqual(row['recovery_email'], 'fixturetuandzvcc@fviainboxes.com')
+        self.assertEqual(row['password'], 'ComboStrongPass!99')
+        self.assertEqual(row['oauth2_token'], 'M.C500_COMBO_REFRESH_TOKEN_OK')
+        self.assertEqual(row['status'], 'OK')
+
 
 if __name__ == '__main__': unittest.main()

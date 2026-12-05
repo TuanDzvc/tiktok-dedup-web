@@ -19,8 +19,8 @@ import psutil
 import requests
 
 from mail_worker_messages import localize_mail_message
-from outlook_client_worker import _RECOVERY_DOMAIN, _build_recovery_address
-from outlook_web_engine import CLIENT_ID, FP_BROWSER_SHA256, FP_BROWSER_URL, FP_BROWSER_VERSION
+from outlook_client_worker import _RECOVERY_DOMAIN, _SECURITY_MODES, _prepare_security_targets
+from outlook_web_engine import CLIENT_ID, FP_BROWSER_SHA256, FP_BROWSER_URL, FP_BROWSER_VERSION, verify_saved_refresh_token
 
 _LOCK = threading.Lock()
 _DPAPI_PROTECT_SCRIPT = """$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security;
@@ -140,6 +140,7 @@ _FAILURE_REASONS = {
     'oauth_setup': 'Lỗi khởi tạo trình duyệt trước khi đăng nhập',
     'microsoft_login': 'Lỗi trong luồng đăng nhập Microsoft',
     'recovery_change_failed': 'Chưa hoàn tất đổi mail khôi phục trên Microsoft',
+    'password_change_failed': 'Chưa hoàn tất đổi mật khẩu trên Microsoft',
     'verification_timeout': 'Hết thời gian chờ đăng nhập/xác minh',
     'recovery_code_rejected': 'Microsoft từ chối mã xác minh; cần yêu cầu mã mới đúng phiên đăng nhập',
 }
@@ -160,10 +161,11 @@ def _parse_proxy_list(raw_text: str) -> list[str]:
 
 
 class LocalDevRecoveryRunner:
-    """Runs Đổi mail khôi phục locally on Windows PC dev using mail_worker.ps1 -JobPath."""
+    """Runs Đổi mail khôi phục / Đổi mật khẩu locally on Windows PC dev using mail_worker.ps1 -JobPath."""
 
-    def __init__(self) -> None:
+    def __init__(self, verify_token=verify_saved_refresh_token) -> None:
         self._lock = threading.RLock()
+        self._verify_token = verify_token
         self._wid = ''
         self._token = ''
         self._folder = 'Default'
@@ -225,22 +227,26 @@ class LocalDevRecoveryRunner:
                 break
             if job['status'] != 'queued':
                 continue
-            payload = {
-                'job': {
-                    'id': job['id'],
-                    'lease': job['lease'],
-                    'mode': 'change_recovery',
-                    'new_recovery_email': job['new_recovery_email'],
-                    'client_id': job['client_id'],
-                    'timeout': job['timeout'],
-                    'show_browser': job['show_browser'],
-                    'account': {
-                        'email': job['email'],
-                        'password': job['password'],
-                        'recovery_email': job['old_recovery_email'],
-                        'proxy': job['proxy'],
-                    },
+            job_spec = {
+                'id': job['id'],
+                'lease': job['lease'],
+                'mode': job['mode'],
+                'client_id': job['client_id'],
+                'timeout': job['timeout'],
+                'show_browser': job['show_browser'],
+                'account': {
+                    'email': job['email'],
+                    'password': job['password'],
+                    'recovery_email': job['old_recovery_email'],
+                    'proxy': job['proxy'],
                 },
+            }
+            if job.get('new_recovery_email'):
+                job_spec['new_recovery_email'] = job['new_recovery_email']
+            if job.get('new_password'):
+                job_spec['new_password'] = job['new_password']
+            payload = {
+                'job': job_spec,
                 'runtime': {
                     'url': FP_BROWSER_URL,
                     'sha256': FP_BROWSER_SHA256,
@@ -290,28 +296,17 @@ class LocalDevRecoveryRunner:
         with self._lock:
             self._reap_dead_unlocked()
             if self._running:
-                raise ValueError('Đang có lượt đổi mail khôi phục trên PC dev; bấm Dừng Lại trước.')
+                raise ValueError('Đang có lượt đổi bảo mật trên PC dev; bấm Dừng Lại trước.')
+            mode = str(payload.get('mode') or 'change_recovery').strip()
+            if mode not in _SECURITY_MODES:
+                raise ValueError('Chế độ đổi bảo mật không hợp lệ.')
             folder = str(snapshot.get('current_folder') or 'Default')
             rows = list(snapshot.get('rows') or [])
             requested = {str(x) for x in (payload.get('row_ids') or [])}
             targets = [r for r in rows if (str(r.get('row_id')) in requested if requested else r.get('checked'))]
             if not targets:
-                raise ValueError('Tích chọn ít nhất một mail để đổi mail khôi phục.')
-            suffix = str(payload.get('recovery_suffix') or '').strip().lower()
-            if not _build_recovery_address('test@hotmail.com', suffix):
-                raise ValueError('Điền hậu tố hợp lệ trong Cài đặt trước khi chạy Đổi mail khôi phục.')
-            filtered = []
-            change_targets = {}
-            for row in targets:
-                new_rec = _build_recovery_address(row.get('email', ''), suffix)
-                if not new_rec:
-                    raise ValueError(f"Email {row.get('email', '')} kết hợp hậu tố tạo thành địa chỉ không hợp lệ.")
-                if new_rec == str(row.get('recovery_email') or '').strip().lower():
-                    continue
-                change_targets[str(row['row_id'])] = new_rec
-                filtered.append(row)
-            if not filtered:
-                raise ValueError('Các tài khoản đã chọn đều đang dùng đúng mail khôi phục này rồi.')
+                raise ValueError('Tích chọn ít nhất một mail để chạy.')
+            filtered, security_plan = _prepare_security_targets(mode, payload, targets)
 
             merged_settings = dict(snapshot.get('settings') or {})
             if isinstance(payload.get('settings'), dict):
@@ -352,16 +347,21 @@ class LocalDevRecoveryRunner:
                 if proxies and not proxy:
                     proxy = proxies[index % len(proxies)]
                 rid = str(row['row_id'])
+                plan = security_plan[rid]
                 self._jobs[jid] = {
                     'id': jid,
                     'lease': secrets.token_urlsafe(24),
+                    'mode': mode,
                     'folder': folder,
                     'row_id': rid,
                     'email': str(row.get('email') or ''),
                     'password': str(row.get('password') or ''),
                     'old_recovery_email': str(row.get('recovery_email') or ''),
-                    'new_recovery_email': change_targets[rid],
+                    'new_recovery_email': plan['new_recovery_email'],
+                    'new_password': plan['new_password'],
                     'result_recovery_email': '',
+                    'result_password': '',
+                    'result_oauth2_token': '',
                     'oauth2_token': str(row.get('oauth2_token') or ''),
                     'client_id': str(row.get('client_id') or CLIENT_ID),
                     'proxy': proxy,
@@ -373,8 +373,13 @@ class LocalDevRecoveryRunner:
                     'proc': None,
                     'job_path': None,
                 }
+            mode_desc = {
+                'change_recovery': 'đổi mail KP',
+                'change_password': 'đổi mật khẩu + OAuth2',
+                'change_both': 'đổi mail KP + đổi mật khẩu + OAuth2',
+            }[mode]
             self._add_log_unlocked(
-                f'[PC dev] Đang mở trình duyệt trực tiếp trên máy này để đổi mail KP ({len(filtered)} mail)...',
+                f'[PC dev] Đang mở trình duyệt trực tiếp trên máy này để {mode_desc} ({len(filtered)} mail)...',
                 'summary',
             )
             self._dispatch_unlocked()
@@ -385,13 +390,15 @@ class LocalDevRecoveryRunner:
             return
         headers = {'Authorization': auth_header, 'Content-Type': 'application/json'}
         email = job['email']
-        password = job['password']
-        new_rec = job['new_recovery_email']
-        token = job['oauth2_token']
+        password = job.get('result_password') or job['password']
+        new_rec = job.get('result_recovery_email') or job.get('old_recovery_email') or ''
+        token = job.get('result_oauth2_token') or job.get('oauth2_token') or ''
         client_id = job['client_id'] or CLIENT_ID
         try:
             if '|' not in password:
-                parts = [email, password, new_rec]
+                parts = [email, password]
+                if new_rec:
+                    parts.append(new_rec)
                 if token:
                     parts.extend([token, client_id])
                 requests.post(
@@ -400,7 +407,7 @@ class LocalDevRecoveryRunner:
                     json={'action': 'import', 'raw_text': '|'.join(parts)},
                     timeout=15,
                 )
-            if not token:
+            if not token and not job.get('checked', True):
                 requests.post(
                     render_base + '/api/outlook-oauth/rows',
                     headers=headers,
@@ -425,49 +432,84 @@ class LocalDevRecoveryRunner:
             kind = body.get('kind')
             if kind == 'log':
                 text = _dev_log_text(body.get('text') or '')
-                for secret in (job.get('password'), job.get('oauth2_token')):
+                for secret in (job.get('password'), job.get('oauth2_token'), job.get('new_password')):
                     if secret:
                         text = text.replace(str(secret), '[ẩn]')
                 job['row_status'] = text[:100]
                 self._add_log_unlocked(f'[PC dev] {text}', 'info')
             elif kind == 'result':
-                expected_rec = job['new_recovery_email'].strip().lower()
+                expected_rec = str(job.get('new_recovery_email') or '').strip().lower()
+                expected_pwd = str(job.get('new_password') or '')
                 actual_rec = str(body.get('recovery_email') or '').strip().lower()
-                ok = bool(body.get('ok')) and bool(expected_rec) and actual_rec == expected_rec and expected_rec.endswith('@' + _RECOVERY_DOMAIN)
+                token_value = str(body.get('refresh_token') or '')
+                rec_changed = (not expected_rec) or (
+                    actual_rec == expected_rec
+                    and expected_rec.endswith('@' + _RECOVERY_DOMAIN)
+                    and bool(body.get('recovery_changed', True))
+                )
+                pw_changed = bool(body.get('password_changed')) if expected_pwd else False
+                if expected_rec and rec_changed and (body.get('ok') or body.get('recovery_changed')):
+                    job['result_recovery_email'] = expected_rec
+                if expected_pwd and pw_changed:
+                    job['result_password'] = expected_pwd
+                    job['password'] = expected_pwd
+
+                oauth_ok = True
+                if expected_pwd:
+                    oauth_ok = bool(20 <= len(token_value) <= 16000 and self._verify_token(token_value, CLIENT_ID, job.get('proxy') or '')[0])
+                    if oauth_ok:
+                        job['result_oauth2_token'] = token_value
+                        job['oauth2_token'] = token_value
+                elif 20 <= len(token_value) <= 16000:
+                    verified, _ = self._verify_token(token_value, CLIENT_ID, job.get('proxy') or '')
+                    if verified:
+                        job['result_oauth2_token'] = token_value
+                        job['oauth2_token'] = token_value
+
+                ok = bool(body.get('ok')) and rec_changed and (not expected_pwd or (pw_changed and oauth_ok))
                 job_path = job.get('job_path')
                 if isinstance(job_path, Path):
                     job_path.unlink(missing_ok=True)
                 job['proc'] = None
                 if ok:
                     job['status'] = 'done'
-                    job['result_recovery_email'] = expected_rec
-                    job['row_status'] = 'OK' if job['oauth2_token'] else 'Đã đổi KP'
+                    job['row_status'] = 'OK' if (job.get('oauth2_token') or job.get('result_oauth2_token')) else 'Đã đổi KP'
                     job['checked'] = False
                     self._ok += 1
                     self._done += 1
-                    self._add_log_unlocked(f"[PC dev] Đổi mail KP {job['email']} → {expected_rec}", 'ok')
+                    done_parts = []
+                    if expected_rec:
+                        done_parts.append(f'KP → {expected_rec}')
+                    if expected_pwd:
+                        done_parts.append('Pass + OAuth2')
+                    self._add_log_unlocked(f"[PC dev] Đổi {' & '.join(done_parts)} ({job['email']}): OK", 'ok')
                     sync_job = dict(job)
                 else:
-                    msg = _FAILURE_REASONS.get(body.get('failure_code'), 'Đổi mail khôi phục thất bại')
-                    details = []
-                    if str(body.get('failure_line') or '').isdigit():
-                        details.append('dòng ' + str(body['failure_line']))
-                    if isinstance(body.get('browser_exit'), int):
-                        details.append('exit ' + str(body['browser_exit']))
-                    if isinstance(body.get('native_error'), int):
-                        details.append('Windows ' + str(body['native_error']))
-                    reason = msg + (' (' + ', '.join(details) + ')' if details else '')
+                    if expected_pwd and pw_changed and not oauth_ok:
+                        reason = 'Đã đổi pass; chưa lấy lại được OAuth2 mới'
+                    else:
+                        msg = _FAILURE_REASONS.get(body.get('failure_code'), 'Đổi bảo mật thất bại')
+                        details = []
+                        if str(body.get('failure_line') or '').isdigit():
+                            details.append('dòng ' + str(body['failure_line']))
+                        if isinstance(body.get('browser_exit'), int):
+                            details.append('exit ' + str(body['browser_exit']))
+                        if isinstance(body.get('native_error'), int):
+                            details.append('Windows ' + str(body['native_error']))
+                        reason = msg + (' (' + ', '.join(details) + ')' if details else '')
                     job['status'] = 'cancelled' if self._cancelled else 'error'
                     job['row_status'] = 'Đã dừng' if self._cancelled else reason
                     if not self._cancelled:
                         self._err += 1
                     self._done += 1
-                    self._add_log_unlocked(f"[PC dev] Đổi mail KP {job['email']}: {job['row_status']}", 'err')
+                    self._add_log_unlocked(f"[PC dev] {job['email']}: {job['row_status']}", 'err')
+                    if job.get('result_recovery_email') or job.get('result_password'):
+                        sync_job = dict(job)
                 self._refresh_running_unlocked()
                 if self._running:
                     self._dispatch_unlocked()
                 else:
-                    self._add_log_unlocked(f'[PC dev] Hoàn tất đổi mail khôi phục: {self._ok}/{self._total} thành công.', 'summary')
+                    self._add_log_unlocked(f'[PC dev] Hoàn tất: {self._ok}/{self._total} thành công.', 'summary')
                 render_base = self._render_base
                 auth_header = self._auth_header
             return_payload = {'success': True, 'cancel': self._cancelled}
@@ -523,8 +565,13 @@ class LocalDevRecoveryRunner:
                         rc = dict(r)
                         rc['status'] = j['row_status']
                         rc['active_running'] = (j['status'] == 'running')
-                        if j['status'] == 'done':
+                        if j.get('result_recovery_email'):
                             rc['recovery_email'] = j['result_recovery_email']
+                        if j.get('result_password'):
+                            rc['password'] = j['result_password']
+                        if j.get('result_oauth2_token'):
+                            rc['oauth2_token'] = j['result_oauth2_token']
+                        if j['status'] == 'done':
                             rc['checked'] = False
                         new_rows.append(rc)
                     else:
