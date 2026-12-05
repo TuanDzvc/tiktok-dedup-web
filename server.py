@@ -1978,7 +1978,9 @@ def _sync_two_way_with_peer_sync(push_after_pull: bool = True) -> Dict[str, Any]
                     remote_hash = _snapshot_content_hash(sb_remote)
                     with _VIP_LOCK:
                         _merge_sync_state_unlocked(sb_remote)
-                if push_after_pull or sb_remote is None:
+                if _SB_CONDITIONAL_SNAPSHOT.last_status == 'invalid_snapshot':
+                    _PEER_SYNC_STATUS['supabase_error'] = 'invalid_snapshot'
+                elif push_after_pull or sb_remote is None:
                     with _VIP_LOCK:
                         snap_sb = _export_sync_snapshot_unlocked()
                     local_hash = _snapshot_content_hash(snap_sb)
@@ -3582,6 +3584,7 @@ async def api_internal_get_sync_state(req: Request):
     with _VIP_LOCK:
         snap = _export_sync_snapshot_unlocked()
     status, body, headers = wire_response(snap, 'cloud' if _is_cloud_runtime() else 'pc', req.headers, req.method)
+    headers['X-Supabase-Snapshot-Read'] = 'json,gzip'
     return Response(body, status_code=status, headers=headers, media_type='application/json')
 
 

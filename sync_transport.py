@@ -69,7 +69,15 @@ class ConditionalJSONSnapshot:
                 self.last_status = 'not_modified'
                 return copy.deepcopy(previous[1])
             if response.status_code == 200:
-                data = response.json()
+                raw = response.content
+                try:
+                    if raw.startswith(b'\x1f\x8b'):
+                        data = decode_body(raw, 'gzip', limit=128_000_000)
+                    else:
+                        data = response.json()
+                except ValueError:
+                    self.last_status = 'invalid_snapshot'
+                    return None
                 if isinstance(data, dict):
                     etag = response.headers.get('ETag') or response.headers.get('etag')
                     if etag:
@@ -78,6 +86,8 @@ class ConditionalJSONSnapshot:
                         self.cache.pop(url, None)
                     self.last_status = 'downloaded'
                     return data
+                self.last_status = 'invalid_snapshot'
+                return None
             self.last_status = 'unavailable'
             return None
 

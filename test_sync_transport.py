@@ -93,6 +93,7 @@ class TransportTests(unittest.TestCase):
     def test_supabase_304_returns_independent_cached_copy(self):
         http = Mock()
         first = Mock(status_code=200, headers={'ETag':'"version-1"'})
+        first.content = json.dumps(SNAPSHOT).encode()
         first.json.return_value = copy.deepcopy(SNAPSHOT)
         http.get.side_effect = [first, Mock(status_code=304)]
         cache = ConditionalJSONSnapshot()
@@ -102,6 +103,33 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(loaded, SNAPSHOT)
         self.assertEqual(cache.last_status, 'not_modified')
         self.assertEqual(http.get.call_args.kwargs['headers']['If-None-Match'], '"version-1"')
+
+
+    def test_supabase_reads_gzip_and_old_json_with_etag(self):
+        http = Mock()
+        http.get.side_effect = [
+            Mock(status_code=200, headers={'ETag':'"compressed"'},
+                 content=gzip.compress(json.dumps(SNAPSHOT).encode())),
+            Mock(status_code=304),
+        ]
+        cache = ConditionalJSONSnapshot()
+        self.assertEqual(cache.read(http, 'https://fixture.test/object', {}), SNAPSHOT)
+        self.assertEqual(cache.read(http, 'https://fixture.test/object', {}), SNAPSHOT)
+        self.assertEqual(http.get.call_args.kwargs['headers']['If-None-Match'], '"compressed"')
+
+    def test_invalid_supabase_snapshot_does_not_replace_durable_data(self):
+        http = Mock()
+        http.get.return_value = Mock(status_code=200, headers={}, content=b'\x1f\x8bbroken')
+        cache = ConditionalJSONSnapshot()
+        with patch.object(server, '_SB_CONDITIONAL_SNAPSHOT', cache), \
+             patch.object(server, 'requests', http), \
+             patch.object(server, '_get_supabase_sync_config', return_value={'configured': True, 'url':'https://fixture.test','key':'key'}), \
+             patch.object(server, '_export_sync_snapshot_unlocked', return_value=SNAPSHOT), \
+             patch.object(server, 'pull_peer', return_value={'ok':False}), \
+             patch.object(server, '_supabase_push_snapshot_sync') as upload:
+            server._sync_two_way_with_peer_sync()
+        self.assertEqual(cache.last_status, 'invalid_snapshot')
+        upload.assert_not_called()
 
 
 class EndpointTests(unittest.IsolatedAsyncioTestCase):
