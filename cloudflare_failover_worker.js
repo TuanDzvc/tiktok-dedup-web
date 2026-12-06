@@ -1,4 +1,12 @@
-const BACKUP_ORIGIN = "https://tiktok-dedup-web-8o59.onrender.com";
+// Danh sách Render dự phòng theo thứ tự ưu tiên (cái trên lỗi 502/503/504 sẽ tự nhảy xuống cái dưới)
+const BACKUP_ORIGINS = [
+  "https://tiktok-dedup-web-8o59.onrender.com",
+  "https://tiktok-dedup-web.onrender.com",
+];
+
+function isUnavailableStatus(status) {
+  return status === 530 || status === 502 || status === 503 || status === 504 || status >= 520;
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -17,8 +25,7 @@ export default {
           redirect: "manual",
         });
         const primaryRes = await fetch(primaryReq);
-        const st = primaryRes.status;
-        if (st !== 530 && st !== 502 && st !== 503 && st !== 504 && st < 520) {
+        if (!isUnavailableStatus(primaryRes.status)) {
           const outHeaders = new Headers(primaryRes.headers);
           outHeaders.set("X-Served-By", "PC-Primary");
           return new Response(primaryRes.body, {
@@ -30,31 +37,51 @@ export default {
       } catch (err) {}
     }
 
-    // 2. Khi máy tính TẮT (lỗi 530/1033) -> Tự động chuyển sang Render 24/7
-    const backupUrl = new URL(inUrl.pathname + inUrl.search, BACKUP_ORIGIN);
-    const fwdHeaders = new Headers(request.headers);
-    fwdHeaders.delete("host");
-    const clientIp = request.headers.get("cf-connecting-ip");
-    if (clientIp) fwdHeaders.set("x-forwarded-for", clientIp);
+    // 2. Khi máy tính TẮT -> thử lần lượt từng Render trong BACKUP_ORIGINS
+    let lastRes = null;
+    for (let i = 0; i < BACKUP_ORIGINS.length; i++) {
+      const origin = BACKUP_ORIGINS[i];
+      try {
+        const backupUrl = new URL(inUrl.pathname + inUrl.search, origin);
+        const fwdHeaders = new Headers(request.headers);
+        fwdHeaders.delete("host");
+        const clientIp = request.headers.get("cf-connecting-ip");
+        if (clientIp) fwdHeaders.set("x-forwarded-for", clientIp);
 
-    const backupReq = new Request(backupUrl.toString(), {
-      method,
-      headers: fwdHeaders,
-      body: bodyBuffer ? bodyBuffer.slice(0) : null,
-      redirect: "manual",
-    });
-    const backupRes = await fetch(backupReq);
-    const resHeaders = new Headers(backupRes.headers);
-    resHeaders.set("X-Served-By", "Render-Backup-247");
-    return new Response(backupRes.body, {
-      status: backupRes.status,
-      statusText: backupRes.statusText,
-      headers: resHeaders,
-    });
+        const backupReq = new Request(backupUrl.toString(), {
+          method,
+          headers: fwdHeaders,
+          body: bodyBuffer ? bodyBuffer.slice(0) : null,
+          redirect: "manual",
+        });
+        const backupRes = await fetch(backupReq);
+        lastRes = backupRes;
+
+        if (!isUnavailableStatus(backupRes.status) || i === BACKUP_ORIGINS.length - 1) {
+          const resHeaders = new Headers(backupRes.headers);
+          resHeaders.set("X-Served-By", `Render-Backup-${i + 1}`);
+          return new Response(backupRes.body, {
+            status: backupRes.status,
+            statusText: backupRes.statusText,
+            headers: resHeaders,
+          });
+        }
+      } catch (err) {}
+    }
+
+    if (lastRes) return lastRes;
+    return new Response("All backup servers are currently unavailable.", { status: 503 });
   },
 
-  // 3. Tự động gõ nhẹ mỗi 10 phút giữ Server Render thức 24/7
+  // 3. Tự động gõ nhẹ mỗi 10 phút giữ Render ưu tiên thức 24/7 (nếu Render 1 lỗi thì tự gõ sang Render 2)
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(fetch(`${BACKUP_ORIGIN}/api/tunnel`).catch(() => {}));
+    ctx.waitUntil((async () => {
+      for (const origin of BACKUP_ORIGINS) {
+        try {
+          const res = await fetch(`${origin}/api/tunnel`);
+          if (!isUnavailableStatus(res.status)) break;
+        } catch (err) {}
+      }
+    })());
   },
 };
