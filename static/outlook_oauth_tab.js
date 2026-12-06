@@ -445,15 +445,30 @@
         syncActionButtons();
         showMailConnectionWarning(snap.connection_warning || '');
         setMailReadOnly(Boolean(snap.read_only));
+        schedulePolling();
+    }
 
-        if (!pollTimer) {
-            pollTimer = setInterval(() => {
-                if (byId('outlookMailWorkspace')?.classList.contains('hidden') || !isTuandzvcc()) {
-                    clearInterval(pollTimer); pollTimer = null; return;
-                }
-                refreshState(false);
-            }, 2000);
+    function stopPolling() {
+        if (pollTimer) {
+            clearTimeout(pollTimer);
+            pollTimer = null;
         }
+    }
+
+    function isMailWorkspaceVisible() {
+        const ws = byId('outlookMailWorkspace');
+        return Boolean(ws && !ws.classList.contains('hidden'));
+    }
+
+    function schedulePolling() {
+        stopPolling();
+        if (!isTuandzvcc() || !isMailWorkspaceVisible() || document.hidden) return;
+        const intervalMs = omState?.job?.running ? 2500 : 30000;
+        pollTimer = setTimeout(() => {
+            pollTimer = null;
+            if (!isTuandzvcc() || !isMailWorkspaceVisible() || document.hidden) return;
+            refreshState(false);
+        }, intervalMs);
     }
 
     function renderTable() {
@@ -586,14 +601,7 @@
         } catch (err) {
             showMailConnectionWarning('Không tải được Quản Lý Mail: ' + err.message + ' Danh sách chưa tải được không có nghĩa là mail đã bị xóa.');
         } finally {
-            if (!pollTimer && isTuandzvcc() && !byId('outlookMailWorkspace')?.classList.contains('hidden')) {
-                pollTimer = setInterval(() => {
-                    if (!isTuandzvcc() || byId('outlookMailWorkspace')?.classList.contains('hidden')) {
-                        clearInterval(pollTimer); pollTimer = null; return;
-                    }
-                    refreshState(false);
-                }, 5000);
-            }
+            schedulePolling();
         }
     }
 
@@ -1042,14 +1050,21 @@
         if (btn) btn.classList.toggle('hidden', !allowed);
         if (!allowed) {
             if (ws) ws.classList.add('hidden');
-            if (pollTimer) {
-                clearInterval(pollTimer);
-                pollTimer = null;
-            }
+            stopPolling();
         } else {
             refreshState(true);
         }
     };
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            stopPolling();
+            return;
+        }
+        if (isTuandzvcc() && isMailWorkspaceVisible()) {
+            refreshState(false);
+        }
+    });
 
     // Initial sync after DOM/auth ready
     setTimeout(() => window.syncOutlookMailTabVisibility(), 120);

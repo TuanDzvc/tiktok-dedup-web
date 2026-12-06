@@ -5388,8 +5388,40 @@ async def api_export_accounts_excel(req: Request):
         headers={"Content-Disposition": f'attachment; filename="{safe_fn}"'},
     )
 
+def _proxy_image_headers(has_explicit_cookie: bool, image_url: str) -> Dict[str, str]:
+    """Return browser + CDN cache headers while never sharing cookie-fetched private images on CDN."""
+    etag = f'"{hashlib.md5(image_url.encode("utf-8", "ignore")).hexdigest()}"'
+    if has_explicit_cookie:
+        return {
+            "Cache-Control": "private, max-age=3600",
+            "CDN-Cache-Control": "no-store",
+            "Cloudflare-CDN-Cache-Control": "no-store",
+            "ETag": etag,
+        }
+    return {
+        "Cache-Control": "public, max-age=604800, s-maxage=604800, immutable",
+        "CDN-Cache-Control": "public, max-age=604800",
+        "Cloudflare-CDN-Cache-Control": "public, max-age=604800",
+        "ETag": etag,
+    }
+
+
+def _proxy_image_fallback_response(url: str, strict: bool) -> Response:
+    if "avt-" in url or "avatar" in url or "cropcenter" in url:
+        fallback_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><circle cx="48" cy="48" r="48" fill="#0284c7"/><path d="M48 24a14 14 0 100 28 14 14 0 000-28zm0 34c-16 0-26 10-26 18v2h52v-2c0-8-10-18-26-18z" fill="#ffffff"/></svg>'
+    else:
+        fallback_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="128" viewBox="0 0 96 128"><rect width="100%" height="100%" fill="#0f172a"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="28" fill="#38bdf8">🎬</text></svg>'
+    return Response(
+        content=fallback_svg.encode("utf-8"),
+        status_code=502 if strict else 200,
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate", "CDN-Cache-Control": "no-store"},
+    )
+
+
 @app.get("/api/proxy/image")
 def proxy_image(
+    request: Request,
     url: str = Query(..., description="TikTok CDN image URL"),
     cookie: str = Query("", description="Chuỗi Cookie tài khoản (cần thiết cho video riêng tư / private CDN)"),
     strict: bool = False,
@@ -5402,14 +5434,19 @@ def proxy_image(
     if not url or not url.startswith("http"):
         raise HTTPException(status_code=400, detail="URL ảnh không hợp lệ.")
 
+    target_cookie = cookie.strip() if cookie else ""
+    has_explicit_cookie = bool(target_cookie)
+    resp_headers = _proxy_image_headers(has_explicit_cookie, url)
+    if request.headers.get("if-none-match", "").strip() == resp_headers["ETag"]:
+        return Response(status_code=304, headers=resp_headers)
+
     # 1. Trả về ngay lập tức từ RAM Cache nếu đã tải trước (0.001s)
     cached = _get_image_cache(url)
     if cached:
         content, media_type = cached
-        return Response(content=content, media_type=media_type, headers={"Cache-Control": "public, max-age=604800, immutable"})
+        return Response(content=content, media_type=media_type, headers=resp_headers)
 
     # 2. Tải qua Connection Pool dùng chung
-    target_cookie = cookie.strip() if cookie else ""
     if not target_cookie:
         # Thử trích xuất UID từ query parameter policy của TikTok Private CDN
         try:
@@ -5446,7 +5483,7 @@ def proxy_image(
         if r.status_code == 200 and r.content:
             content_type = r.headers.get("Content-Type", "image/jpeg")
             _put_image_cache(url, r.content, content_type)
-            return Response(content=r.content, media_type=content_type, headers={"Cache-Control": "public, max-age=604800, immutable"})
+            return Response(content=r.content, media_type=content_type, headers=resp_headers)
         else:
             # Thử lần lượt các cookie tài khoản studio đã nạp trong bộ nhớ
             if studio_engine.ACTIVE_STUDIO_ACCOUNTS:
@@ -5458,7 +5495,7 @@ def proxy_image(
                         if r_cand.status_code == 200 and r_cand.content:
                             content_type = r_cand.headers.get("Content-Type", "image/jpeg")
                             _put_image_cache(url, r_cand.content, content_type)
-                            return Response(content=r_cand.content, media_type=content_type, headers={"Cache-Control": "public, max-age=604800, immutable"})
+                            return Response(content=r_cand.content, media_type=content_type, headers=resp_headers)
 
             # Thử lại không dùng Cookie (nếu CDN public)
             if target_cookie:
@@ -5467,20 +5504,12 @@ def proxy_image(
                 if r2.status_code == 200 and r2.content:
                     content_type = r2.headers.get("Content-Type", "image/jpeg")
                     _put_image_cache(url, r2.content, content_type)
-                    return Response(content=r2.content, media_type=content_type, headers={"Cache-Control": "public, max-age=604800, immutable"})
-            
+                    return Response(content=r2.content, media_type=content_type, headers=resp_headers)
+
             # Trả về ảnh placeholder SVG nếu TikTok CDN từ chối (không lưu cache để cho phép thử lại)
-            if "avt-" in url or "avatar" in url or "cropcenter" in url:
-                fallback_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><circle cx="48" cy="48" r="48" fill="#0284c7"/><path d="M48 24a14 14 0 100 28 14 14 0 000-28zm0 34c-16 0-26 10-26 18v2h52v-2c0-8-10-18-26-18z" fill="#ffffff"/></svg>'
-            else:
-                fallback_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="128" viewBox="0 0 96 128"><rect width="100%" height="100%" fill="#0f172a"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="28" fill="#38bdf8">🎬</text></svg>'
-            return Response(content=fallback_svg.encode("utf-8"), status_code=502 if strict else 200, media_type="image/svg+xml", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
-    except Exception as e:
-        if "avt-" in url or "avatar" in url or "cropcenter" in url:
-            fallback_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><circle cx="48" cy="48" r="48" fill="#0284c7"/><path d="M48 24a14 14 0 100 28 14 14 0 000-28zm0 34c-16 0-26 10-26 18v2h52v-2c0-8-10-18-26-18z" fill="#ffffff"/></svg>'
-        else:
-            fallback_svg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="128" viewBox="0 0 96 128"><rect width="100%" height="100%" fill="#0f172a"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="28" fill="#38bdf8">🎬</text></svg>'
-        return Response(content=fallback_svg.encode("utf-8"), status_code=502 if strict else 200, media_type="image/svg+xml", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+            return _proxy_image_fallback_response(url, strict)
+    except Exception:
+        return _proxy_image_fallback_response(url, strict)
 
 @app.get("/api/debug_worker")
 def debug_worker():

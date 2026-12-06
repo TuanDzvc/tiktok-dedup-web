@@ -3103,9 +3103,28 @@
             readerNoticeFallbackCount = count;
         }
         const readerDate = timestamp => timestamp ? new Date(Number(timestamp) * 1000).toLocaleString('vi-VN') : 'Chưa có';
+        let readerStatusTimer = null;
+        let lastReaderStatusAt = 0;
+        function isVipAdminModalOpen() {
+            const m = document.getElementById('vipAdminModal');
+            return Boolean(m && !m.classList.contains('hidden'));
+        }
+        function scheduleReaderStatusPoll() {
+            if (readerStatusTimer) {
+                clearTimeout(readerStatusTimer);
+                readerStatusTimer = null;
+            }
+            if (!currentVipUser || currentVipUser.role !== 'admin' || document.hidden) return;
+            const intervalMs = isVipAdminModalOpen() ? 30000 : 180000;
+            readerStatusTimer = setTimeout(() => {
+                readerStatusTimer = null;
+                loadReaderStatus(false);
+            }, intervalMs);
+        }
         async function loadReaderStatus(fromCheck = false) {
             if (!currentVipUser || currentVipUser.role !== 'admin' || readerStatusBusy) return;
             readerStatusBusy = true;
+            lastReaderStatusAt = Date.now();
             try {
                 const response = await fetch('/api/vip/admin/reader-status', { headers: { 'Authorization': 'Bearer ' + getVipToken() } });
                 if (!response.ok) return;
@@ -3157,7 +3176,10 @@
                 }
             } catch (_) {
                 document.getElementById('readerStatusBadge').textContent = 'Chưa tải được trạng thái';
-            } finally { readerStatusBusy = false; }
+            } finally {
+                readerStatusBusy = false;
+                scheduleReaderStatusPoll();
+            }
         }
         async function refreshReaderSession(checkOnly) {
             document.getElementById('readerActionMessage').textContent = checkOnly ? 'Đang kiểm tra phiên đang lưu…' : 'Đang đọc phiên từ MuMu; bạn cần hoàn tất đăng nhập/xác minh trong app TikTok.';
@@ -3169,7 +3191,16 @@
                 setTimeout(loadReaderStatus, 4000);
             } catch (error) { document.getElementById('readerActionMessage').textContent = error.message; }
         }
-        setInterval(loadReaderStatus, 30000);
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                if (readerStatusTimer) { clearTimeout(readerStatusTimer); readerStatusTimer = null; }
+                return;
+            }
+            if (!currentVipUser || currentVipUser.role !== 'admin') return;
+            const staleMs = isVipAdminModalOpen() ? 30000 : 180000;
+            if (Date.now() - lastReaderStatusAt >= staleMs) loadReaderStatus(false);
+            else scheduleReaderStatusPoll();
+        });
 
         function vipExpiryLabel(user, nowMs = Date.now()) {
             const expires = Number(user?.expires_at || 0);
@@ -11269,6 +11300,6 @@
     </button>
     <script src="/static/channel_groups_board.js?v=20261205_region1"></script>
     <script src="/static/youtube_monitor.js?v=20261129_tooltips1"></script>
-    <script src="/static/outlook_oauth_tab.js?v=20261205_pw_change3"></script>
+    <script src="/static/outlook_oauth_tab.js?v=20261206_poll_opt1"></script>
 </body>
 </html>
