@@ -1,4 +1,4 @@
-const BACKUP_ORIGIN = "https://tiktok-dedup-web.onrender.com";
+const BACKUP_ORIGIN = "https://tiktok-dedup-web-8o59.onrender.com";
 
 export default {
   async fetch(request, env, ctx) {
