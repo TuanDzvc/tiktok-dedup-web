@@ -1,7 +1,6 @@
-// Danh sách Render dự phòng theo thứ tự ưu tiên (cái trên lỗi 502/503/504 sẽ tự nhảy xuống cái dưới)
+// Danh sách Render dự phòng theo thứ tự ưu tiên (CHỈ để các Render đang hoạt động, bỏ Render đã bị suspend)
 const BACKUP_ORIGINS = [
   "https://tiktok-dedup-web-8o59.onrender.com",
-  "https://tiktok-dedup-web.onrender.com",
 ];
 
 function isUnavailableStatus(status) {
