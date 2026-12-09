@@ -1,10 +1,10 @@
 # Mail worker trên máy khách Windows
 
-Quản Lý Mail chỉ dành cho `tuandzvcc`. Render giữ duy nhất hàng đợi, thư mục Mail, khóa ghép nối và token trong object riêng của private Storage. PC chuyển tiếp API Mail tới Render; không chạy trình duyệt thay máy khách.
+Admin cấp quyền Quản Lý Mail trong danh sách tài khoản bằng nút **Cấp Quản Lý Mail**. Mỗi tài khoản được cấp có riêng thư mục, danh sách mail, cấu hình, worker và hàng đợi trong một object riêng của Supabase Storage. Kho đang dùng của `tuandzvcc` giữ nguyên. Khách tải file BAT từ tài khoản của mình để ghép nối worker. PC chuyển tiếp API Mail tới Render.
 
 ## Sử dụng
 
-Trên PC dev đang phục vụ web, chọn **PC dev (máy chủ) — Không cần BAT** rồi bấm **Bắt Đầu**. Backend tự tạo và dùng lại một worker Windows cục bộ, mã hóa khóa bằng DPAPI; không thực thi BAT tải xuống. Tùy chọn ẩn/hiện áp dụng trên PC dev. Lựa chọn này chỉ có khi web đang đi qua backend PC; Render không tự mở trình duyệt trên máy cá nhân.
+Tài khoản `tuandzvcc` có thể chọn **PC dev (máy chủ) — Không cần BAT** khi web đang đi qua backend PC. Backend tự tạo và dùng lại một worker Windows cục bộ với khóa mã hóa bằng DPAPI. Tùy chọn ẩn/hiện áp dụng trên PC dev.
 
 1. Mở Quản Lý Mail, bấm **Tải worker máy khách (.bat)**.
 2. Chuyển file vào máy Windows/Sandbox muốn chạy rồi mở file. Không cần Python; dùng Windows PowerShell 5.1 và .NET Framework. Máy cần được phép kết nối mạng ra ngoài.

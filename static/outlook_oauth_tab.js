@@ -1,18 +1,15 @@
-/* Strict tuandzvcc-only Outlook OAuth2 Web Manager on checktiktok.site */
+/* Outlook OAuth2 Web Manager on checktiktok.site */
 (() => {
     const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const byId = (id) => document.getElementById(id);
     const recoverySuffixKey = 'tikflow_mail_recovery_preview_suffix';
-    const newPasswordKey = 'tikflow_mail_new_password';
+    const selectedWorkerKey = 'tikflow_mail_worker_selected';
     const recoveryDomain = 'fviainboxes.com';
     const validRecoverySuffix = /^[a-z0-9._-]{0,40}$/i;
     let recoverySuffix = '';
     let newPasswordSetting = '';
-    try {
-        const savedSuffix = localStorage.getItem(recoverySuffixKey) || '';
-        if (validRecoverySuffix.test(savedSuffix)) recoverySuffix = savedSuffix;
-        newPasswordSetting = localStorage.getItem(newPasswordKey) || '';
-    } catch (_) {}
+    let activeMailScope = '';
+    try { localStorage.removeItem('tikflow_mail_new_password'); } catch (_) {}
 
     function previewRecoveryAddress(email, suffix) {
         if (!suffix || !validRecoverySuffix.test(suffix)) return '';
@@ -23,9 +20,16 @@
         return local + '@' + recoveryDomain;
     }
 
-    function isTuandzvcc() {
-        const u = (typeof currentVipUser !== 'undefined' && currentVipUser) ? currentVipUser : window.currentVipUser;
-        return Boolean(u && String(u.username || '').trim().toLowerCase() === 'tuandzvcc');
+    function currentMailScope() {
+        return getOutlookMailScope();
+    }
+
+    function isMailAllowed() {
+        return Boolean(activeMailScope && activeMailScope === currentMailScope());
+    }
+
+    function scopedStorageKey(key) {
+        return activeMailScope === 'owner' ? key : `${key}:${activeMailScope}`;
     }
 
     function authHeaders() {
@@ -33,10 +37,11 @@
         return {
             'Authorization': 'Bearer ' + tok,
             'Content-Type': 'application/json',
+            'X-Mail-Scope': activeMailScope,
         };
     }
 
-    // Inject Navigation Tab Button (hidden by default; shown ONLY for tuandzvcc)
+    // Show the tab after the account's permissions are loaded.
     const tabsWrap = byId('mainWorkspaceTabs')?.firstElementChild;
     if (tabsWrap && !byId('tabMainOutlookMail')) {
         const tabBtn = document.createElement('button');
@@ -270,10 +275,10 @@
     }
 
     let selectedWorkerId = '';
-    try { selectedWorkerId = localStorage.getItem('tikflow_mail_worker_selected') || ''; } catch (_) {}
     function rememberWorker(id) {
         selectedWorkerId = id || '';
-        try { localStorage.setItem('tikflow_mail_worker_selected', selectedWorkerId); } catch (_) {}
+        if (!isMailAllowed()) return;
+        try { localStorage.setItem(scopedStorageKey(selectedWorkerKey), selectedWorkerId); } catch (_) {}
     }
     function requireOnlineWorker() {
         const selected = byId('omWorkerSelect');
@@ -283,14 +288,15 @@
         selected?.focus();
         return false;
     }
-    let omState = {
+    const emptyMailState = () => ({
         folders: ['Default'],
         current_folder: 'Default',
         settings: { threads: 3, timeout: 240, proxies_text: '', show_browser: true },
         rows: [],
         job: { running: false, done: 0, total: 0, ok_count: 0, err_count: 0 },
         logs: [],
-    };
+    });
+    let omState = emptyMailState();
     let pollTimer = null;
     let startPending = false;
     let loadingCodeIds = new Set();
@@ -307,14 +313,17 @@
     }
 
     async function omApi(path, body = null) {
+        if (!isMailAllowed()) throw new Error('Tài khoản chưa có quyền Quản Lý Mail.');
+        const headers = authHeaders();
         if (path === 'start' && body && !body.worker_id) body = {...body, worker_id: byId('omWorkerSelect')?.value || ''};
         const res = await fetch('/api/outlook-oauth/' + path, {
             method: body ? 'POST' : 'GET',
-            headers: authHeaders(),
+            headers,
             body: body ? JSON.stringify(body) : undefined,
             cache: 'no-store',
         });
         const data = await res.json().catch(() => ({}));
+        if (!isSameMailSession(headers)) throw new Error('Phiên Quản Lý Mail đã thay đổi.');
         if (!res.ok || data.success === false) {
             throw new Error(data.error || `Không kết nối được dịch vụ Mail (HTTP ${res.status}). Dữ liệu chưa tải được.`);
         }
@@ -322,6 +331,10 @@
             throw new Error('Dịch vụ Mail chưa trả danh sách. Giữ nguyên dữ liệu đang hiển thị.');
         }
         return data;
+    }
+
+    function isSameMailSession(headers) {
+        return isMailAllowed() && headers['X-Mail-Scope'] === activeMailScope && headers.Authorization === authHeaders().Authorization;
     }
 
     function matchesSearch(row, q) {
@@ -403,7 +416,7 @@
             else if (workers.some(worker => worker.id === previous)) workerSelect.value = previous;
             else if (snap.dev_available) workerSelect.value = '__dev__';
             else if (!previous && workers.some(worker => worker.online)) workerSelect.value = workers.find(worker => worker.online).id;
-            rememberWorker(workerSelect.value);
+            if (Array.isArray(snap.workers)) rememberWorker(workerSelect.value);
             byId('omRevokeWorker').disabled = !workerSelect.value || workerSelect.value === '__dev__';
             byId('omWorkerStatus').textContent = workerSelect.value === '__dev__'
                 ? 'Bấm Bắt Đầu để tự mở trình duyệt trên PC dev. Không cần tải hoặc mở BAT.'
@@ -416,7 +429,7 @@
         if (navBadge) {
             const total = (snap.rows || []).length;
             navBadge.textContent = String(total);
-            navBadge.classList.toggle('hidden', !isTuandzvcc() || total === 0);
+            navBadge.classList.toggle('hidden', !isMailAllowed() || total === 0);
         }
 
         // Folder dropdown
@@ -462,11 +475,11 @@
 
     function schedulePolling() {
         stopPolling();
-        if (!isTuandzvcc() || !isMailWorkspaceVisible() || document.hidden) return;
+        if (!isMailAllowed() || !isMailWorkspaceVisible() || document.hidden) return;
         const intervalMs = omState?.job?.running ? 2500 : 30000;
         pollTimer = setTimeout(() => {
             pollTimer = null;
-            if (!isTuandzvcc() || !isMailWorkspaceVisible() || document.hidden) return;
+            if (!isMailAllowed() || !isMailWorkspaceVisible() || document.hidden) return;
             refreshState(false);
         }, intervalMs);
     }
@@ -594,12 +607,13 @@
     }
 
     async function refreshState(syncInputs = false) {
-        if (!isTuandzvcc()) return;
+        if (!isMailAllowed()) return;
+        const headers = authHeaders();
         try {
             const snap = await omApi('state');
             applySnapshot(snap, syncInputs);
         } catch (err) {
-            showMailConnectionWarning('Không tải được Quản Lý Mail: ' + err.message + ' Danh sách chưa tải được không có nghĩa là mail đã bị xóa.');
+            if (isSameMailSession(headers)) showMailConnectionWarning('Không tải được Quản Lý Mail: ' + err.message);
         } finally {
             schedulePolling();
         }
@@ -688,7 +702,7 @@
 
     // Bind UI events
     async function runSecurityUpdate(mode) {
-        if (!isTuandzvcc()) return;
+        if (!isMailAllowed()) return;
         const wantRec = mode === 'change_recovery' || mode === 'change_both';
         const wantPwd = mode === 'change_password' || mode === 'change_both';
         const selected = visibleRows().filter((row) => row.checked);
@@ -752,7 +766,7 @@
     byId('omBtnChangePassword')?.addEventListener('click', () => runSecurityUpdate('change_password'));
     byId('omBtnChangeBoth')?.addEventListener('click', () => runSecurityUpdate('change_both'));
     byId('omRecoverySettingsOpen')?.addEventListener('click', () => {
-        if (!isTuandzvcc()) return;
+        if (!isMailAllowed()) return;
         const dialog = byId('omRecoverySettingsDialog');
         byId('omRecoveryPreviewSuffix').value = recoverySuffix;
         if (byId('omSettingsNewPassword')) byId('omSettingsNewPassword').value = newPasswordSetting;
@@ -761,7 +775,7 @@
     byId('omRecoverySettingsClose')?.addEventListener('click', () => byId('omRecoverySettingsDialog').close());
     byId('omRecoveryPreviewForm')?.addEventListener('submit', (event) => {
         event.preventDefault();
-        if (!isTuandzvcc()) return;
+        if (!isMailAllowed()) return;
         const input = byId('omRecoveryPreviewSuffix');
         const pwdInput = byId('omSettingsNewPassword');
         const suffix = input.value.trim();
@@ -769,8 +783,7 @@
         if (!validRecoverySuffix.test(suffix)) return toast('Hậu tố chỉ dùng chữ, số, dấu chấm, gạch ngang hoặc gạch dưới.');
         if (pwd && (pwd.length < 8 || pwd.length > 128)) return toast('Mật khẩu mới cần dài từ 8 đến 128 ký tự.');
         try {
-            localStorage.setItem(recoverySuffixKey, suffix);
-            localStorage.setItem(newPasswordKey, pwd);
+            localStorage.setItem(scopedStorageKey(recoverySuffixKey), suffix);
         } catch (_) {
             return toast('Trình duyệt không lưu được cài đặt.');
         }
@@ -929,13 +942,18 @@
         syncActionButtons();
     });
     byId('omDownloadWorker')?.addEventListener('click', async () => {
+        if (!isMailAllowed()) return;
         const button = byId('omDownloadWorker');
         button.disabled = true;
         try {
-            const response = await fetch('/api/outlook-oauth/worker/download', {method:'POST', headers:authHeaders(), body:'{}', cache:'no-store'});
+            const headers = authHeaders();
+            const response = await fetch('/api/outlook-oauth/worker/download', {method:'POST', headers, body:'{}', cache:'no-store'});
+            if (!isSameMailSession(headers)) return;
             if (!response.ok) throw Error((await response.json()).error || 'Không tải được worker.');
+            const file = await response.blob();
+            if (!isSameMailSession(headers)) return;
             rememberWorker(response.headers.get('X-Mail-Worker-Id') || '');
-            const url = URL.createObjectURL(await response.blob());
+            const url = URL.createObjectURL(file);
             const link = document.createElement('a');
             link.href = url; link.download = 'tikflow_mail_worker.bat'; link.click();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -1037,14 +1055,39 @@
         }
     });
 
-    // Expose loader & auth visibility sync to index.html
+    function resetMailWorkspace(scope) {
+        stopPolling();
+        activeMailScope = scope;
+        selectedWorkerId = '';
+        recoverySuffix = '';
+        newPasswordSetting = '';
+        startPending = false;
+        loadingCodeIds.clear();
+        lastLogSeq = null;
+        for (const id of ['omMailInput', 'omSearchInput', 'omRecoveryPreviewSuffix', 'omSettingsNewPassword', 'omWorkerSelect']) {
+            if (byId(id)) byId(id).value = '';
+        }
+        byId('omRecoverySettingsDialog')?.close();
+        byId('omMailboxModal')?.classList.add('hidden');
+        for (const id of ['omModalTitle', 'omModalMsgList', 'omModalMsgBody']) byId(id)?.replaceChildren();
+        applySnapshot(emptyMailState(), true);
+        if (!scope) return;
+        try {
+            const suffix = localStorage.getItem(scopedStorageKey(recoverySuffixKey)) || '';
+            if (validRecoverySuffix.test(suffix)) recoverySuffix = suffix;
+            selectedWorkerId = localStorage.getItem(scopedStorageKey(selectedWorkerKey)) || '';
+        } catch (_) {}
+    }
+
     window.loadOutlookMailWorkspace = () => {
-        if (!isTuandzvcc()) return;
+        if (!isMailAllowed()) return;
         refreshState(false);
     };
 
     window.syncOutlookMailTabVisibility = () => {
-        const allowed = isTuandzvcc();
+        const scope = currentMailScope();
+        if (scope !== activeMailScope) resetMailWorkspace(scope);
+        const allowed = isMailAllowed();
         const btn = byId('tabMainOutlookMail');
         const ws = byId('outlookMailWorkspace');
         if (btn) btn.classList.toggle('hidden', !allowed);
@@ -1056,12 +1099,20 @@
         }
     };
 
+    window.addEventListener('storage', (event) => {
+        if (event.key !== 'tikflow_vip_token' || !activeMailScope) return;
+        resetMailWorkspace('');
+        byId('tabMainOutlookMail')?.classList.add('hidden');
+        if (isMailWorkspaceVisible()) window.switchMainWorkspaceTab('checker');
+        byId('outlookMailWorkspace')?.classList.add('hidden');
+    });
+
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
             stopPolling();
             return;
         }
-        if (isTuandzvcc() && isMailWorkspaceVisible()) {
+        if (isMailAllowed() && isMailWorkspaceVisible()) {
             refreshState(false);
         }
     });

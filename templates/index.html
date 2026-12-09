@@ -47,6 +47,12 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="/static/channel_groups_board.css?v=20261130_groups1">
     <style>
+        .mail-access-button[aria-pressed="true"] {
+            background-color: #2563eb;
+            border-color: #60a5fa;
+            color: #fff;
+        }
+        .mail-access-button[aria-pressed="true"]:not(:disabled):hover { background-color: #1d4ed8; }
         #accountCheckSummaryActions { grid-template-columns: 1.4fr 1fr 1fr; }
         #accountCheckSummaryActions > * {
             height: 30px;
@@ -3056,6 +3062,13 @@
             return localStorage.getItem('tikflow_vip_token') || '';
         }
 
+        function getOutlookMailScope(user = currentVipUser) {
+            if (!user || user.active === false) return '';
+            if ('mail_scope' in user) return user.mail_scope || '';
+            // The PC serves updated templates before its running backend is restarted.
+            return String(user.username || '').trim().toLowerCase() === 'tuandzvcc' ? 'owner' : '';
+        }
+
         const ACCOUNT_CHECK_UNIT_PRICE_VND = 250;
         const DEDUP_CHECK_UNIT_PRICE_VND = 26;
 
@@ -4268,12 +4281,45 @@
                             <td class="px-2.5 py-2.5 text-center align-middle">${devicesHtml}</td>
                             <td class="px-2.5 py-2.5 text-center align-middle min-w-[150px] max-w-[210px]">
                                 <div class="line-clamp-2 whitespace-pre-line leading-snug text-white font-medium mx-auto">${escapeHtml(rawNote)}</div>
+                                ${u.username === 'tuandzvcc' ? '' : `<button type="button" aria-pressed="${Boolean(u.mail_access)}" title="${u.mail_access ? 'Bấm để thu hồi quyền Quản Lý Mail' : 'Cấp quyền Quản Lý Mail'}" onclick="setVipMailAccess('${escapeHtml(u.username)}', this)" class="mail-access-button mt-1 rounded border border-slate-600 px-2 py-0.5 text-xs hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60 text-slate-300">${u.mail_access ? '✓ Đã cấp Quản Lý Mail' : 'Cấp Quản Lý Mail'}</button>`}
                             </td>
                             <td class="px-2.5 py-2.5 text-center align-middle whitespace-nowrap">${actionsHtml}</td>
                         </tr>
                     `;
                 }).join('');
             } catch (e) {}
+        }
+
+        async function setVipMailAccess(username, button) {
+            const mailAccess = button.getAttribute('aria-pressed') !== 'true';
+            const previousLabel = button.textContent;
+            button.disabled = true;
+            button.textContent = mailAccess ? 'Đang cấp…' : 'Đang thu hồi…';
+            try {
+                const response = await fetch('/api/vip/admin/users', {
+                    method: 'POST',
+                    headers: { ...getDeviceHeaders(true), 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, mail_access: mailAccess })
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.error || 'Không cập nhật được quyền Quản Lý Mail.');
+                if (data.user?.mail_access !== mailAccess) {
+                    throw new Error('Máy chủ chưa xác nhận thay đổi quyền Quản Lý Mail.');
+                }
+                button.setAttribute('aria-pressed', String(mailAccess));
+                button.textContent = mailAccess ? '✓ Đã cấp Quản Lý Mail' : 'Cấp Quản Lý Mail';
+                button.title = mailAccess ? 'Bấm để thu hồi quyền Quản Lý Mail' : 'Cấp quyền Quản Lý Mail';
+                if (currentVipUser?.username === username) {
+                    currentVipUser = data.user;
+                    renderVipNav();
+                }
+                showToast(mailAccess ? `Đã cấp Quản Lý Mail cho ${username}.` : `Đã thu hồi Quản Lý Mail của ${username}.`);
+            } catch (error) {
+                button.textContent = previousLabel;
+                showToast(error.message);
+            } finally {
+                button.disabled = false;
+            }
         }
 
         async function adminDeviceAction(uname, devId, action) {
@@ -6760,7 +6806,7 @@
                 targetTab = 'channel_groups';
             } else if (tabName === 'youtube_monitor' && currentVipUser?.role === 'admin') {
                 targetTab = 'youtube_monitor';
-            } else if (tabName === 'outlook_mail' && String(currentVipUser?.username || '').trim().toLowerCase() === 'tuandzvcc') {
+            } else if (tabName === 'outlook_mail' && getOutlookMailScope()) {
                 targetTab = 'outlook_mail';
             }
             activeMainWorkspaceTab = targetTab;
@@ -6805,12 +6851,12 @@
             if (targetTab === 'youtube_monitor' && typeof loadYoutubeMonitor === 'function') loadYoutubeMonitor();
 
             const outlookTab = document.getElementById('tabMainOutlookMail');
-            const isStrictTuan = Boolean(currentVipUser && String(currentVipUser.username || '').trim().toLowerCase() === 'tuandzvcc');
+            const canManageMail = Boolean(getOutlookMailScope());
             if (outlookTab) {
                 outlookTab.className = targetTab === 'outlook_mail' ? activeCls : inactiveCls;
-                outlookTab.classList.toggle('hidden', !isStrictTuan);
+                outlookTab.classList.toggle('hidden', !canManageMail);
             }
-            if (targetTab === 'outlook_mail' && isStrictTuan && typeof loadOutlookMailWorkspace === 'function') {
+            if (targetTab === 'outlook_mail' && canManageMail && typeof loadOutlookMailWorkspace === 'function') {
                 loadOutlookMailWorkspace();
             }
 
@@ -7690,7 +7736,7 @@
             if (typeof syncOutlookMailTabVisibility === 'function') {
                 syncOutlookMailTabVisibility();
             }
-            if (activeMainWorkspaceTab === 'outlook_mail' && String(currentVipUser.username || '').trim().toLowerCase() !== 'tuandzvcc') {
+            if (activeMainWorkspaceTab === 'outlook_mail' && !getOutlookMailScope()) {
                 switchMainWorkspaceTab('checker');
             }
 
@@ -11300,6 +11346,6 @@
     </button>
     <script src="/static/channel_groups_board.js?v=20261205_region1"></script>
     <script src="/static/youtube_monitor.js?v=20261129_tooltips1"></script>
-    <script src="/static/outlook_oauth_tab.js?v=20261206_poll_opt1"></script>
+    <script src="/static/outlook_oauth_tab.js?v=20261210_owner_compat"></script>
 </body>
 </html>

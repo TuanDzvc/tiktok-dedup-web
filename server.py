@@ -1672,6 +1672,11 @@ def _merge_sync_state_unlocked(remote: Dict[str, Any]) -> Dict[str, Any]:
         else:
             primary = lu if _user_record_timestamp(lu) >= _user_record_timestamp(ru) else ru
         chosen = json.loads(json.dumps(primary))
+        if lu.get("created_at") == ru.get("created_at"):
+            mail_record = max((lu, ru), key=lambda user: int(user.get("mail_access_updated_at") or 0))
+            if mail_record.get("mail_access_updated_at"):
+                for key in ("mail_access", "mail_vault_id", "mail_access_updated_at"):
+                    chosen[key] = mail_record.get(key)
         chosen["scan_count"] = max(int(lu.get("scan_count") or 0), int(ru.get("scan_count") or 0))
         chosen["account_check_count"] = max(int(lu.get("account_check_count") or 0), int(ru.get("account_check_count") or 0))
         if 'dedup_check_count' in lu or 'dedup_check_count' in ru:
@@ -2194,6 +2199,24 @@ def _extract_vip_user(req: Request, body: Optional[Dict[str, Any]] = None) -> Op
     return _verify_vip_token(tok)
 
 
+_OWNER_MAIL_VAULT = "owner"
+
+
+def _is_strict_tuandzvcc(vip_user: dict | None) -> bool:
+    return bool(vip_user and str(vip_user.get("username") or "").strip().lower() == "tuandzvcc")
+
+
+def _mail_vault_for_user(user: dict | None) -> str | None:
+    if not user or not user.get("active", True):
+        return None
+    if _is_strict_tuandzvcc(user):
+        return _OWNER_MAIL_VAULT
+    vault_id = str(user.get("mail_vault_id") or "")
+    if user.get("mail_access") is True and re.fullmatch(r"[a-f0-9]{32}", vault_id):
+        return vault_id
+    return None
+
+
 def _public_vip_user(u: Dict[str, Any], blocked_map: Optional[Dict[str, Any]] = None, include_password: bool = False) -> Dict[str, Any]:
     raw_devs = u.get("devices") if isinstance(u.get("devices"), dict) else {}
     bmap = blocked_map or {}
@@ -2220,6 +2243,8 @@ def _public_vip_user(u: Dict[str, Any], blocked_map: Optional[Dict[str, Any]] = 
         "is_vip": _has_vip_privilege(u),
         "has_manual_vip": _has_manual_vip_privilege(u),
         "active": bool(u.get("active", True)),
+        "mail_scope": _mail_vault_for_user(u),
+        "mail_access": _is_strict_tuandzvcc(u) or u.get("mail_access") is True,
         "expires_at": int(u.get("expires_at") or 0),
         "note": str(u.get("note") or ""),
         "scan_count": int(u.get("scan_count") or 0),
@@ -2254,7 +2279,7 @@ if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 _MAIL_CLIENT_INIT_LOCK = threading.Lock()
-_MAIL_CLIENT_READY = False
+_MAIL_CLIENT_SERVICES = {}
 _MAIL_READONLY_FALLBACK = None
 
 
@@ -2269,21 +2294,40 @@ def _mail_readonly_snapshot(folder=''):
     return _MAIL_READONLY_FALLBACK.snapshot(folder)
 
 
-def _prepare_client_mail_service():
-    global _MAIL_CLIENT_READY
+def _prepare_client_mail_service(vault_id):
     with _MAIL_CLIENT_INIT_LOCK:
-        from outlook_web_store import OUTLOOK_WEB_SERVICE
-        if not _MAIL_CLIENT_READY:
+        service = _MAIL_CLIENT_SERVICES.get(vault_id)
+        if service is None:
+            from outlook_web_store import OUTLOOK_WEB_SERVICE, OutlookWebService
             from outlook_client_worker import MailCloudStore, ClientMailWorker
-            store = MailCloudStore(_get_supabase_sync_config(), SUPABASE_SYNC_BUCKET)
+            is_owner = vault_id == _OWNER_MAIL_VAULT
+            store = MailCloudStore(_get_supabase_sync_config(), SUPABASE_SYNC_BUCKET, None if is_owner else vault_id)
             restored = store.load()
-            with OUTLOOK_WEB_SERVICE._lock:
+            if is_owner:
+                service = OUTLOOK_WEB_SERVICE
                 if restored is not None:
-                    OUTLOOK_WEB_SERVICE._state = restored
-                OUTLOOK_WEB_SERVICE._persist_callback = store.save
-                ClientMailWorker(OUTLOOK_WEB_SERVICE)
-            _MAIL_CLIENT_READY = True
-        return OUTLOOK_WEB_SERVICE
+                    service._state = restored
+            else:
+                service = OutlookWebService(store_path=None, initial_state=restored)
+            service._persist_callback = store.save
+            ClientMailWorker(service)
+            _MAIL_CLIENT_SERVICES[vault_id] = service
+        return service
+
+
+def _mail_vault_for_worker(worker_id: str, token: str) -> str | None:
+    if not re.fullmatch(r"[a-f0-9]{24}", worker_id):
+        return None
+    if re.fullmatch(r"[\w-]{54}", token, re.ASCII):
+        return _OWNER_MAIL_VAULT
+    match = re.fullmatch(r"([a-f0-9]{32})\.[\w-]{54}", token, re.ASCII)
+    if match is None:
+        return None
+    vault_id = match[1]
+    with _VIP_LOCK:
+        if any(_mail_vault_for_user(user) == vault_id for user in _load_vip_users_unlocked().values()):
+            return vault_id
+    return None
 
 
 @app.middleware('http')
@@ -2296,7 +2340,11 @@ async def client_mail_cloud_owner(req: Request, call_next):
         body = await req.body()
         if len(body) > 2_000_000:
             return JSONResponse(status_code=413, content={'success':False,'error':'Dữ liệu quá lớn.'})
-        headers = {key:req.headers[key] for key in ('authorization','content-type','x-mail-worker-token','x-mail-worker-id') if key in req.headers}
+        headers = {key:req.headers[key] for key in ('authorization','content-type','x-mail-worker-token','x-mail-worker-id','x-mail-scope') if key in req.headers}
+        is_owner = False
+        if 'authorization' in headers:
+            local_vault = _mail_vault_for_user(_extract_vip_user(req))
+            is_owner = local_vault == _OWNER_MAIL_VAULT and headers.get('x-mail-scope', local_vault) == local_vault
         def _inject_dev_fields(snapshot_obj):
             if isinstance(snapshot_obj, dict) and os.name == 'nt':
                 from dev_mail_worker import LOCAL_RECOVERY_RUNNER, current_dev_id
@@ -2324,7 +2372,7 @@ async def client_mail_cloud_owner(req: Request, call_next):
                         return JSONResponse(content=res, headers={'Cache-Control':'no-store'})
                     except PermissionError as exc:
                         return JSONResponse(status_code=403, content={'success':False,'error':str(exc)})
-            if req.method == 'POST' and req.url.path == '/api/outlook-oauth/stop' and _is_strict_tuandzvcc(_extract_vip_user(req)):
+            if req.method == 'POST' and req.url.path == '/api/outlook-oauth/stop' and is_owner:
                 if LOCAL_RECOVERY_RUNNER.is_running():
                     def stop_local():
                         LOCAL_RECOVERY_RUNNER.stop()
@@ -2335,7 +2383,7 @@ async def client_mail_cloud_owner(req: Request, call_next):
                             snap = _mail_readonly_snapshot('')
                         return JSONResponse(content=_inject_dev_fields(snap), headers={'Cache-Control':'no-store'})
                     return await run_in_threadpool(stop_local)
-            if req.method == 'POST' and req.url.path == '/api/outlook-oauth/start' and _is_strict_tuandzvcc(_extract_vip_user(req)):
+            if req.method == 'POST' and req.url.path == '/api/outlook-oauth/start' and is_owner:
                 try:
                     req_payload = json.loads(body or b'{}')
                 except Exception:
@@ -2375,7 +2423,7 @@ async def client_mail_cloud_owner(req: Request, call_next):
                 response=requests.request(req.method,target,headers=headers,data=body,timeout=85,allow_redirects=False)
                 if (response.status_code in (502, 503, 504) and req.method == 'GET'
                         and req.url.path == '/api/outlook-oauth/state'
-                        and _is_strict_tuandzvcc(_extract_vip_user(req))):
+                        and is_owner):
                     try:
                         return JSONResponse(content=_inject_dev_fields(_mail_readonly_snapshot(req.query_params.get('folder',''))),
                             headers={'Cache-Control':'no-store'})
@@ -2384,7 +2432,7 @@ async def client_mail_cloud_owner(req: Request, call_next):
                             'error':'Quản Lý Mail đang mất kết nối với Render. Dữ liệu chưa tải được; không có thao tác xóa mail.'})
                 safe_headers={key:response.headers[key] for key in ('content-type','content-disposition','x-mail-worker-id') if key in response.headers}
                 content = response.content
-                if response.status_code == 200 and _is_strict_tuandzvcc(_extract_vip_user(req)) and 'application/json' in response.headers.get('content-type',''):
+                if response.status_code == 200 and is_owner and 'application/json' in response.headers.get('content-type',''):
                     snapshot = response.json()
                     if req.method == 'POST' and req.url.path == '/api/outlook-oauth/start' and body:
                         try:
@@ -2417,7 +2465,7 @@ async def client_mail_cloud_owner(req: Request, call_next):
                 return Response(content,status_code=response.status_code,headers={**safe_headers,'Cache-Control':'no-store'})
             except requests.RequestException:
                 if (req.method == 'GET' and req.url.path == '/api/outlook-oauth/state'
-                        and _is_strict_tuandzvcc(_extract_vip_user(req))):
+                        and is_owner):
                     try:
                         return JSONResponse(content=_inject_dev_fields(_mail_readonly_snapshot(req.query_params.get('folder',''))),
                             headers={'Cache-Control':'no-store'})
@@ -2425,13 +2473,21 @@ async def client_mail_cloud_owner(req: Request, call_next):
                         pass
                 return JSONResponse(status_code=503,content={'success':False,'error':'Chưa kết nối được quản lý Mail trên Render. PC không chạy trình duyệt thay máy khách.'})
         return await run_in_threadpool(forward)
-    # Check access before loading a private store. Worker credentials are verified
-    # by their own bounded endpoints; admin endpoints require the web session.
-    if '/worker/' not in req.url.path and not _is_strict_tuandzvcc(_extract_vip_user(req)):
-        return JSONResponse(status_code=403,content={'success':False,'error':'Tính năng chỉ dành riêng cho tuandzvcc.'})
     try:
-        await run_in_threadpool(_prepare_client_mail_service)
-        return await call_next(req)
+        if req.url.path in ('/api/outlook-oauth/worker/poll', '/api/outlook-oauth/worker/event'):
+            vault_id = await run_in_threadpool(_mail_vault_for_worker,
+                req.headers.get('x-mail-worker-id', ''), req.headers.get('x-mail-worker-token', ''))
+        else:
+            vault_id = _mail_vault_for_user(_extract_vip_user(req))
+            if req.headers.get('x-mail-scope', vault_id) != vault_id:
+                vault_id = None
+        if vault_id is None or (req.url.path == '/api/outlook-oauth/migrate-local' and vault_id != _OWNER_MAIL_VAULT):
+            return JSONResponse(status_code=403, content={'success': False, 'error': 'Tài khoản hoặc worker chưa có quyền Quản Lý Mail.'})
+        req.state.mail_vault = vault_id
+        req.state.mail_service = await run_in_threadpool(_prepare_client_mail_service, vault_id)
+        response = await call_next(req)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
     except PermissionError:
         return JSONResponse(status_code=403,content={'success':False,'error':'Worker không hợp lệ hoặc đã thu hồi.'})
     except ValueError as exc:
@@ -2443,11 +2499,9 @@ async def client_mail_cloud_owner(req: Request, call_next):
 
 @app.post('/api/outlook-oauth/worker/download')
 def api_download_mail_worker(req: Request):
-    if not _is_strict_tuandzvcc(_extract_vip_user(req)):
-        return JSONResponse(status_code=403,content={'success':False,'error':'Không có quyền tải worker.'})
     from outlook_client_worker import launcher
-    service=_prepare_client_mail_service()
-    worker_id,token=service._client_worker.pair()
+    vault_id = req.state.mail_vault
+    worker_id, token = req.state.mail_service._client_worker.pair(None if vault_id == _OWNER_MAIL_VAULT else vault_id)
     return Response(launcher('https://checktiktok.site',worker_id,token,BASE_DIR,asset_origin=RENDER_SYNC_BASE).encode('ascii'),
         media_type='application/octet-stream',headers={'Content-Disposition':'attachment; filename="tikflow_mail_worker.bat"','Cache-Control':'no-store','X-Mail-Worker-Id':worker_id})
 
@@ -2468,10 +2522,8 @@ async def api_ensure_dev_mail_worker(req: Request):
 
 @app.post('/api/outlook-oauth/worker/revoke')
 async def api_revoke_mail_worker(req: Request):
-    if not _is_strict_tuandzvcc(_extract_vip_user(req)):
-        return JSONResponse(status_code=403,content={'success':False,'error':'Không có quyền thu hồi worker.'})
     body=await req.json()
-    return JSONResponse(content=await run_in_threadpool(_prepare_client_mail_service()._client_worker.revoke,str(body.get('worker_id') or '')))
+    return JSONResponse(content=await run_in_threadpool(req.state.mail_service._client_worker.revoke,str(body.get('worker_id') or '')))
 
 
 @app.post('/api/outlook-oauth/worker/{action}')
@@ -2483,7 +2535,7 @@ async def api_mail_worker_request(req: Request, action: str):
         return JSONResponse(status_code=413,content={'success':False})
     body=json.loads(raw)
     if not isinstance(body,dict):raise ValueError('Dữ liệu worker không hợp lệ.')
-    controller=_prepare_client_mail_service()._client_worker
+    controller=req.state.mail_service._client_worker
     method=controller.poll if action=='poll' else controller.event
     result=await run_in_threadpool(method,req.headers.get('x-mail-worker-id',''),req.headers.get('x-mail-worker-token',''),body)
     return JSONResponse(content=result,headers={'Cache-Control':'no-store'})
@@ -2491,12 +2543,10 @@ async def api_mail_worker_request(req: Request, action: str):
 
 @app.post('/api/outlook-oauth/migrate-local')
 async def api_mail_migrate_local(req: Request):
-    if not _is_strict_tuandzvcc(_extract_vip_user(req)):
-        return JSONResponse(status_code=403,content={'success':False})
     raw=await req.body()
     if len(raw)>2_000_000:return JSONResponse(status_code=413,content={'success':False})
     data=json.loads(raw)
-    service=_prepare_client_mail_service()
+    service=req.state.mail_service
     with service._lock:
         if any(service._state.get('folders',{}).values()):
             return JSONResponse(status_code=409,content={'success':False,'error':'Cloud đã có mail; không ghi đè bằng bản local.'})
@@ -2863,6 +2913,8 @@ async def api_vip_register(req: Request):
 
     if len(uname) < 3 or uname != raw_u:
         return JSONResponse(status_code=400, content={"success": False, "error": "Tên tài khoản từ 3 ký tự trở lên (chỉ dùng chữ thường, số, dấu chấm hoặc gạch dưới)."})
+    if _is_strict_tuandzvcc({"username": uname}):
+        return JSONResponse(status_code=400, content={"success": False, "error": "Tên tài khoản này được dành riêng. Vui lòng chọn tên khác."})
     if len(pwd) < 6:
         return JSONResponse(status_code=400, content={"success": False, "error": "Mật khẩu phải từ 6 ký tự trở lên."})
 
@@ -2888,7 +2940,8 @@ async def api_vip_register(req: Request):
             "account_check_count": 0,
             "created_at": now_ts,
             "updated_at": now_ts,
-            "token_ver": 1,
+            # Prevent sessions for a deleted account from authenticating if its username is reused.
+            "token_ver": secrets.randbits(48) + 2,
             "max_devices": _default_max_devices_for_user(uname),
             "devices": {
                 dev_id: {
@@ -2906,7 +2959,7 @@ async def api_vip_register(req: Request):
             meta["deleted_users"].pop(uname, None)
             _save_sync_meta_unlocked(meta)
         _save_vip_users_unlocked(users)
-        tok = _create_vip_token(uname, 1)
+        tok = _create_vip_token(uname, new_rec["token_ver"])
         pub = _public_vip_user(new_rec, bmap)
 
     init_user_sheet_async(uname, role="member", note=new_rec["note"])
@@ -4050,6 +4103,9 @@ async def api_vip_admin_upsert_user(req: Request):
     expires_date = body.get("expires_date")
     expires_at_in = body.get("expires_at")
     max_devs_in = body.get("max_devices")
+    mail_access = body.get("mail_access")
+    if "mail_access" in body and not isinstance(mail_access, bool):
+        return JSONResponse(status_code=400, content={"success": False, "error": "Quyền Quản Lý Mail phải là bật hoặc tắt."})
 
     parsed_exp_date: Optional[int] = None
     if expires_date is not None and str(expires_date).strip() != "":
@@ -4118,7 +4174,6 @@ async def api_vip_admin_upsert_user(req: Request):
             elif max_devs_in is not None and str(max_devs_in).strip() != "":
                 existing["max_devices"] = max(0, int(max_devs_in))
             existing["updated_at"] = now_ts
-            saved_pub = _public_vip_user(existing, bmap, include_password=True)
         else:
             m_dev = _default_max_devices_for_user(target_u)
             if target_u in UNLIMITED_DEVICE_USERS:
@@ -4139,12 +4194,18 @@ async def api_vip_admin_upsert_user(req: Request):
                 "account_check_count": 0,
                 "created_at": now_ts,
                 "updated_at": now_ts,
-                "token_ver": 1,
+                "token_ver": secrets.randbits(48) + 2,
                 "max_devices": m_dev,
                 "devices": {},
             }
             users[target_u] = new_rec
-            saved_pub = _public_vip_user(new_rec, bmap)
+        saved_record = users[target_u]
+        if mail_access is not None and not _is_strict_tuandzvcc(saved_record):
+            saved_record["mail_access"] = mail_access
+            if mail_access and not saved_record.get("mail_vault_id"):
+                saved_record["mail_vault_id"] = secrets.token_hex(16)
+            saved_record["mail_access_updated_at"] = time.time_ns()
+        saved_pub = _public_vip_user(saved_record, bmap, include_password=bool(existing))
         meta = _load_sync_meta_unlocked()
         if target_u in meta["deleted_users"]:
             meta["deleted_users"].pop(target_u, None)
@@ -5038,19 +5099,11 @@ async def api_save_channel_groups(req: Request):
 
 
 # ==============================================================================
-# QUẢN LÝ MAIL OUTLOOK OAUTH2 TRỰC TIẾP TRÊN WEB (CHỈ RIÊNG TÀI KHOẢN tuandzvcc)
+# QUẢN LÝ MAIL OUTLOOK OAUTH2 TRỰC TIẾP TRÊN WEB
 # ==============================================================================
-def _is_strict_tuandzvcc(vip_user: dict | None) -> bool:
-    return bool(vip_user and str(vip_user.get("username") or "").strip().lower() == "tuandzvcc")
-
-
 @app.get("/api/outlook-oauth/state")
 def api_outlook_oauth_state(req: Request, folder: str = ""):
-    vip_user = _extract_vip_user(req)
-    if not _is_strict_tuandzvcc(vip_user):
-        return JSONResponse(status_code=403, content={"success": False, "error": "Tính năng chỉ dành riêng cho tuandzvcc."})
-    from outlook_web_store import OUTLOOK_WEB_SERVICE
-    return JSONResponse(content=OUTLOOK_WEB_SERVICE.get_snapshot(folder=folder))
+    return JSONResponse(content=req.state.mail_service.get_snapshot(folder=folder))
 
 
 @app.post("/api/outlook-oauth/folder")
@@ -5059,11 +5112,7 @@ async def api_outlook_oauth_folder(req: Request):
         body = await req.json()
     except Exception:
         body = {}
-    vip_user = _extract_vip_user(req, body if isinstance(body, dict) else None)
-    if not _is_strict_tuandzvcc(vip_user):
-        return JSONResponse(status_code=403, content={"success": False, "error": "Tính năng chỉ dành riêng cho tuandzvcc."})
-    from outlook_web_store import OUTLOOK_WEB_SERVICE
-    res = OUTLOOK_WEB_SERVICE.manage_folder(
+    res = req.state.mail_service.manage_folder(
         action=str(body.get("action") or ""),
         name=str(body.get("name") or ""),
         new_name=str(body.get("new_name") or ""),
@@ -5077,11 +5126,7 @@ async def api_outlook_oauth_settings(req: Request):
         body = await req.json()
     except Exception:
         body = {}
-    vip_user = _extract_vip_user(req, body if isinstance(body, dict) else None)
-    if not _is_strict_tuandzvcc(vip_user):
-        return JSONResponse(status_code=403, content={"success": False, "error": "Tính năng chỉ dành riêng cho tuandzvcc."})
-    from outlook_web_store import OUTLOOK_WEB_SERVICE
-    return JSONResponse(content=OUTLOOK_WEB_SERVICE.update_settings(body if isinstance(body, dict) else {}))
+    return JSONResponse(content=req.state.mail_service.update_settings(body if isinstance(body, dict) else {}))
 
 
 @app.post("/api/outlook-oauth/rows")
@@ -5090,11 +5135,7 @@ async def api_outlook_oauth_rows(req: Request):
         body = await req.json()
     except Exception:
         body = {}
-    vip_user = _extract_vip_user(req, body if isinstance(body, dict) else None)
-    if not _is_strict_tuandzvcc(vip_user):
-        return JSONResponse(status_code=403, content={"success": False, "error": "Tính năng chỉ dành riêng cho tuandzvcc."})
-    from outlook_web_store import OUTLOOK_WEB_SERVICE
-    res = OUTLOOK_WEB_SERVICE.modify_rows(body if isinstance(body, dict) else {})
+    res = req.state.mail_service.modify_rows(body if isinstance(body, dict) else {})
     return JSONResponse(status_code=200 if res.get("success", True) else 400, content=res)
 
 
@@ -5104,11 +5145,7 @@ async def api_outlook_oauth_start(req: Request):
         body = await req.json()
     except Exception:
         body = {}
-    vip_user = _extract_vip_user(req, body if isinstance(body, dict) else None)
-    if not _is_strict_tuandzvcc(vip_user):
-        return JSONResponse(status_code=403, content={"success": False, "error": "Tính năng chỉ dành riêng cho tuandzvcc."})
-    from outlook_web_store import OUTLOOK_WEB_SERVICE
-    res = OUTLOOK_WEB_SERVICE.start_batch(body if isinstance(body, dict) else {})
+    res = req.state.mail_service.start_batch(body if isinstance(body, dict) else {})
     return JSONResponse(status_code=200 if res.get("success", True) else 400, content=res)
 
 
@@ -5118,11 +5155,7 @@ async def api_outlook_oauth_stop(req: Request):
         body = await req.json()
     except Exception:
         body = {}
-    vip_user = _extract_vip_user(req, body if isinstance(body, dict) else None)
-    if not _is_strict_tuandzvcc(vip_user):
-        return JSONResponse(status_code=403, content={"success": False, "error": "Tính năng chỉ dành riêng cho tuandzvcc."})
-    from outlook_web_store import OUTLOOK_WEB_SERVICE
-    return JSONResponse(content=OUTLOOK_WEB_SERVICE.stop_batch())
+    return JSONResponse(content=req.state.mail_service.stop_batch())
 
 
 @app.post("/api/outlook-oauth/get-code")
@@ -5131,12 +5164,8 @@ async def api_outlook_oauth_get_code(req: Request):
         body = await req.json()
     except Exception:
         body = {}
-    vip_user = _extract_vip_user(req, body if isinstance(body, dict) else None)
-    if not _is_strict_tuandzvcc(vip_user):
-        return JSONResponse(status_code=403, content={"success": False, "error": "Tính năng chỉ dành riêng cho tuandzvcc."})
-    from outlook_web_store import OUTLOOK_WEB_SERVICE
     row_ids = body.get("row_ids") if isinstance(body.get("row_ids"), list) else []
-    res = await asyncio.to_thread(OUTLOOK_WEB_SERVICE.fetch_codes, [str(x) for x in row_ids])
+    res = await asyncio.to_thread(req.state.mail_service.fetch_codes, [str(x) for x in row_ids])
     return JSONResponse(status_code=200 if res.get("success", True) else 400, content=res)
 
 
@@ -5146,12 +5175,8 @@ async def api_outlook_oauth_verify_tokens(req: Request):
         body = await req.json()
     except Exception:
         body = {}
-    vip_user = _extract_vip_user(req, body if isinstance(body, dict) else None)
-    if not _is_strict_tuandzvcc(vip_user):
-        return JSONResponse(status_code=403, content={"success": False, "error": "Tính năng chỉ dành riêng cho tuandzvcc."})
-    from outlook_web_store import OUTLOOK_WEB_SERVICE
     row_ids = body.get("row_ids") if isinstance(body.get("row_ids"), list) else []
-    res = await asyncio.to_thread(OUTLOOK_WEB_SERVICE.verify_tokens, [str(x) for x in row_ids])
+    res = await asyncio.to_thread(req.state.mail_service.verify_tokens, [str(x) for x in row_ids])
     return JSONResponse(status_code=200 if res.get("success", True) else 400, content=res)
 
 
@@ -5161,13 +5186,9 @@ async def api_outlook_oauth_messages(req: Request):
         body = await req.json()
     except Exception:
         body = {}
-    vip_user = _extract_vip_user(req, body if isinstance(body, dict) else None)
-    if not _is_strict_tuandzvcc(vip_user):
-        return JSONResponse(status_code=403, content={"success": False, "error": "Tính năng chỉ dành riêng cho tuandzvcc."})
-    from outlook_web_store import OUTLOOK_WEB_SERVICE
     row_id = str(body.get("row_id") or "").strip()
     try:
-        res = await asyncio.to_thread(OUTLOOK_WEB_SERVICE.get_mailbox_messages, row_id)
+        res = await asyncio.to_thread(req.state.mail_service.get_mailbox_messages, row_id)
     except Exception as exc:
         return JSONResponse(status_code=400, content={"success": False, "error": str(exc)})
     return JSONResponse(status_code=200 if res.get("success", True) else 400, content=res)

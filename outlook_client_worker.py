@@ -75,9 +75,10 @@ from outlook_web_engine import CLIENT_ID, FP_BROWSER_URL, FP_BROWSER_SHA256, FP_
 
 
 class MailCloudStore(CloudStore):
-    def __init__(self, cfg, bucket):
+    def __init__(self, cfg, bucket, vault_id=None):
         super().__init__(cfg, bucket)
-        self.url = self.url.rsplit('/', 1)[0] + '/outlook_client_worker_v1.json'
+        filename = f'outlook_client_worker_{vault_id}_v1.json' if vault_id else 'outlook_client_worker_v1.json'
+        self.url = self.url.rsplit('/', 1)[0] + '/' + filename
 
     def load(self):
         import requests
@@ -112,9 +113,11 @@ class ClientMailWorker:
                  'created_at':row.get('created_at',0)}
                 for key,row in self.state.get('client_workers',{}).items()]
 
-    def pair(self):
+    def pair(self, vault_id=None):
         with self.service._lock:
             wid,token = secrets.token_hex(12),secrets.token_urlsafe(40)
+            if vault_id:
+                token = f'{vault_id}.{token}'
             self.state.setdefault('client_workers',{})[wid] = {'hash':hashlib.sha256(token.encode()).hexdigest(),
                 'created_at':self.clock(),'last_seen':0,'name':'Máy khách '+wid[:6],'revoked':False}
             self.service._save_unlocked()

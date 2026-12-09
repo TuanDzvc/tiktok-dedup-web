@@ -1,4 +1,4 @@
-"""Thread-safe persistent store & background batch runner for checktiktok.site Outlook OAuth2 tab (tuandzvcc only)."""
+"""Thread-safe persistent store and background batch runner for the Outlook tab."""
 from __future__ import annotations
 
 import concurrent.futures
@@ -105,12 +105,12 @@ def parse_bulk_mail_lines(raw_text: str) -> list[dict[str, Any]]:
 
 
 class OutlookWebService:
-    def __init__(self, store_path: Path = STORE_PATH) -> None:
+    def __init__(self, store_path: Path | None = STORE_PATH, *, initial_state: dict[str, Any] | None = None) -> None:
         self.store_path = store_path
         self._persist_callback = None
         self._client_worker = None
         self._lock = threading.RLock()
-        self._state: dict[str, Any] = self._load_initial_state()
+        self._state = initial_state if initial_state is not None else self._load_initial_state()
         self._running = False
         self._done_count = 0
         self._total_count = 0
@@ -128,7 +128,7 @@ class OutlookWebService:
             self._add_log("Chạy bằng worker trên máy khách; server không mở trình duyệt.", "summary")
 
     def _load_initial_state(self) -> dict[str, Any]:
-        if self.store_path.is_file():
+        if self.store_path is not None and self.store_path.is_file():
             try:
                 raw = json.loads(self.store_path.read_text(encoding="utf-8"))
                 if isinstance(raw, dict) and isinstance(raw.get("folders"), dict):
@@ -158,7 +158,7 @@ class OutlookWebService:
 
         # Migrate existing Default.json from desktop tool if present so user sees their existing account right away!
         initial_rows: list[dict[str, Any]] = []
-        if LEGACY_DESKTOP_DEFAULT.is_file():
+        if self.store_path is not None and LEGACY_DESKTOP_DEFAULT.is_file():
             try:
                 d_raw = json.loads(LEGACY_DESKTOP_DEFAULT.read_text(encoding="utf-8"))
                 for item in d_raw.get("rows", []):
@@ -210,6 +210,8 @@ class OutlookWebService:
         }
         if self._persist_callback:
             self._persist_callback(clean_copy)
+        if self.store_path is None:
+            return
         try:
             tmp = self.store_path.with_suffix(".tmp")
             tmp.write_text(json.dumps(clean_copy, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -190,6 +190,105 @@ class ClientWorkerTests(unittest.TestCase):
             self.assertIn('tikflow_mail_worker.bat',response.headers['Content-Disposition'])
             self.assertNotIn('fixture-password',response.text)
 
+    def test_customer_vaults_isolate_mail_and_worker_sessions_across_reload(self):
+        import server
+        from fastapi.testclient import TestClient
+        from outlook_client_worker import MailCloudStore
+        from outlook_web_store import OutlookWebService
+
+        users = {
+            'owner': {'username': 'tuandzvcc', 'role': 'admin'},
+            'alice': {'username': 'alice', 'mail_access': True, 'mail_vault_id': 'a' * 32},
+            'bob': {'username': 'bob', 'mail_access': True, 'mail_vault_id': 'b' * 32},
+            'guest': {'username': 'guest'},
+        }
+        legacy_url = 'https://storage.example/storage/v1/object/tikflow-vip-vault/outlook_client_worker_v1.json'
+        objects = {legacy_url: {'current_folder': 'Default', 'settings': {},
+                                'folders': {'Default': [{'row_id': 'legacy', 'email': 'owner@example.com'}]}}}
+
+        def authenticate(req):
+            return users.get(req.headers.get('authorization', '').removeprefix('Bearer '))
+
+        def headers(user):
+            return {'Authorization': f'Bearer {user}'}
+
+        owner_service = OutlookWebService(store_path=None)
+        with patch.object(server, '_is_cloud_runtime', return_value=True), \
+             patch.object(server, '_extract_vip_user', side_effect=authenticate), \
+             patch.object(server, '_load_vip_users_unlocked', return_value=users), \
+             patch.object(server, '_get_supabase_sync_config', return_value={
+                 'configured': True, 'url': 'https://storage.example', 'key': 'fixture-key'}), \
+             patch.object(server, '_MAIL_CLIENT_SERVICES', {}), \
+             patch('outlook_web_store.OUTLOOK_WEB_SERVICE', owner_service), \
+             patch.object(MailCloudStore, 'load', lambda store: copy.deepcopy(objects.get(store.url))), \
+             patch.object(MailCloudStore, 'save', lambda store, state: objects.update({store.url: copy.deepcopy(state)})):
+            client = TestClient(server.app)
+            base = '/api/outlook-oauth/'
+            self.assertEqual(client.get(base + 'state', headers=headers('guest')).status_code, 403)
+            self.assertEqual(client.get(base + 'state', headers=headers('alice')).json()['rows'], [])
+            self.assertEqual(client.get(base + 'state', headers=headers('owner')).json()['rows'][0]['email'], 'owner@example.com')
+            self.assertEqual(client.post(base + 'migrate-local', headers=headers('alice'), json={}).status_code, 403)
+            self.assertEqual(client.get(base + 'state', headers={**headers('owner'), 'X-Mail-Scope': 'a' * 32}).status_code, 403)
+
+            folder = client.post(base + 'folder', headers=headers('alice'), json={'action': 'add', 'name': 'Alice only'})
+            self.assertEqual(folder.status_code, 200)
+            imported = client.post(base + 'rows', headers=headers('alice'), json={
+                'action': 'import', 'raw_text': 'alice@example.com|fixture-password'})
+            self.assertEqual(imported.status_code, 200)
+            worker = client.post(base + 'worker/download', headers=headers('alice'))
+            self.assertEqual(worker.status_code, 200)
+            worker_id = worker.headers['X-Mail-Worker-Id']
+            key = worker.text.split('set "TF_MAIL_TOKEN=', 1)[1].split('"', 1)[0]
+            worker_headers = {'X-Mail-Worker-Id': worker_id, 'X-Mail-Worker-Token': key}
+
+            bob = client.get(base + 'state', headers=headers('bob')).json()
+            self.assertEqual((bob['folders'], bob['rows'], bob['workers']), (['Default'], [], []))
+            self.assertEqual(client.post(base + 'worker/revoke', headers=headers('bob'), json={'worker_id': worker_id}).status_code, 400)
+            self.assertEqual(client.post(base + 'worker/poll', headers={**worker_headers,
+                'X-Mail-Worker-Token': key.replace('a' * 32, 'b' * 32, 1)}, json={}).status_code, 403)
+
+            server._MAIL_CLIENT_SERVICES.clear()
+            restored = client.get(base + 'state', headers=headers('alice')).json()
+            self.assertEqual(restored['current_folder'], 'Alice only')
+            self.assertEqual(restored['rows'][0]['email'], 'alice@example.com')
+            self.assertEqual(client.post(base + 'worker/poll', headers=worker_headers, json={}).status_code, 200)
+            users['alice']['mail_access'] = False
+            self.assertEqual(client.post(base + 'worker/poll', headers=worker_headers, json={}).status_code, 403)
+            self.assertEqual(client.get(base + 'state', headers=headers('alice')).status_code, 403)
+            self.assertEqual(objects[legacy_url]['folders']['Default'][0]['email'], 'owner@example.com')
+
+    def test_admin_grant_keeps_the_same_vault_after_revoking_and_reenabling(self):
+        import server
+        from fastapi.testclient import TestClient
+
+        users = {
+            'owner': {'username': 'tuandzvcc', 'role': 'admin'},
+            'alice': {'username': 'alice', 'role': 'member', 'created_at': 1},
+        }
+
+        def authenticate(req, body=None):
+            return users.get(req.headers.get('authorization', '').removeprefix('Bearer '))
+
+        with patch.object(server, '_extract_vip_user', side_effect=authenticate), \
+             patch.object(server, '_load_vip_users_unlocked', return_value=users), \
+             patch.object(server, '_load_blocked_devices_unlocked', return_value={}), \
+             patch.object(server, '_load_sync_meta_unlocked', return_value={'deleted_users': {}}), \
+             patch.object(server, '_save_vip_users_unlocked'):
+            client = TestClient(server.app)
+            endpoint = '/api/vip/admin/users'
+            grant = {'username': 'alice', 'mail_access': True}
+            owner = {'Authorization': 'Bearer owner'}
+            self.assertEqual(client.post(endpoint, headers={'Authorization': 'Bearer alice'}, json=grant).status_code, 403)
+            first = client.post(endpoint, headers=owner, json=grant)
+            self.assertEqual(first.status_code, 200)
+            scope = first.json()['user']['mail_scope']
+            self.assertEqual(len(scope), 32)
+            revoked = client.post(endpoint, headers=owner, json={**grant, 'mail_access': False})
+            self.assertIsNone(revoked.json()['user']['mail_scope'])
+            restored = client.post(endpoint, headers=owner, json=grant)
+            self.assertEqual(restored.json()['user']['mail_scope'], scope)
+            self.assertEqual(restored.json()['user']['role'], 'member')
+
     def test_change_recovery_keeps_old_email_until_bot_succeeds(self):
         row = self.s._state['folders']['Default'][0]
         row['recovery_email'] = 'fixtureold@fviainboxes.com'
