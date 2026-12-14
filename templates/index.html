@@ -6291,7 +6291,7 @@
             });
         }
 
-        function buildVideoTableRowHtml(v, index, allVideosRef, imgCookie = '', historyChannelKey = '', uploaderDetail = false) {
+        function buildVideoTableRowHtml(v, index, allVideosRef, imgCookie = '', historyChannelKey = '') {
             const safeAweme = String(v.aweme_id || v.id || '').replace(/[^0-9a-zA-Z_-]/g, '');
             const safeHistKey = String(historyChannelKey || '').replace(/[^a-zA-Z0-9._-]/g, '');
             const listRef = Array.isArray(allVideosRef) ? allVideosRef : [];
@@ -6768,7 +6768,7 @@
             } else if (origBox && origUrl) {
                 origInput.value = origUrl;
                 origLink.href = origUrl;
-                origLink.dataset.videoCompare = videoComparisonData(video, uploaderDetail || histChannelVideos.length ? histChannelVideos : currentVideos, origUrl, historyChannelKey);
+                origLink.dataset.videoCompare = videoComparisonData(video, histChannelVideos.length ? histChannelVideos : currentVideos, origUrl, historyChannelKey);
                 if (origGid) origGid.innerText = video.group_id ? `Group: ${video.group_id}` : '';
                 if (origTitle) {
                     origTitle.innerHTML = isSameChDup
