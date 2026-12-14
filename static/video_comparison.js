@@ -215,15 +215,21 @@
                 status.textContent = difference === null ? 'Chưa đủ giờ đăng để xác định video đăng trước.'
                     : 'Hai video có cùng thời điểm đăng.';
             } else {
-                const name = document.createElement('span');
-                name.className = 'font-extrabold text-yellow-300';
-                const matchedChannel = right.username ? ` (@${right.username})` : '';
-                name.textContent = difference > 0 ? `Video trùng${matchedChannel}` : 'Video của bạn';
+                const matchedChannel = [];
+                if (right.username) {
+                    const username = document.createElement('span');
+                    username.className = 'font-extrabold text-yellow-300';
+                    username.textContent = '@' + right.username;
+                    matchedChannel.push(' (', username, ')');
+                }
                 const gap = document.createElement('span');
                 gap.className = 'inline-block rounded-md border border-amber-500 bg-amber-950 px-2 py-0.5 font-mono font-extrabold text-amber-200';
                 gap.textContent = postingGap(difference);
-                const comparedVideo = difference > 0 ? 'video của bạn' : `video trùng${matchedChannel}`;
-                status.replaceChildren(name, ` đăng trước ${comparedVideo}: `, gap);
+                if (difference > 0) {
+                    status.replaceChildren('Video trùng', ...matchedChannel, ' đăng trước video của bạn: ', gap);
+                } else {
+                    status.replaceChildren('Video của bạn đăng trước video trùng', ...matchedChannel, ': ', gap);
+                }
             }
             leftCard.querySelector('[data-compare-earlier]').hidden = !(difference < 0);
             rightCard.querySelector('[data-compare-earlier]').hidden = !(difference > 0);
