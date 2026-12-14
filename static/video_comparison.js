@@ -31,6 +31,13 @@
         return seconds >= minimum && seconds <= maximum ? {seconds, inferred: true} : null;
     }
 
+    function postingGap(seconds) {
+        const total = Math.round(Math.abs(seconds));
+        const hours = Math.floor(total / 3600);
+        const minutes = Math.floor(total % 3600 / 60);
+        return `${hours} giờ ${minutes} phút ${total % 60} giây`;
+    }
+
     function coverSource(cover) {
         if (!/^https:\/\//i.test(cover || '')) return '';
         return typeof getProxiedImage === 'function' ? getProxiedImage(cover, 'Video', null) : cover;
@@ -151,9 +158,10 @@
     if (!compareDialog) return;
     const cardTemplate = document.getElementById('videoComparisonCard');
     const cards = compareDialog.querySelector('[data-compare-cards]');
-    for (const name of ['Video đang quét', 'Video trùng']) {
+    for (const [name, ownVideo] of [['Video đang quét', true], ['Video trùng', false]]) {
         const card = cardTemplate.content.cloneNode(true);
         card.querySelector('[data-compare-side]').textContent = name;
+        card.querySelector('[data-compare-own]').hidden = !ownVideo;
         cards.appendChild(card);
     }
     cards.lastElementChild.classList.remove('bg-slate-900', 'border-slate-700');
@@ -202,7 +210,7 @@
                 time.className = 'inline-block rounded-md border border-amber-500 bg-amber-950 px-2 py-0.5 font-mono font-extrabold text-amber-200';
                 time.dateTime = new Date(winner.time.seconds * 1000).toISOString();
                 time.textContent = dateFormat.format(winner.time.seconds * 1000);
-                status.replaceChildren(name, ' đăng trước · ', time,
+                status.replaceChildren(name, ` đăng trước video còn lại ${postingGap(difference)} · `, time,
                     ' (giờ Việt Nam' + (winner.time.inferred ? ', theo ID video' : '') + ')');
             }
             leftCard.querySelector('[data-compare-earlier]').hidden = !(difference < 0);
