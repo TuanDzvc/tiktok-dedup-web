@@ -112,9 +112,9 @@
                     <!-- LEFT SIDEBAR (stretches full height to match right workspace) -->
                     <div class="flex flex-col gap-3 h-full">
                         <div class="flex flex-col flex-1 min-h-0 gap-1.5">
-                            <div class="flex items-center justify-between">
-                                <label class="text-xs font-extrabold text-slate-100">Danh sách Mail (mail, mail|pass hoặc mail|pass|kp)</label>
-                                <span id="omInputMailCount" class="text-[11px] font-mono text-cyan-300 font-bold">0 dòng</span>
+                            <div class="flex items-center justify-between gap-2">
+                                <label for="omMailInput" class="text-xs font-extrabold text-slate-100">Danh sách Mail<span class="block">(mail, mail|pass hoặc mail|pass|kp)</span></label>
+                                <span class="shrink-0 text-center text-[11px] font-mono text-cyan-300 font-bold"><span id="omInputMailCount" class="block">0</span><span class="block">dòng</span></span>
                             </div>
                             <textarea id="omMailInput" spellcheck="false" autocomplete="off"
                                 class="w-full flex-1 min-h-[260px] rounded-lg border border-slate-700 bg-[#0e1014] px-3 py-2 font-mono text-xs text-slate-200 outline-none focus:border-blue-500 resize-none"
@@ -598,7 +598,7 @@
     function updateInputCounters() {
         const mLines = (byId('omMailInput')?.value || '').split(/\r?\n/).filter((l) => l.trim() && l.includes('@'));
         const pLines = (byId('omProxyInput')?.value || '').split(/\r?\n/).filter((l) => l.trim());
-        if (byId('omInputMailCount')) byId('omInputMailCount').textContent = `${mLines.length} dòng`;
+        if (byId('omInputMailCount')) byId('omInputMailCount').textContent = String(mLines.length);
         if (byId('omInputProxyCount')) byId('omInputProxyCount').textContent = `${pLines.length} proxy`;
     }
 
