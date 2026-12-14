@@ -128,6 +128,11 @@
         } else {
             channel.removeAttribute('href');
         }
+        const checkChannel = card.querySelector('[data-compare-check-channel]');
+        if (checkChannel) {
+            checkChannel.hidden = channel.hidden;
+            checkChannel.dataset.username = channel.hidden ? '' : username;
+        }
         const date = card.querySelector('[data-compare-date]');
         date.textContent = video.time
             ? dateFormat.format(video.time.seconds * 1000) + (video.time.inferred ? ' · theo ID video' : '')
@@ -180,6 +185,7 @@
         const card = cardTemplate.content.cloneNode(true);
         card.querySelector('[data-compare-side]').textContent = name;
         card.querySelector('[data-compare-own]').hidden = !ownVideo;
+        if (ownVideo) card.querySelector('[data-compare-check-channel]').remove();
         cards.appendChild(card);
     }
     cards.lastElementChild.classList.remove('bg-slate-900', 'border-slate-700');
@@ -189,6 +195,13 @@
     });
     compareDialog.addEventListener('click', event => {
         if (event.target === compareDialog) compareDialog.close();
+        const checkChannel = event.target.closest('[data-compare-check-channel]');
+        if (!checkChannel) return;
+        const username = checkChannel.dataset.username;
+        if (!/^[A-Za-z0-9._]{1,32}$/.test(username)) return;
+        document.getElementById('channelInput').value = '@' + username;
+        compareDialog.close();
+        void handleCheck();
     });
 
     async function openComparison(data) {
