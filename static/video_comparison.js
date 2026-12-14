@@ -133,7 +133,8 @@
         const unavailableMessage = video.unavailable ? 'Video này đã bị xóa hoặc ẩn, không thể xem trên TikTok.' : '';
         caption.textContent = unavailableMessage || video.desc || 'Chưa có mô tả video';
         caption.title = unavailableMessage || video.desc || '';
-        caption.classList.toggle('truncate', !video.unavailable);
+        caption.classList.toggle('text-sm', !video.unavailable);
+        caption.classList.toggle('text-[min(10px,3.55cqi)]', Boolean(video.unavailable));
         const image = card.querySelector('img');
         const placeholder = card.querySelector('[data-compare-placeholder]');
         placeholder.textContent = video.unavailable ? 'Video hiện không khả dụng' : 'Chưa có ảnh bìa';
@@ -157,10 +158,15 @@
             }
         }
         const link = card.querySelector('[data-compare-video-link]');
-        const linkUrl = video.unavailable ? '' : video.link;
-        link.hidden = !linkUrl;
-        if (linkUrl) link.href = linkUrl;
-        else link.removeAttribute('href');
+        link.hidden = !video.link && !video.unavailable;
+        if (video.unavailable) {
+            link.removeAttribute('href');
+            link.setAttribute('aria-disabled', 'true');
+        } else {
+            link.removeAttribute('aria-disabled');
+            if (video.link) link.href = video.link;
+            else link.removeAttribute('href');
+        }
     }
 
     const compareDialog = document.getElementById('videoComparisonDialog');
