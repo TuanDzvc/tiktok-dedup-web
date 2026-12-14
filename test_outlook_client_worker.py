@@ -93,6 +93,27 @@ class ClientWorkerTests(unittest.TestCase):
         self.result(job, authorized_email=row['email'])
         self.assertEqual(row['status'], 'OK')
 
+    def test_progressive_login_uses_only_the_fields_on_the_row(self):
+        for password, recovery in (
+            ('fixture-password', ''),
+            ('', ''),
+            ('fixture-password', 'recovery@example.com'),
+        ):
+            with self.subTest(password_supplied=bool(password), recovery_supplied=bool(recovery)):
+                self.setUp()
+                row = self.s._find_row_unlocked('Default', 'row1')
+                row.update(password=password, recovery_email=recovery)
+                self.w.poll(self.wid, self.key, {'progressive_oauth': True})
+                self.w.start({'worker_id': self.wid, 'mode': 'progressive_oauth', 'row_ids': ['row1']})
+                self.assertEqual(self.w.poll(self.wid, self.key, {'manual_recovery_code': True})['jobs'], [])
+                job = self.w.poll(self.wid, self.key, {'progressive_oauth': True})['jobs'][0]
+                self.assertTrue(job['show_browser'])
+                self.assertEqual(job['account']['password'], password)
+                self.assertEqual(job['account']['recovery_email'], recovery)
+                self.result(job, authorized_email=row['email'])
+                self.assertEqual(row['status'], 'OK')
+                self.assertEqual(row['recovery_email'], recovery)
+
     def test_worker_stage_is_translated_before_display(self):
         job = self.claim()
         self.w.event(self.wid, self.key, {'job_id': job['id'], 'lease': job['lease'],

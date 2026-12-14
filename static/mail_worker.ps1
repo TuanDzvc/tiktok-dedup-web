@@ -52,7 +52,7 @@ if(-not $JobPath) {
                 if($children[$id].process.HasExited){Remove-Item -LiteralPath $children[$id].path -Force -ErrorAction SilentlyContinue;$children.Remove($id)}
             }
             try {
-                $reply=Api 'poll' @{name=$env:COMPUTERNAME;active=@($children.Keys);manual_oauth=$true;manual_recovery_code=$true}
+                $reply=Api 'poll' @{name=$env:COMPUTERNAME;active=@($children.Keys);manual_oauth=$true;manual_recovery_code=$true;progressive_oauth=$true}
                 foreach($id in @($reply.cancel)) { if($children.ContainsKey($id)){Stop-OwnedProcess $children[$id].process} }
                 foreach($job in @($reply.jobs)) {
                     if($null -eq $job -or $children.ContainsKey([string]$job.id)){continue}
@@ -430,7 +430,7 @@ function Remove-OldRecoveryProof($Session,[string]$OldAddress,[string]$NewAddres
 }
 $browser=$null;$proxy=$null;$session=$null;$recoverySession=$null
 $manualOAuth=([string]$job.mode -eq 'manual_oauth')
-$manualRecoveryCode=([string]$job.mode -eq 'manual_recovery_code')
+$manualRecoveryCode=([string]$job.mode -in @('manual_recovery_code','progressive_oauth'))
 $verifyOAuthAccount=$manualOAuth -or $manualRecoveryCode
 $authorizedEmail=''
 $acctEmailClean=([string]$job.account.email).Trim().ToLowerInvariant()
@@ -442,7 +442,7 @@ if($acctEmailClean -and -not $verifyOAuthAccount){
 }else{
     $profileRoot=Join-Path $workerRoot ('profile-'+$job.id)
 }
-$ok=$false;$refresh='';$recovery=[string]$job.account.recovery_email
+$ok=$false;$refresh='';$recovery=([string]$job.account.recovery_email).Trim()
 $doChangeRecovery=([string]$job.mode -in @('change_recovery','change_both')) -and [bool]$job.new_recovery_email
 $doChangePassword=([string]$job.mode -in @('change_password','change_both')) -and [bool]$job.new_password
 $needOAuth=(-not $doChangeRecovery -and -not $doChangePassword) -or $doChangePassword
@@ -665,7 +665,15 @@ try {
             Start-Sleep -Milliseconds 400
             continue
         }
-        if(-not $recovery){$recovery=([string]$job.account.email).Split('@')[0]+'@fviainboxes.com'}
+        if(-not $recovery -and -not $manualRecoveryCode){$recovery=([string]$job.account.email).Split('@')[0]+'@fviainboxes.com'}
+        if($manualRecoveryCode -and $passwordInput -and -not $activePassword){
+            if(-not $submitted.waiting_for_manual_password){
+                $submitted.waiting_for_manual_password=$true
+                $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
+            }
+            Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n nh\u1eadp m\u1eadt kh\u1ea9u trong c\u1eeda s\u1ed5 Microsoft'))
+            Start-Sleep -Milliseconds 500;continue
+        }
         if(Password-First $session $p $submitted $activePassword){
             if($script:passwordNeedsInspection){$deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)}
             continue
@@ -737,6 +745,15 @@ try {
         }
         $sendCode=Button $p '(send.*code|email.*code|g.i m.)'
         $recoveryStep=([string][bool]$submitted.password)+'|'+$url.AbsolutePath+'|'+[string]$sendCode.text+'|'+(($p.inputs|ForEach-Object {$_.id}) -join ',')
+        if($manualRecoveryCode -and -not $recovery -and ($sendCode -or $body -match 'security info|recovery email|verify.*identity|ways to prove|confirm your email|email a code|kh\u00f4i ph\u1ee5c')){
+            if(-not $submitted.waiting_for_manual_recovery){
+                $submitted.waiting_for_manual_recovery=$true
+                $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
+                $null=Cdp $session 'Page.bringToFront'
+            }
+            Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n ch\u1ecdn ho\u1eb7c nh\u1eadp mail kh\u00f4i ph\u1ee5c tr\u00ean Microsoft'))
+            Start-Sleep -Milliseconds 500;continue
+        }
         if($manualRecoveryCode -and $sendCode -and -not $recoverySteps.ContainsKey($recoveryStep)){
             $destinationLabel=if([string]$sendCode.text -match '@'){[string]$sendCode.text}else{[string]$p.body}
             if(-not (Recovery-DestinationMatches $destinationLabel $recovery)){
