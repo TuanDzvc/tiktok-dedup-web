@@ -123,12 +123,12 @@ def requests_proxies_from_cfg(proxy_cfg: dict[str, Any]) -> dict[str, str]:
     return {"http": url, "https": url}
 
 
-FP_BROWSER_VERSION = "148.0.7778.215"
-FP_BROWSER_ARCHIVE = "ungoogled-chromium_148.0.7778.215-1.1_windows_x64.zip"
+FP_BROWSER_VERSION = "150.0.7871.186"
+FP_BROWSER_ARCHIVE = f"ungoogled-chromium_{FP_BROWSER_VERSION}-1.1_windows_x64.zip"
 FP_BROWSER_URL = (
     f"https://github.com/adryfish/fingerprint-chromium/releases/download/{FP_BROWSER_VERSION}/{FP_BROWSER_ARCHIVE}"
 )
-FP_BROWSER_SHA256 = "9ef3f471b7a6641b4224532522b29141ce3746e27d55788d88e2fd951f362579"
+FP_BROWSER_SHA256 = "4d549c326e51ebbabf562fd365eb5380d9d4a81200da2c60f075c688d9a77e03"
 _RUNTIME_INSTALL_LOCK = threading.Lock()
 
 
@@ -138,7 +138,7 @@ def _fp_runtime_root() -> Path:
 
 
 def resolve_ht_browser_path() -> Path:
-    """Return pinned stable Fingerprint Chromium 148.0.7778.215 chrome.exe path."""
+    """Return the pinned Fingerprint Chromium chrome.exe path."""
     runtime_base = _fp_runtime_root() / "runtime"
     pinned_dir = runtime_base / FP_BROWSER_VERSION / "browser"
     if pinned_dir.is_dir():
