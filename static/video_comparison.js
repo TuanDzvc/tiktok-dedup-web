@@ -133,8 +133,6 @@
         const unavailableMessage = video.unavailable ? 'Video này đã bị xóa hoặc ẩn, không thể xem trên TikTok.' : '';
         caption.textContent = unavailableMessage || video.desc || 'Chưa có mô tả video';
         caption.title = unavailableMessage || video.desc || '';
-        caption.classList.toggle('text-sm', !video.unavailable);
-        caption.classList.toggle('text-[min(10px,3.55cqi)]', Boolean(video.unavailable));
         const image = card.querySelector('img');
         const placeholder = card.querySelector('[data-compare-placeholder]');
         placeholder.textContent = video.unavailable ? 'Video hiện không khả dụng' : 'Chưa có ảnh bìa';
