@@ -354,12 +354,19 @@ class ClientMailWorker:
                         row.update(status=reason,active_running=False)
                         job['status']='error'
                 elif body.get('ok') and 20<=len(token_value)<=16000:
-                    if job_mode in ('manual_oauth', 'manual_recovery_code', 'progressive_oauth') and str(body.get('authorized_email') or '').strip().casefold() != str(row.get('email') or '').strip().casefold():
+                    interactive = job_mode in ('manual_oauth', 'manual_recovery_code', 'progressive_oauth')
+                    if interactive and str(body.get('authorized_email') or '').strip().casefold() != str(row.get('email') or '').strip().casefold():
                         raise ValueError('Tài khoản Microsoft không khớp với mail đã chọn.')
                     verified,_ = self.verify_token(token_value,CLIENT_ID,row.get('proxy') or '')
                     if not verified:raise ValueError('Token chưa vượt qua kiểm tra đọc Mail.Read trên web.')
                     row.update(oauth2_token=token_value,client_id=CLIENT_ID,status='OK',checked=False,active_running=False)
-                    if body.get('recovery_email'):row['recovery_email']=str(body['recovery_email'])[:254]
+                    if not interactive and body.get('recovery_email'):
+                        row['recovery_email'] = str(body['recovery_email'])[:254]
+                    if interactive and not row.get('recovery_email'):
+                        discovered = str(body.get('discovered_recovery_email') or '').strip()
+                        if (len(discovered) <= 254 and discovered.casefold() != str(row.get('email') or '').casefold()
+                                and re.fullmatch(r"[A-Za-z0-9.!#$%&'+=?^{}|~_-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", discovered)):
+                            row['recovery_email'] = discovered
                     job['status']='done'
                 else:
                     reason=format_failure('Worker lỗi; chưa nhận được chi tiết từ bản cũ')

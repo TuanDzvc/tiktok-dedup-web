@@ -128,6 +128,24 @@ class ClientWorkerTests(unittest.TestCase):
                 self.assertEqual(row['status'], 'OK')
                 self.assertEqual(row['recovery_email'], recovery)
 
+    def test_verified_progressive_login_fills_only_an_empty_recovery_address(self):
+        for previous, discovered, expected in (
+            ('', 'new@example.com', 'new@example.com'),
+            ('', 'n***@example.com', ''),
+            ('', 'fixture@example.com', ''),
+            ('saved@example.com', 'new@example.com', 'saved@example.com'),
+        ):
+            with self.subTest(previous=previous, discovered=discovered):
+                self.setUp()
+                row = self.s._find_row_unlocked('Default', 'row1')
+                row['recovery_email'] = previous
+                self.w.poll(self.wid, self.key, {'progressive_oauth': True})
+                self.w.start({'worker_id': self.wid, 'mode': 'progressive_oauth', 'row_ids': ['row1']})
+                job = self.w.poll(self.wid, self.key, {'progressive_oauth': True})['jobs'][0]
+                self.result(job, authorized_email=row['email'], discovered_recovery_email=discovered)
+                self.assertEqual(row['recovery_email'], expected)
+                self.assertEqual(row['status'], 'OK')
+
     def test_worker_stage_is_translated_before_display(self):
         job = self.claim()
         self.w.event(self.wid, self.key, {'job_id': job['id'], 'lease': job['lease'],

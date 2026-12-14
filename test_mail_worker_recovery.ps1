@@ -4,8 +4,9 @@ $source=Join-Path $PSScriptRoot 'static\mail_worker.ps1'
 $parseErrors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseFile($source,[ref]$null,[ref]$parseErrors)
 if($parseErrors.Count){throw 'Full worker script does not parse in Windows PowerShell'}
-if(([IO.File]::ReadAllBytes($source)|Where-Object {$_ -gt 127}).Count){throw 'Worker must remain ASCII compatible with Windows PowerShell 5.1'}
-$names=@('Code-Inputs','Is-RecoveryMessage','Extract-RecoveryCode','Submit-RecoveryCode','Update-RecoveryCache','Recovery-Records','Button','Recovery-DestinationMatches','Newest-RecoveryRecord','Event','Stage','Heartbeat','Password-First','Password-Matches','Fill-Password','Recovery-RequestTime')
+$workerBytes=[IO.File]::ReadAllBytes($source)
+if($workerBytes.Length -lt 3 -or [BitConverter]::ToString($workerBytes,0,3) -ne 'EF-BB-BF'){throw 'Worker needs its UTF-8 BOM for Windows PowerShell 5.1'}
+$names=@('Code-Inputs','Is-RecoveryMessage','Extract-RecoveryCode','Submit-RecoveryCode','Update-RecoveryCache','Recovery-Records','Button','Recovery-DestinationMatches','Find-FullRecoveryAddress','Newest-RecoveryRecord','Event','Stage','Heartbeat','Password-First','Password-Matches','Fill-Password','Recovery-RequestTime')
 foreach($fn in $ast.FindAll({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $names},$true)){Invoke-Expression $fn.Extent.Text}
 function Assert($Condition,[string]$Message){if(-not $Condition){throw $Message}}
 $boxes=@(1..6|ForEach-Object {@{id='digit'+$_;name='';type='tel';max=1;label=''}})
@@ -32,6 +33,10 @@ Assert (Recovery-DestinationMatches 'Send a code to te*****@fviainboxes.com' 'te
 Assert (Recovery-DestinationMatches "We'll send a code to te*****@fviainboxes.com. To verify this is your email, enter it here." 'test123@fviainboxes.com') 'Sentence punctuation broke proof matching'
 Assert (-not (Recovery-DestinationMatches 'Send a code to xx*****@fviainboxes.com' 'test123@fviainboxes.com')) 'Different recovery account was accepted'
 Assert (-not (Recovery-DestinationMatches 'Send a code to te*****@other.example' 'test123@fviainboxes.com')) 'Different recovery domain was accepted'
+Assert ((Find-FullRecoveryAddress @("Email a code`nexample+recovery@outlook.com","Account`nprimary@outlook.com") 'primary@outlook.com') -ceq 'example+recovery@outlook.com') 'Explicit recovery address was not found'
+Assert ((Find-FullRecoveryAddress @('Email a code: t***@outlook.com') 'primary@outlook.com') -ceq '') 'A masked address was accepted'
+Assert ((Find-FullRecoveryAddress @('Email: primary@outlook.com','Contact support@outlook.com') 'primary@outlook.com') -ceq '') 'The primary account or an unrelated address was accepted'
+Assert ((Find-FullRecoveryAddress @('Email: first@outlook.com','Alternate email: second@outlook.com') 'primary@outlook.com') -ceq '') 'An ambiguous list was accepted'
 $request=[DateTimeOffset]::FromUnixTimeSeconds(1800000000).UtcDateTime
 $messages=@(
     @{id='new';createdAt=1800000002;from='account-security-noreply@example.com';subject='Your single-use code'},

@@ -293,6 +293,62 @@ function Recovery-DestinationMatches([string]$Label,[string]$Address) {
     }
     return $false
 }
+function Find-FullRecoveryAddress($Rows,[string]$PrimaryAddress) {
+    $label='(?im)^\s*(?:email(?:\s+(?:me\s+)?(?:a\s+)?(?:security\s+)?code)?|recovery email|alternate email|e-mail|mail kh\u00f4i ph\u1ee5c|email kh\u00f4i ph\u1ee5c|g\u1eedi m\u00e3 qua email)(?=\s|:|$)'
+    $candidates=@(foreach($row in $Rows){
+        if(([string]$row).Length -gt 360 -or $row -notmatch $label){continue}
+        foreach($match in [regex]::Matches([string]$row,'[\w.!#$%&''+*=?^{}|~\u2022\u2026\-]+@[\w.*\u2022\u2026\-]+')){
+            $address=$match.Value.TrimEnd('.').ToLowerInvariant()
+            if($address -and $address -ne $PrimaryAddress){$address}
+        }
+    })
+    $unique=@($candidates|Sort-Object -Unique)
+    if($unique.Count -eq 1 -and $unique[0] -match "^[A-Za-z0-9.!#`$%&'+=?^{}|~_-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"){
+        return $unique[0]
+    }
+    return ''
+}
+function Read-MicrosoftRecoveryAddress($Session,[string]$PrimaryAddress) {
+    $null=Cdp $Session 'Page.navigate' @{url='https://account.live.com/proofs/Manage?mkt=en-US'}
+    $expires=[DateTime]::UtcNow.AddSeconds(8)
+    $previous=''
+    do {
+        Heartbeat
+        $page=Evaluate $Session @'
+JSON.stringify((()=>{
+    const empty = {rows: []};
+    if (location.protocol !== 'https:' ||
+        !['account.live.com','account.microsoft.com'].includes(location.hostname) ||
+        !/^\/proofs\/manage(?:\/additional)?\/?$/i.test(location.pathname)) return empty;
+    const main = document.querySelector('main, [role=main]');
+    if (!main) return empty;
+    const visible = element => {
+        const box = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' &&
+            !element.closest('[aria-hidden="true"]');
+    };
+    const label = /^\s*(?:email|e-mail|recovery email|alternate email|mail kh|g\u1eedi m)/im;
+    const matches = [...main.querySelectorAll('tr, li, article, div, button, [role=row], [role=listitem], [role=button]')]
+        .filter(element => visible(element) && element.innerText?.length <= 360 &&
+            element.innerText.includes('@') && label.test(element.innerText));
+    const candidates = new Set(matches);
+    const containers = new Set();
+    for (const element of matches) {
+        for (let parent = element.parentElement; parent && parent !== main; parent = parent.parentElement) {
+            if (candidates.has(parent)) containers.add(parent);
+        }
+    }
+    return {rows: matches.filter(element => !containers.has(element)).map(element => element.innerText.trim())};
+})())
+'@
+        $address=Find-FullRecoveryAddress $page.rows $PrimaryAddress
+        if($address -and $address -ceq $previous){return $address}
+        $previous=$address
+        Start-Sleep -Milliseconds 500
+    }while([DateTime]::UtcNow -lt $expires)
+    return ''
+}
 function Newest-RecoveryRecord($Records,$Baseline,[DateTime]$Requested,[bool]$SecurityOnly=$false) {
     $since=([DateTimeOffset]$Requested).ToUnixTimeSeconds()
     # IDs exclude pre-existing mail. A two-second margin covers rounded HTTP
@@ -433,6 +489,7 @@ $manualOAuth=([string]$job.mode -eq 'manual_oauth')
 $manualRecoveryCode=([string]$job.mode -in @('manual_recovery_code','progressive_oauth'))
 $verifyOAuthAccount=$manualOAuth -or $manualRecoveryCode
 $authorizedEmail=''
+$discoveredRecovery=''
 $acctEmailClean=([string]$job.account.email).Trim().ToLowerInvariant()
 if($acctEmailClean -and -not $verifyOAuthAccount){
     $shaAcct=[Security.Cryptography.SHA256]::Create()
@@ -569,7 +626,16 @@ try {
             if($tokenArgs.ContainsKey('Proxy')){$graphArgs['Proxy']=$tokenArgs.Proxy}
             $mailCheck=Invoke-RestMethod @graphArgs
             if($null -eq $mailCheck.value){throw 'Mail.Read verification failed'}
-            $refresh=[string]$tokens.refresh_token;$ok=$true;break
+            $refresh=[string]$tokens.refresh_token
+            if($verifyOAuthAccount -and -not $recovery){
+                Stage ([regex]::Unescape('\u0110ang xem mail kh\u00f4i ph\u1ee5c tr\u00ean trang b\u1ea3o m\u1eadt Microsoft'))
+                try{$discoveredRecovery=Read-MicrosoftRecoveryAddress $session $authorizedEmail}
+                catch{
+                    if($_.Exception -is [OperationCanceledException] -or $_.Exception -is [UnauthorizedAccessException]){throw}
+                }
+                if(-not $discoveredRecovery){Stage ([regex]::Unescape('Microsoft kh\u00f4ng hi\u1ec7n r\u00f5 mail kh\u00f4i ph\u1ee5c; \u0111ang l\u01b0u OAuth2'))}
+            }
+            $ok=$true;break
         }
         if($verifyOAuthAccount -and $browser.HasExited){$failureCode='browser_closed';throw 'Microsoft login window closed'}
         if($manualOAuth){
@@ -879,7 +945,7 @@ finally {
 }
 $resultPath=Join-Path $workerRoot ('result-'+$job.id+'.bin')
 $finalRecovery=if($doChangeRecovery -and -not $recoveryDone){$oldRecovery}else{$recovery}
-$resultBody=@{job_id=$job.id;lease=$job.lease;kind='result';ok=$ok;refresh_token=$refresh;authorized_email=$authorizedEmail;recovery_email=$finalRecovery;recovery_changed=$recoveryDone;password_changed=$passwordChanged;failure_code=$failureCode;failure_line=$failureLine;failure_type=$failureType;browser_exit=$browserExit;native_error=$nativeError}
+$resultBody=@{job_id=$job.id;lease=$job.lease;kind='result';ok=$ok;refresh_token=$refresh;authorized_email=$authorizedEmail;recovery_email=$finalRecovery;discovered_recovery_email=$discoveredRecovery;recovery_changed=$recoveryDone;password_changed=$passwordChanged;failure_code=$failureCode;failure_line=$failureLine;failure_type=$failureType;browser_exit=$browserExit;native_error=$nativeError}
 Write-Protected $resultPath $resultBody
 for($attempt=0;$attempt -lt 3;$attempt++){
     try {$null=Api 'event' $resultBody;Remove-Item -LiteralPath $resultPath -Force -ErrorAction SilentlyContinue;break}
