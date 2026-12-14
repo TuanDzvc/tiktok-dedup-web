@@ -647,6 +647,14 @@ class ReaderRouter:
                 tmp.write_text(json.dumps(saved,ensure_ascii=False),'utf-8');tmp.replace(self.runtime_file)
             except OSError:pass
 
+    @staticmethod
+    def _missing_group_ids(posts):
+        return sum(
+            not isinstance(post, dict)
+            or not re.fullmatch(r'[1-9][0-9]*', str(post.get('group_id') or '').strip())
+            for post in posts
+        )
+
     def check(self,legacy,query,**kwargs):
         config=self.settings();reason='reader_disabled';detail=''
         shown_query=re.sub(r'\s+',' ',str(query or '').lstrip('!').strip())[:80]
@@ -690,6 +698,10 @@ class ReaderRouter:
                 data_obj = payload.get('data') if isinstance(payload.get('data'), dict) else {}
                 is_single_video = bool(payload.get('single_video') or video_input)
                 combined_posts = list(data_obj.get('aweme_list') or [])
+                if kwargs.get('allow_paid_groupid') and self._missing_group_ids(combined_posts):
+                    reason = 'incomplete_data'
+                    detail = 'Reader thiếu Group ID hợp lệ.'
+                    raise ValueError(detail)
                 cur_next = int(data_obj.get('max_cursor') or 0)
                 has_more_flag = bool(data_obj.get('has_more'))
                 payload_extra = payload.get('extra_by_id') if isinstance(payload.get('extra_by_id'), dict) else {}
@@ -738,7 +750,7 @@ class ReaderRouter:
                 return result
             except Exception as exc:
                 if not detail:detail=f'Lỗi xử lý dữ liệu reader: {type(exc).__name__}'
-                if not skipped_for_cooldown and reason not in {'target_unavailable','geo_restricted','profile_unavailable','invalid_input'}:
+                if not skipped_for_cooldown and reason not in {'target_unavailable','geo_restricted','profile_unavailable','invalid_input','incomplete_data'}:
                     self.last_error_at=self.clock();self.blocked_until=self.clock()+30
         if not config['fallback_enabled']:
             self._record('unavailable',reason,shown_query,detail)
@@ -749,6 +761,19 @@ class ReaderRouter:
         except Exception:
             self._record('api_fallback',reason,shown_query,detail,api_ok=False)
             raise
+        if kwargs.get('allow_paid_groupid') and isinstance(result, dict) and result.get('success'):
+            posts = result.get('list') or []
+            missing = self._missing_group_ids(posts)
+            if missing:
+                self._record('api_fallback', reason, shown_query,
+                             f'Thiếu Group ID ở {missing}/{len(posts)} video. {detail}', api_ok=False)
+                return {
+                    'success': False,
+                    'error_code': 'dedup_incomplete',
+                    'retryable': True,
+                    'error': f'Lượt quét thiếu dữ liệu kiểm tra trùng cho {missing}/{len(posts)} video. Hãy bấm Quét lại.',
+                    'reader_provider': {'source': 'api_fallback', 'fallback': True, 'reason': reason},
+                }
         self._record('api_fallback',reason,shown_query,detail,
                      api_ok=bool(isinstance(result,dict) and result.get('success')))
         if isinstance(result,dict):result['reader_provider']={'source':'api_fallback','fallback':True,'reason':reason}

@@ -188,6 +188,40 @@ class ProviderTests(unittest.TestCase):
         self.assertTrue(result['reader_provider']['fallback'])
         self.assertEqual(self.router.fallback_count,1)
 
+    def test_profile_timeout_rejects_fallback_with_missing_group_ids(self):
+        self.router._bridge = Mock(return_value=Response({
+            'success': False, 'code': 'profile_unavailable', 'error': 'Profile timed out',
+        }, 400))
+        self.legacy.return_value = {
+            'success': True,
+            'list': [{'group_id': ''}, {'group_id': '0'}, {'group_id': '1234567890123456789'}],
+            'stats_summary': {'clean_count': 3},
+        }
+        result = self.router.check(self.legacy, '@fixture', allow_paid_groupid=True)
+        self.assertFalse(result['success'])
+        self.assertTrue(result['retryable'])
+        self.assertEqual(result['error_code'], 'dedup_incomplete')
+        self.assertIn('2/3', result['error'])
+        self.assertNotIn('list', result)
+        self.assertNotIn('stats_summary', result)
+        self.assertFalse(self.router.events[-1]['api_ok'])
+
+        locked_result = self.router.check(self.legacy, '@fixture', allow_paid_groupid=False)
+        self.assertTrue(locked_result['success'])
+        self.legacy.return_value['list'] = [{'group_id': '1234567890123456789'}]
+        complete_result = self.router.check(self.legacy, '@fixture', allow_paid_groupid=True)
+        self.assertTrue(complete_result['success'])
+
+    def test_invalid_native_group_id_uses_complete_fallback(self):
+        payload = native_payload()
+        payload['data']['aweme_list'][0]['group_id'] = ''
+        self.router._bridge = Mock(return_value=Response(payload))
+        self.legacy.return_value = {'success': True, 'list': [{'group_id': '1234567890123456789'}]}
+        result = self.router.check(self.legacy, '@fixture', allow_paid_groupid=True)
+        self.assertTrue(result['success'])
+        self.assertEqual(result['reader_provider']['reason'], 'incomplete_data')
+        self.assertEqual(self.router.blocked_until, 0)
+
     def test_every_fallback_logs_channel_reason_detail_and_api_result(self):
         self.router._bridge=Mock(return_value=Response({'success':False,'code':'profile_unavailable',
             'error':'Không đọc được hồ sơ công khai; có thể cần xác minh trình duyệt.'},400))

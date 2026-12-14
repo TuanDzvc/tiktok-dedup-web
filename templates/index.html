@@ -468,7 +468,8 @@
         <!-- Error Notification Banner (Hidden by default) -->
         <div id="errorBanner" class="hidden rounded-2xl bg-rose-950/70 border border-rose-800 p-4 text-rose-200 flex items-center gap-3">
             <i class="fa-solid fa-triangle-exclamation text-xl text-rose-400"></i>
-            <span id="errorMessage" class="text-sm font-medium"></span>
+            <span id="errorMessage" class="text-sm font-medium" role="alert"></span>
+            <button type="button" id="btnRetryCheck" class="hidden ml-auto shrink-0 rounded-lg bg-rose-700 hover:bg-rose-600 px-3 py-1.5 text-sm font-bold text-white">Quét lại</button>
         </div>
 
         <!-- Result Section (Hidden until search succeeds) -->
@@ -5617,7 +5618,7 @@
             }
         }
 
-        async function runCheckQuery(inputVal) {
+        async function runCheckQuery(inputVal, limit = parseInt(document.getElementById('scanLimitSelect')?.value || 18)) {
             const cleanHandle = extractCleanHandle(inputVal);
             currentQuery = cleanHandle;
             currentMaxCursor = 0;
@@ -5634,7 +5635,6 @@
             const qBtn = document.getElementById('btnQuickCheck');
             if (qBtn) { qBtn.disabled = true; qBtn.classList.add('opacity-70'); }
 
-            const limit = parseInt(document.getElementById('scanLimitSelect')?.value || 18);
             const step2Text = document.getElementById('scanStep2Text');
             if (step2Text) step2Text.innerText = `2. Tải ${limit} video`;
 
@@ -5708,7 +5708,8 @@
                         currentVipUser = null;
                         renderVipNav();
                     }
-                    showError(data.error || "Không tìm thấy thông tin kênh TikTok.");
+                    showError(data.error || "Không tìm thấy thông tin kênh TikTok.",
+                        data.retryable ? () => runCheckQuery(cleanHandle, limit) : null);
                     if (data.quota_exceeded) {
                         showToast('⛔ Đã hết 10/10 lượt Miễn Phí hôm nay trên thiết bị này! Vui lòng đăng nhập VIP.');
                         openVipModal(true);
@@ -5772,6 +5773,7 @@
             if (!canCurrentUserLoadMore()) return;
             if (isLoadingMore || !hasMoreVideos) return;
             isLoadingMore = true;
+            document.getElementById('errorBanner').classList.add('hidden');
 
             const btn = document.getElementById('btnLoadMore');
             const icon = document.getElementById('loadMoreIcon');
@@ -5806,7 +5808,10 @@
                 if (data.free_quota) {
                     updateFreeQuotaBannerUI(data.free_quota);
                 }
-                if (!data.success && data.quota_exceeded) {
+                if (!data.success && data.retryable) {
+                    showError(data.error || "Thiếu dữ liệu kiểm tra trùng. Hãy bấm Quét lại.", loadMoreVideos);
+                    document.getElementById('errorBanner').scrollIntoView({ block: 'nearest' });
+                } else if (!data.success && data.quota_exceeded) {
                     showError(data.error);
                     showToast(data.error || '⛔ Đã hết 10/10 lượt Miễn Phí hôm nay!');
                     openVipModal(true);
@@ -5922,7 +5927,10 @@
             }
         }
 
-        function showError(msg) {
+        function showError(msg, retry = null) {
+            const retryButton = document.getElementById('btnRetryCheck');
+            retryButton.onclick = retry;
+            retryButton.classList.toggle('hidden', !retry);
             document.getElementById('errorMessage').innerText = msg;
             document.getElementById('errorBanner').classList.remove('hidden');
         }
