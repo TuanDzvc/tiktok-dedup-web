@@ -304,6 +304,7 @@
     let importPending = false;
     let importRevision = 0;
     let loadingCodeIds = new Set();
+    let loadingInboxIds = new Set();
     let lastLogSeq = '';
     let settingsInitialized = false;
 
@@ -510,7 +511,8 @@
         }
 
         tbody.innerHTML = filtered.map((r, idx) => {
-            const stText = String(r.status || 'Chờ chạy');
+            const inboxLoading = loadingInboxIds.has(r.row_id);
+            const stText = inboxLoading ? 'Đang quét hộp thư…' : String(r.status || 'Chờ chạy');
             const isOk = (Boolean(r.oauth2_token) && stText === 'OK') || stText === 'Đã đổi KP';
             const isRun = Boolean(r.active_running) || stText === 'Đang chạy' || stText.startsWith('Đang ');
             const isErr = !isOk && !isRun && !['Chờ chạy', 'Chờ worker', 'Chờ đổi KP'].includes(stText);
@@ -551,7 +553,7 @@
                             <button type="button" class="om-btn-code px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-sans font-bold text-[11px] transition"
                                 data-tip="Đọc nhanh mã OTP mới nhất từ hộp thư" data-rid="${esc(r.row_id)}" ${!hasToken || codeLoading ? 'disabled' : ''}>${codeLoading ? 'Đọc...' : 'Lấy Code'}</button>
                             <button type="button" class="om-btn-inbox w-7 h-[25px] inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 border border-slate-600/80 disabled:opacity-35 disabled:cursor-not-allowed text-cyan-300 hover:text-white text-xs transition"
-                                data-tip="Xem 15 thư gần nhất trong hộp thư" data-rid="${esc(r.row_id)}" ${!hasToken ? 'disabled' : ''}><i class="fa-solid fa-envelopes-bulk"></i></button>
+                                data-tip="${inboxLoading ? 'Đang quét hộp thư…' : 'Xem 15 thư gần nhất trong hộp thư'}" aria-label="Xem 15 thư gần nhất trong hộp thư" aria-busy="${inboxLoading}" data-rid="${esc(r.row_id)}" ${!hasToken || inboxLoading ? 'disabled' : ''}><i class="fa-solid ${inboxLoading ? 'fa-spinner animate-spin' : 'fa-envelopes-bulk'}" aria-hidden="true"></i></button>
                         </div>
                     </td>
                     <td class="px-2 py-2 text-center font-sans ${statusCls} truncate">${esc(stText)}</td>
@@ -669,9 +671,13 @@
     }
 
     async function openInboxModal(rowId) {
+        const pending = loadingInboxIds;
+        if (!rowId || pending.has(rowId)) return;
+        pending.add(rowId);
+        renderTable();
         try {
-            toast('⏳ Đang đọc 15 thư gần nhất qua OAuth2...');
             const data = await omApi('messages', { row_id: rowId });
+            if (pending !== loadingInboxIds) return;
             const modal = byId('omMailboxModal');
             const listEl = byId('omModalMsgList');
             const bodyEl = byId('omModalMsgBody');
@@ -706,7 +712,10 @@
             }
             modal.classList.remove('hidden');
         } catch (err) {
-            toast('Lỗi mở hộp thư: ' + err.message);
+            if (pending === loadingInboxIds) toast('Lỗi mở hộp thư: ' + err.message);
+        } finally {
+            pending.delete(rowId);
+            if (pending === loadingInboxIds) renderTable();
         }
     }
 
@@ -1122,6 +1131,7 @@
             button.disabled = false;
         }
         loadingCodeIds.clear();
+        loadingInboxIds = new Set();
         lastLogSeq = null;
         for (const id of ['omMailInput', 'omSearchInput', 'omRecoveryPreviewSuffix', 'omSettingsNewPassword', 'omWorkerSelect']) {
             if (byId(id)) byId(id).value = '';
