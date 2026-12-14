@@ -193,6 +193,15 @@ function Start-ClientBrowser([string]$Executable,[string[]]$BrowserArguments) {
         return Start-Process -FilePath $edge -ArgumentList $BrowserArguments -WindowStyle Normal -PassThru
     }
 }
+function Raise-LoginWindow($Browser,[bool]$Visible,[int]$Attempts=1) {
+    if(-not $Visible -or -not $Browser){return}
+    for($attempt=0;$attempt -lt $Attempts;$attempt++){
+        try{
+            if($Browser.HasExited -or [TikFlowMailHelper.LoginWindow]::BringForward($Browser)){return}
+        }catch{return}
+        if($attempt+1 -lt $Attempts){Start-Sleep -Milliseconds 80}
+    }
+}
 function Code-Inputs($Probe) {
     $namedDigits=@($Probe.inputs|Where-Object {$_.id -match '^codeEntry-\d+$' -or $_.label -match '^Enter code digit \d+$'})
     if($namedDigits.Count -eq 6){return $namedDigits}
@@ -508,6 +517,7 @@ $browser=$null;$proxy=$null;$session=$null;$recoverySession=$null
 $manualOAuth=([string]$job.mode -eq 'manual_oauth')
 $manualRecoveryCode=([string]$job.mode -in @('manual_recovery_code','progressive_oauth'))
 $verifyOAuthAccount=$manualOAuth -or $manualRecoveryCode
+$visibleLogin=[bool]$job.show_browser -or $verifyOAuthAccount
 $authorizedEmail=''
 $discoveredRecovery=''
 $acctEmailClean=([string]$job.account.email).Trim().ToLowerInvariant()
@@ -549,7 +559,7 @@ try {
     Remove-Item -LiteralPath $activePort -Force -ErrorAction SilentlyContinue
     $browserArguments=@(('--user-data-dir="'+$profileRoot+'"'),'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--no-default-browser-check','--window-size=1000,800','--window-position=40,40')
     if($proxyArgument){$browserArguments+=$proxyArgument}
-    if(-not $manualOAuth -and -not $job.show_browser){$browserArguments+='--headless=new'}
+    if(-not $visibleLogin){$browserArguments+='--headless=new'}
     $browserArguments+='about:blank'
     $browser=Start-ClientBrowser $exe $browserArguments
     $until=[DateTime]::UtcNow.AddSeconds(20)
@@ -572,6 +582,7 @@ try {
         try{$session=Connect-InitialTab $cdpBase;break}
         catch{if([DateTime]::UtcNow -gt $until){throw};Heartbeat;Start-Sleep -Milliseconds 300}
     }while($true)
+    Raise-LoginWindow $browser $visibleLogin 4
     $script:phase='oauth_setup'
     $verifier='';$oauthState='';$query='';$nonce=''
     $scopes='openid offline_access https://graph.microsoft.com/Mail.Read'
@@ -684,6 +695,7 @@ try {
                 $submitted.waiting_for_manual_code=$true
                 $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
                 $null=Cdp $session 'Page.bringToFront'
+                Raise-LoginWindow $browser $visibleLogin
             }
             Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n nh\u1eadp m\u00e3 x\u00e1c minh trong c\u1eeda s\u1ed5 Microsoft'))
             Start-Sleep -Milliseconds 500;continue
@@ -692,8 +704,10 @@ try {
         $emailInput=@($p.inputs|Where-Object {$_.type -eq 'email' -or $_.id -in @('i0116','usernameEntry') -or $_.name -eq 'loginfmt' -or $_.label -match 'email,?\s*phone|email or phone'}|Select-Object -First 1)[0]
         $isManualChallenge=(-not $emailInput) -and ($body -match 'captcha|prove.*human|verify.*human|authenticator|approve.*request|add (?:a |your )?phone number|enter (?:a |your )?phone number|verify (?:your )?phone number')
         if($isManualChallenge){
+            if(-not $submitted.waiting_for_manual_challenge){Raise-LoginWindow $browser $visibleLogin;$submitted.waiting_for_manual_challenge=$true}
             Stage ([regex]::Unescape('C\u1ea7n x\u00e1c minh b\u1ea3o m\u1eadt th\u1ee7 c\u00f4ng trong tr\u00ecnh duy\u1ec7t tr\u00ean m\u00e1y kh\u00e1ch'));Start-Sleep -Milliseconds 700;continue
         }
+        $submitted.waiting_for_manual_challenge=$false
         if($body -match 'pick an account|choose an account' -and -not $emailInput -and -not $passwordInput){
             $acctTile=Button $p ([regex]::Escape([string]$job.account.email))
             if($acctTile){Stage ([regex]::Unescape('\u0110ang ch\u1ecdn t\u00e0i kho\u1ea3n \u0111\u00e3 \u0111\u0103ng nh\u1eadp'));Click $session $acctTile;Start-Sleep -Milliseconds 500;continue}
@@ -753,6 +767,7 @@ try {
             if(-not $submitted.waiting_for_manual_password){
                 $submitted.waiting_for_manual_password=$true
                 $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
+                Raise-LoginWindow $browser $visibleLogin
             }
             Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n nh\u1eadp m\u1eadt kh\u1ea9u trong c\u1eeda s\u1ed5 Microsoft'))
             Start-Sleep -Milliseconds 500;continue
@@ -833,6 +848,7 @@ try {
                 $submitted.waiting_for_manual_recovery=$true
                 $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
                 $null=Cdp $session 'Page.bringToFront'
+                Raise-LoginWindow $browser $visibleLogin
             }
             Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n ch\u1ecdn ho\u1eb7c nh\u1eadp mail kh\u00f4i ph\u1ee5c tr\u00ean Microsoft'))
             Start-Sleep -Milliseconds 500;continue

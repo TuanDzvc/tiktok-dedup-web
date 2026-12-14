@@ -9,6 +9,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -18,6 +19,40 @@ using System.Web.Script.Serialization;
 
 namespace TikFlowMailHelper
 {
+    public static class LoginWindow
+    {
+        private const int Restore = 9;
+        private const uint KeepPositionAndSize = 0x0001 | 0x0002 | 0x0010;
+        private const int ExtendedStyle = -20;
+        private const int TopmostStyle = 0x00000008;
+
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window, int index);
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(
+            IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+        public static bool BringForward(Process browser)
+        {
+            browser.Refresh();
+            if (browser.HasExited) return false;
+            IntPtr window = browser.MainWindowHandle;
+            if (window == IntPtr.Zero) return false;
+            if (GetForegroundWindow() == window) return true;
+
+            if (IsIconic(window)) ShowWindowAsync(window, Restore);
+            if (SetForegroundWindow(window)) return true;
+
+            // Windows may deny input focus to a background worker. Raise the
+            // browser for this action and restore its original topmost setting.
+            if ((GetWindowLong(window, ExtendedStyle) & TopmostStyle) != 0) return false;
+            if (!SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, KeepPositionAndSize)) return false;
+            return SetWindowPos(window, new IntPtr(-2), 0, 0, 0, 0, KeepPositionAndSize);
+        }
+    }
+
     public class LocalProxyForwarder : IDisposable
     {
         private readonly TcpListener _listener;
