@@ -113,7 +113,7 @@
                     <div class="flex flex-col gap-3 h-full">
                         <div class="flex flex-col flex-1 min-h-0 gap-1.5">
                             <div class="flex items-center justify-between">
-                                <label class="text-xs font-extrabold text-slate-100">Danh sách Mail (mail|pass hoặc mail|pass|kp)</label>
+                                <label class="text-xs font-extrabold text-slate-100">Danh sách Mail (mail, mail|pass hoặc mail|pass|kp)</label>
                                 <span id="omInputMailCount" class="text-[11px] font-mono text-cyan-300 font-bold">0 dòng</span>
                             </div>
                             <textarea id="omMailInput" spellcheck="false" autocomplete="off"
@@ -174,6 +174,7 @@
 
                             <div class="flex flex-wrap items-center gap-1.5">
                                 <button type="button" id="omBtnStart" disabled class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-emerald-400/50 text-xs font-extrabold text-white shadow transition">▶ Bắt Đầu</button>
+                                <button type="button" id="omBtnManualLogin" disabled class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:cursor-not-allowed border border-indigo-400/50 text-xs font-bold text-white transition" title="Chọn một mail và đăng nhập trực tiếp trên Microsoft">Đăng nhập tay</button>
                                 <button type="button" id="omBtnStop" disabled class="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:cursor-not-allowed border border-rose-400/50 text-xs font-extrabold text-white transition">⏹ Dừng Lại</button>
                                 <button type="button" id="omBtnRetryFailed" disabled class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:cursor-not-allowed border border-slate-500 text-xs font-bold text-slate-100 transition">↻ Chạy lại Lỗi</button>
                             </div>
@@ -388,6 +389,7 @@
             btn.title = secReason || tip;
         });
         if (byId('omBtnStop')) byId('omBtnStop').disabled = !running;
+        if (byId('omBtnManualLogin')) byId('omBtnManualLogin').disabled = running || startPending;
         if (byId('omBtnRetryFailed')) byId('omBtnRetryFailed').disabled = running || startPending || !hasFailed;
 
         if (byId('omBtnBatchGetCode')) byId('omBtnBatchGetCode').disabled = !hasCheckedWithToken;
@@ -806,7 +808,7 @@
 
     byId('omBtnImportMails')?.addEventListener('click', async () => {
         const raw = byId('omMailInput').value;
-        if (!raw.trim()) return toast('Hãy dán danh sách mail|pass vào ô bên trái.');
+        if (!raw.trim()) return toast('Hãy dán địa chỉ mail vào ô bên trái.');
         try {
             await omApi('settings', currentSettingsPayload());
             const snap = await omApi('rows', { action: 'import', raw_text: raw });
@@ -920,23 +922,32 @@
         URL.revokeObjectURL(a.href);
     });
 
-    byId('omBtnStart')?.addEventListener('click', async () => {
+    async function startLogin(manual = false) {
         const checkedIds = visibleRows().filter((r) => r.checked).map((r) => r.row_id);
+        if (manual && checkedIds.length !== 1) { toast('Tích chọn đúng một mail để đăng nhập tay.'); return; }
         if (!checkedIds.length) { toast('Tích chọn ít nhất một mail trong bảng để chạy.'); return; }
         if (!requireOnlineWorker()) return;
         startPending = true; syncActionButtons();
         try {
             const isDev = byId('omWorkerSelect').value === '__dev__';
             if (isDev) toast('Đang chuẩn bị trình duyệt trên PC dev…');
-            const workerId = isDev ? (await omApi('dev-worker/ensure', {})).worker_id : byId('omWorkerSelect').value;
-            const snap = await omApi('start', { mode: 'ids', row_ids: checkedIds, settings: currentSettingsPayload(), worker_id: workerId });
+            const worker = isDev ? await omApi('dev-worker/ensure', {})
+                : (omState.workers || []).find(w => w.id === byId('omWorkerSelect').value);
+            if (manual && !worker?.manual_oauth) {
+                throw new Error(isDev ? 'PC dev chưa cập nhật worker đăng nhập tay.' : 'Tải và mở BAT Mail Worker mới trên máy khách để đăng nhập tay.');
+            }
+            const workerId = isDev ? worker.worker_id : worker?.id;
+            const snap = await omApi('start', { mode: manual ? 'manual_oauth' : 'ids', row_ids: checkedIds, settings: currentSettingsPayload(), worker_id: workerId });
             applySnapshot(snap, false);
-            toast(isDev ? 'Đã bắt đầu chạy trên PC dev.' : 'Đã gửi lệnh chạy đến máy khách đã chọn.');
+            toast(manual ? 'Đăng nhập và xác nhận quyền trong cửa sổ Microsoft trên máy đã chọn.'
+                : (isDev ? 'Đã bắt đầu chạy trên PC dev.' : 'Đã gửi lệnh chạy đến máy khách đã chọn.'));
         } catch (err) {
             toast(err.message);
         }
         finally { startPending = false; syncActionButtons(); }
-    });
+    }
+    byId('omBtnStart')?.addEventListener('click', () => startLogin());
+    byId('omBtnManualLogin')?.addEventListener('click', () => startLogin(true));
     byId('omWorkerSelect')?.addEventListener('change', () => {
         rememberWorker(byId('omWorkerSelect').value);
         syncActionButtons();

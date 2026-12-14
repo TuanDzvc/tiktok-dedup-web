@@ -52,6 +52,30 @@ class ClientWorkerTests(unittest.TestCase):
     def test_client_browser_visible_by_default(self):
         self.assertTrue(self.claim()['show_browser'])
 
+    def test_manual_login_requires_new_worker_and_never_sends_password(self):
+        self.s._state['settings']['show_browser'] = False
+        command = {'worker_id': self.wid, 'mode': 'manual_oauth', 'row_ids': ['row1']}
+        with self.assertRaisesRegex(ValueError, 'chưa hỗ trợ'):
+            self.w.start(command)
+        self.w.poll(self.wid, self.key, {'manual_oauth': True})
+        self.w.start(command)
+        self.assertEqual(self.w.poll(self.wid, self.key, {})['jobs'], [])
+        job = self.w.poll(self.wid, self.key, {'manual_oauth': True})['jobs'][0]
+        self.assertEqual(job['mode'], 'manual_oauth')
+        self.assertTrue(job['show_browser'])
+        self.assertEqual(job['account'], {'email': 'fixture@example.com', 'proxy': ''})
+        with self.assertRaisesRegex(ValueError, 'không khớp'):
+            self.result(job, authorized_email='wrong@example.com')
+        self.result(job, authorized_email='FIXTURE@example.com')
+        row = self.s._find_row_unlocked('Default', 'row1')
+        self.assertEqual(row['status'], 'OK')
+        self.assertEqual(row['password'], 'fixture-password')
+
+    def test_import_accepts_email_without_password(self):
+        from outlook_web_store import parse_bulk_mail_lines
+        rows = parse_bulk_mail_lines('only@example.com\nother@example.com|test')
+        self.assertEqual([row['password'] for row in rows], ['', 'test'])
+
     def test_worker_stage_is_translated_before_display(self):
         job = self.claim()
         self.w.event(self.wid, self.key, {'job_id': job['id'], 'lease': job['lease'],

@@ -115,6 +115,13 @@ def ensure_dev_worker(repo, origin, authorization):
             temporary.replace(metadata)
         # Each child loads the current source; leave any running job untouched.
         _sync_worker_assets(Path(repo), root)
+        if existing and existing.get('manual_oauth') is False and _running(root) and not (state.get('job') or {}).get('running'):
+            (root / 'stop.flag').touch()
+            stop_deadline = time.monotonic() + 10
+            while _running(root) and time.monotonic() < stop_deadline:
+                time.sleep(0.2)
+            if _running(root):
+                raise ValueError('Worker PC dev đang dừng. Hãy thử lại sau.')
         if not _running(root):
             (root / 'stop.flag').unlink(missing_ok=True)
             subprocess.Popen(['powershell.exe', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass',
@@ -124,8 +131,10 @@ def ensure_dev_worker(repo, origin, authorization):
         deadline = time.monotonic() + 25
         while time.monotonic() < deadline:
             state = _snapshot(origin, authorization)
-            if any(w['id'] == wid and w.get('online') and not w.get('revoked') for w in state.get('workers', [])):
-                return {'success': True, 'worker_id': wid, 'name': 'PC dev (máy chủ)', 'online': True}
+            connected = next((w for w in state.get('workers', []) if w['id'] == wid and w.get('online') and not w.get('revoked')), None)
+            if connected and (connected.get('manual_oauth') or 'manual_oauth' not in connected):
+                return {'success': True, 'worker_id': wid, 'name': 'PC dev (máy chủ)', 'online': True,
+                        'manual_oauth': connected.get('manual_oauth') is True}
             time.sleep(1)
         raise ValueError('PC dev chưa kết nối được hàng đợi. Bấm Bắt Đầu để thử lại; không cần mở BAT.')
 

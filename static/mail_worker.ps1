@@ -52,7 +52,7 @@ if(-not $JobPath) {
                 if($children[$id].process.HasExited){Remove-Item -LiteralPath $children[$id].path -Force -ErrorAction SilentlyContinue;$children.Remove($id)}
             }
             try {
-                $reply=Api 'poll' @{name=$env:COMPUTERNAME;active=@($children.Keys)}
+                $reply=Api 'poll' @{name=$env:COMPUTERNAME;active=@($children.Keys);manual_oauth=$true}
                 foreach($id in @($reply.cancel)) { if($children.ContainsKey($id)){Stop-OwnedProcess $children[$id].process} }
                 foreach($job in @($reply.jobs)) {
                     if($null -eq $job -or $children.ContainsKey([string]$job.id)){continue}
@@ -429,8 +429,10 @@ function Remove-OldRecoveryProof($Session,[string]$OldAddress,[string]$NewAddres
     return Evaluate $Session ('JSON.stringify((()=>{const oldMail='+$oldJson+'.toLowerCase(),newMail='+$newJson+'.toLowerCase();const oldLocal=oldMail.split("@")[0];const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=="hidden"&&s.display!=="none"};const matchesOld=t=>{const l=(t||"").toLowerCase();if(!l||l.includes(newMail))return false;if(l.includes(oldMail))return true;const ms=l.match(/[a-z0-9._+*\\-]+@[a-z0-9.\\-]+/g)||[];return ms.some(m=>{const p="^"+m.replace(/[.+?^${}()|[\\]\\\\]/g,"\\\\$&").replace(/\\*/g,".*")+"$";return new RegExp(p,"i").test(oldMail)})};const btns=[...document.querySelectorAll("button,a,[role=button]")].filter(visible);const rmModal=btns.find(e=>/^(remove|delete|yes|xóa|gỡ|có)$/i.test((e.innerText||e.getAttribute("aria-label")||"").trim())&&e.closest("[role=dialog],.ms-Dialog,.modal,[aria-modal=true]"));if(rmModal){rmModal.click();return "confirmed"}for(const rm of btns){const txt=(rm.innerText||rm.getAttribute("aria-label")||"").trim();if(!/^(remove|xóa|gỡ)$/i.test(txt))continue;let cur=rm.parentElement;for(let k=0;k<6&&cur;k++){if(matchesOld(cur.innerText)){rm.click();return "clicked_remove"}cur=cur.parentElement}}const headers=[...document.querySelectorAll("button,[role=button],div,li")].filter(e=>visible(e)&&e.innerText&&e.innerText.length<220&&matchesOld(e.innerText));if(headers.length){const target=headers.sort((a,b)=>a.innerText.length-b.innerText.length)[0];target.click();return "expanded"}return "none"})())')
 }
 $browser=$null;$proxy=$null;$session=$null;$recoverySession=$null
+$manualOAuth=([string]$job.mode -eq 'manual_oauth')
+$authorizedEmail=''
 $acctEmailClean=([string]$job.account.email).Trim().ToLowerInvariant()
-if($acctEmailClean){
+if($acctEmailClean -and -not $manualOAuth){
     $shaAcct=[Security.Cryptography.SHA256]::Create()
     $acctHash=([BitConverter]::ToString($shaAcct.ComputeHash([Text.Encoding]::UTF8.GetBytes($acctEmailClean)))).Replace('-','').ToLowerInvariant().Substring(0,24)
     $shaAcct.Dispose()
@@ -449,7 +451,7 @@ $newRecovery=[string]$job.new_recovery_email
 $activePassword=[string]$job.account.password
 $newPassword=[string]$job.new_password
 $script:phase='runtime';$failureCode='';$failureLine=0;$failureType='';$browserExit=$null;$nativeError=$null
-$script:activeBrowser='Fingerprint Chromium 148'
+$script:activeBrowser="Fingerprint Chromium $($payload.runtime.version)"
 try {
     $exe=Ensure-Browser
     Heartbeat
@@ -470,7 +472,7 @@ try {
     Remove-Item -LiteralPath $activePort -Force -ErrorAction SilentlyContinue
     $browserArguments=@(('--user-data-dir="'+$profileRoot+'"'),'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--no-default-browser-check','--window-size=1000,800','--window-position=40,40')
     if($proxyArgument){$browserArguments+=$proxyArgument}
-    if(-not $job.show_browser){$browserArguments+='--headless=new'}
+    if(-not $manualOAuth -and -not $job.show_browser){$browserArguments+='--headless=new'}
     $browserArguments+='about:blank'
     $browser=Start-ClientBrowser $exe $browserArguments
     $until=[DateTime]::UtcNow.AddSeconds(20)
@@ -495,13 +497,20 @@ try {
         catch{if([DateTime]::UtcNow -gt $until){throw};Heartbeat;Start-Sleep -Milliseconds 300}
     }while($true)
     $script:phase='oauth_setup'
-    $verifier='';$oauthState='';$query=''
+    $verifier='';$oauthState='';$query='';$nonce=''
+    $scopes='openid offline_access https://graph.microsoft.com/Mail.Read'
     if($needOAuth){
         $rng=New-Object Security.Cryptography.RNGCryptoServiceProvider
         $bytes=New-Object byte[] 48;$rng.GetBytes($bytes);$verifier=[Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
-        $bytes=New-Object byte[] 32;$rng.GetBytes($bytes);$oauthState=[Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_');$rng.Dispose()
+        $bytes=New-Object byte[] 32;$rng.GetBytes($bytes);$oauthState=[Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
+        if($manualOAuth){
+            $rng.GetBytes($bytes);$nonce=[Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
+            $scopes+=' profile email'
+        }
+        $rng.Dispose()
         $sha=[Security.Cryptography.SHA256]::Create();$challenge=[Convert]::ToBase64String($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier))).TrimEnd('=').Replace('+','-').Replace('/','_');$sha.Dispose()
-        $params=@{client_id=$job.client_id;redirect_uri='https://localhost';response_type='code';scope='openid offline_access https://graph.microsoft.com/Mail.Read';code_challenge=$challenge;code_challenge_method='S256';state=$oauthState;login_hint=$job.account.email;prompt='select_account'}
+        $params=@{client_id=$job.client_id;redirect_uri='https://localhost';response_type='code';scope=$scopes;code_challenge=$challenge;code_challenge_method='S256';state=$oauthState;login_hint=$job.account.email;prompt='select_account'}
+        if($manualOAuth){$params['nonce']=$nonce;$params['prompt']='login'}
         $query=($params.GetEnumerator()|ForEach-Object {[Uri]::EscapeDataString($_.Key)+'='+[Uri]::EscapeDataString([string]$_.Value)}) -join '&'
     }
     $script:phase='microsoft_login'
@@ -519,6 +528,7 @@ try {
         $null=Cdp $session 'Fetch.enable' @{patterns=@(@{urlPattern='https://localhost*';requestStage='Request'})}
         Stage ([regex]::Unescape('\u0110ang m\u1edf trang \u0111\u0103ng nh\u1eadp Microsoft tr\u00ean m\u00e1y kh\u00e1ch'))
         $null=Cdp $session 'Page.navigate' @{url=('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?'+$query)}
+        if($manualOAuth){Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n \u0111\u0103ng nh\u1eadp v\u00e0 c\u1ea5p quy\u1ec1n tr\u00ean Microsoft'))}
     }
     $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
     $submitted=@{};$recoverySteps=@{};$callback='';$baseline=@{};$lastRecovery=[DateTime]::UtcNow.AddMinutes(-1);$codeRequested=[DateTime]::UtcNow;$manualRecovery=$false
@@ -536,15 +546,33 @@ try {
             $uri=[Uri]$callback;$qs=[Web.HttpUtility]::ParseQueryString($uri.Query)
             if($uri.Scheme -ne 'https' -or $uri.Host -ne 'localhost' -or $qs['state'] -cne $oauthState -or -not $qs['code']){throw 'OAuth callback validation failed'}
             Stage ([regex]::Unescape('\u0110ang nh\u1eadn token OAuth v\u1edbi quy\u1ec1n ch\u1ec9 \u0111\u1ecdc th\u01b0'))
-            $tokenArgs=@{Uri='https://login.microsoftonline.com/consumers/oauth2/v2.0/token';Method='Post';UseBasicParsing=$true;TimeoutSec=30;Body=@{client_id=$job.client_id;redirect_uri='https://localhost';grant_type='authorization_code';code=$qs['code'];code_verifier=$verifier;scope='openid offline_access https://graph.microsoft.com/Mail.Read'}}
+            $tokenArgs=@{Uri='https://login.microsoftonline.com/consumers/oauth2/v2.0/token';Method='Post';UseBasicParsing=$true;TimeoutSec=30;Body=@{client_id=$job.client_id;redirect_uri='https://localhost';grant_type='authorization_code';code=$qs['code'];code_verifier=$verifier;scope=$scopes}}
             if($proxyArgument){$tokenArgs['Proxy']=$proxyArgument.Substring('--proxy-server='.Length)}
             $tokens=Invoke-RestMethod @tokenArgs
             if(-not $tokens.refresh_token){throw 'Microsoft did not grant offline access'}
+            if($manualOAuth){
+                $failureCode='oauth_account_mismatch'
+                $idSegments=([string]$tokens.id_token).Split('.')
+                if($idSegments.Count -ne 3){throw 'Microsoft ID token missing'}
+                # The ID token comes directly from Microsoft's HTTPS token endpoint.
+                $encoded=$idSegments[1].Replace('-','+').Replace('_','/')
+                $encoded+='='*((4-$encoded.Length%4)%4)
+                $claims=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)) | ConvertFrom-Json
+                $accountMatches=@($claims.email,$claims.preferred_username) -contains $acctEmailClean
+                if($claims.nonce -cne $nonce -or $claims.aud -ne $job.client_id -or -not $accountMatches){throw 'Microsoft account does not match the selected mailbox'}
+                $authorizedEmail=$acctEmailClean
+                $failureCode=''
+            }
             $graphArgs=@{Uri='https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top=1&$select=id';UseBasicParsing=$true;TimeoutSec=25;Headers=@{Authorization=('Bearer '+$tokens.access_token)}}
             if($tokenArgs.ContainsKey('Proxy')){$graphArgs['Proxy']=$tokenArgs.Proxy}
             $mailCheck=Invoke-RestMethod @graphArgs
             if($null -eq $mailCheck.value){throw 'Mail.Read verification failed'}
             $refresh=[string]$tokens.refresh_token;$ok=$true;break
+        }
+        if($manualOAuth){
+            if($browser.HasExited){$failureCode='browser_closed';throw 'Microsoft login window closed'}
+            Start-Sleep -Milliseconds 500
+            continue
         }
         try{$p=Probe $session}catch{Start-Sleep -Milliseconds 400;continue}
         $url=[Uri]$p.url
@@ -809,7 +837,7 @@ finally {
 }
 $resultPath=Join-Path $workerRoot ('result-'+$job.id+'.bin')
 $finalRecovery=if($doChangeRecovery -and -not $recoveryDone){$oldRecovery}else{$recovery}
-$resultBody=@{job_id=$job.id;lease=$job.lease;kind='result';ok=$ok;refresh_token=$refresh;recovery_email=$finalRecovery;recovery_changed=$recoveryDone;password_changed=$passwordChanged;failure_code=$failureCode;failure_line=$failureLine;failure_type=$failureType;browser_exit=$browserExit;native_error=$nativeError}
+$resultBody=@{job_id=$job.id;lease=$job.lease;kind='result';ok=$ok;refresh_token=$refresh;authorized_email=$authorizedEmail;recovery_email=$finalRecovery;recovery_changed=$recoveryDone;password_changed=$passwordChanged;failure_code=$failureCode;failure_line=$failureLine;failure_type=$failureType;browser_exit=$browserExit;native_error=$nativeError}
 Write-Protected $resultPath $resultBody
 for($attempt=0;$attempt -lt 3;$attempt++){
     try {$null=Api 'event' $resultBody;Remove-Item -LiteralPath $resultPath -Force -ErrorAction SilentlyContinue;break}

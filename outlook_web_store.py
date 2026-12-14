@@ -63,12 +63,10 @@ def parse_bulk_mail_lines(raw_text: str) -> list[dict[str, Any]]:
             continue
         sep = "|" if "|" in line else ("\t" if "\t" in line else ":")
         parts = [p.strip() for p in line.split(sep)]
-        if len(parts) < 2:
-            continue
         email_addr = parts[0]
-        if "@" not in email_addr:
+        if not re.fullmatch(r"[^\s:@|]+@[^\s:@|]+\.[^\s:@|]+", email_addr):
             continue
-        password = parts[1]
+        password = parts[1] if len(parts) > 1 else ""
         recovery = ""
         token = ""
         client_id = CLIENT_ID
@@ -336,14 +334,15 @@ class OutlookWebService:
             if action == "import":
                 parsed = parse_bulk_mail_lines(str(payload.get("raw_text") or ""))
                 if not parsed:
-                    return {"success": False, "error": "Chưa có dòng mail|pass hợp lệ nào để nạp."}
+                    return {"success": False, "error": "Chưa có địa chỉ mail hợp lệ nào để nạp."}
                 by_email = {str(r.get("email") or "").casefold(): r for r in rows}
                 added, updated = 0, 0
                 for item in parsed:
                     key = item["email"].casefold()
                     if key in by_email:
                         existing = by_email[key]
-                        existing["password"] = item["password"]
+                        if item["password"]:
+                            existing["password"] = item["password"]
                         if item["recovery_email"]:
                             existing["recovery_email"] = item["recovery_email"]
                         if item["oauth2_token"]:
