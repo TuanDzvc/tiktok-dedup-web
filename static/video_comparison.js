@@ -5,6 +5,10 @@
         hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
     });
     let request = null;
+    const origins = new Map();
+    const coverPreloads = new Map();
+    const preloadQueue = [];
+    let activePreloads = 0;
 
     function videoLink(value) {
         try {
@@ -27,26 +31,118 @@
         return seconds >= minimum && seconds <= maximum ? {seconds, inferred: true} : null;
     }
 
+    function coverSource(cover) {
+        if (!/^https:\/\//i.test(cover || '')) return '';
+        return typeof getProxiedImage === 'function' ? getProxiedImage(cover, 'Video', null) : cover;
+    }
+
+    function preloadCover(cover) {
+        const src = coverSource(cover);
+        if (!src || coverPreloads.has(src)) return;
+        const image = new Image();
+        image.referrerPolicy = 'no-referrer';
+        image.fetchPriority = 'low';
+        image.onerror = () => coverPreloads.delete(src);
+        coverPreloads.set(src, image);
+        image.src = src;
+        if (coverPreloads.size > 100) coverPreloads.delete(coverPreloads.keys().next().value);
+    }
+
+    function runPreloads() {
+        while (activePreloads < 3 && preloadQueue.length) {
+            const entry = preloadQueue.shift();
+            activePreloads++;
+            const url = '/api/video-comparison/origin/' + entry.origin.id + '?handle=' + encodeURIComponent(entry.origin.handle);
+            fetch(url, {signal: AbortSignal.timeout(25000)})
+                .then(async response => response.ok ? response.json() : {})
+                .catch(() => ({}))
+                .then(value => {
+                    const info = value && typeof value === 'object' ? value : {};
+                    entry.info = info;
+                    entry.until = Date.now() + (info.cover_url ? 300000 : 30000);
+                    preloadCover(info.cover_url);
+                    entry.resolve(info);
+                })
+                .finally(() => {
+                    activePreloads--;
+                    runPreloads();
+                });
+        }
+    }
+
+    function getOrigin(origin, priority = false) {
+        let entry = origins.get(origin.id);
+        if (!entry || entry.until <= Date.now()) {
+            entry = {origin, until: Infinity};
+            entry.promise = new Promise(resolve => { entry.resolve = resolve; });
+            origins.set(origin.id, entry);
+            preloadQueue.push(entry);
+        }
+        if (priority) {
+            const index = preloadQueue.indexOf(entry);
+            if (index > 0) preloadQueue.unshift(preloadQueue.splice(index, 1)[0]);
+        }
+        runPreloads();
+        if (origins.size > 100) {
+            const old = [...origins].find(([id, value]) => id !== origin.id && value.info);
+            if (old) origins.delete(old[0]);
+        }
+        return entry;
+    }
+
+    function needsOrigin(data, origin) {
+        return !data.match?.cover_url || !data.match?.desc || !data.match?.create_time ||
+            (!data.sameChannel && origin.handle === 'tiktok');
+    }
+
+    function preloadComparison(button) {
+        if (!button.isConnected || !button.dataset.videoCompare) return;
+        const data = JSON.parse(button.dataset.videoCompare);
+        const origin = videoLink(data.origin_url);
+        if (!origin) return;
+        preloadCover(data.video.cover_url);
+        preloadCover(data.match?.cover_url);
+        if (needsOrigin(data, origin)) getOrigin(origin);
+    }
+
     function renderCard(card, video) {
         const username = video.username || 'Chưa xác định được tài khoản';
         card.querySelector('[data-compare-user]').textContent = video.username ? '@' + username : username;
-        card.querySelector('[data-compare-date]').textContent = video.time
+        const channel = card.querySelector('[data-compare-channel]');
+        if (video.username && /^[A-Za-z0-9._]{1,32}$/.test(username)) {
+            channel.href = 'https://www.tiktok.com/@' + username;
+            channel.classList.add('hover:underline');
+        } else {
+            channel.removeAttribute('href');
+            channel.classList.remove('hover:underline');
+        }
+        const date = card.querySelector('[data-compare-date]');
+        date.textContent = video.time
             ? dateFormat.format(video.time.seconds * 1000) + (video.time.inferred ? ' · theo ID video' : '')
             : 'Chưa xác định giờ đăng';
-        card.querySelector('[data-compare-desc]').textContent = video.desc || 'Chưa có mô tả video';
+        if (video.time) date.dateTime = new Date(video.time.seconds * 1000).toISOString();
+        else date.removeAttribute('datetime');
+        const caption = card.querySelector('[data-compare-desc]');
+        caption.textContent = video.desc || 'Chưa có mô tả video';
+        caption.title = video.desc || '';
         const image = card.querySelector('img');
-        image.hidden = true;
-        card.querySelector('[data-compare-placeholder]').hidden = false;
-        image.removeAttribute('src');
-        if (/^https:\/\//i.test(video.cover || '')) {
-            const src = typeof getProxiedImage === 'function' ? getProxiedImage(video.cover, 'Video', '') : video.cover;
-            image.onload = () => {
-                image.hidden = false;
-                card.querySelector('[data-compare-placeholder]').hidden = true;
-            };
-            image.src = src;
+        const placeholder = card.querySelector('[data-compare-placeholder]');
+        const src = coverSource(video.cover);
+        if (src !== (image.getAttribute('src') || '')) {
+            image.hidden = true;
+            placeholder.hidden = false;
+            if (src) {
+                image.onload = () => {
+                    image.hidden = false;
+                    placeholder.hidden = true;
+                };
+                image.src = src;
+                if (image.complete && image.naturalWidth) image.onload();
+            } else {
+                image.removeAttribute('src');
+            }
         }
-        const link = card.querySelector('a');
+        const link = card.querySelector('[data-compare-video-link]');
         link.hidden = !video.link;
         if (video.link) link.href = video.link;
         else link.removeAttribute('href');
@@ -62,7 +158,6 @@
         cards.appendChild(card);
     }
     compareDialog.addEventListener('close', () => {
-        request?.abort();
         request = null;
     });
     compareDialog.addEventListener('click', event => {
@@ -102,23 +197,14 @@
                     + ' (giờ Việt Nam' + (winner.time.inferred ? ', theo ID video' : '') + ')';
             leftCard.querySelector('[data-compare-earlier]').hidden = !(difference < 0);
             rightCard.querySelector('[data-compare-earlier]').hidden = !(difference > 0);
+            for (const [card, earlier] of [[leftCard, difference < 0], [rightCard, difference > 0]]) {
+                const date = card.querySelector('[data-compare-date]');
+                for (const name of ['border-amber-500', 'bg-amber-950', 'text-amber-200']) date.classList.toggle(name, earlier);
+                for (const name of ['border-cyan-700', 'bg-sky-950', 'text-cyan-200']) date.classList.toggle(name, !earlier);
+            }
         }
 
-        request?.abort();
-        const controller = new AbortController();
-        request = controller;
-        loading.hidden = true;
-        draw();
-        if (!compareDialog.open) compareDialog.showModal();
-        if (right.username && right.cover && right.desc && right.time && !right.time.inferred) return;
-
-        loading.hidden = false;
-        try {
-            const response = await fetch('/api/video-comparison/origin/' + origin.id +
-                '?handle=' + encodeURIComponent(origin.handle), {signal: controller.signal});
-            if (!response.ok) return;
-            const info = await response.json();
-            if (controller.signal.aborted) return;
+        function applyOrigin(info) {
             if (info.username && /^[A-Za-z0-9._]{1,32}$/.test(info.username)) {
                 right.username = info.username;
                 right.link = 'https://www.tiktok.com/@' + info.username + '/video/' + origin.id;
@@ -126,13 +212,37 @@
             if (info.create_time) right.time = videoTime(info.create_time, origin.id) || right.time;
             right.cover ||= info.cover_url;
             right.desc ||= info.desc;
+        }
+
+        const entry = needsOrigin(data, origin) ? getOrigin(origin, true) : null;
+        const current = {};
+        request = current;
+        loading.hidden = !entry || Boolean(entry.info);
+        if (entry?.info) applyOrigin(entry.info);
+        draw();
+        if (!compareDialog.open) compareDialog.showModal();
+        if (entry && !entry.info) {
+            const info = await entry.promise;
+            if (request !== current) return;
+            applyOrigin(info);
             draw();
-        } catch {
-            // Keep the comparison from the scan when public metadata cannot be loaded.
-        } finally {
-            if (request === controller) loading.hidden = true;
+            loading.hidden = true;
         }
     }
+
+    const buttonSelector = 'button[data-video-compare]';
+    const prefill = root => {
+        if (root.matches(buttonSelector)) preloadComparison(root);
+        root.querySelectorAll(buttonSelector).forEach(preloadComparison);
+    };
+    prefill(document.body);
+    new MutationObserver(records => {
+        for (const record of records) {
+            for (const node of record.addedNodes) {
+                if (node.nodeType === Node.ELEMENT_NODE) prefill(node);
+            }
+        }
+    }).observe(document.body, {childList: true, subtree: true});
 
     document.addEventListener('click', event => {
         const button = event.target.closest('[data-video-compare]');
