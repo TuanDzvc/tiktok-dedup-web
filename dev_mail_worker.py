@@ -123,6 +123,11 @@ def ensure_dev_worker(repo, origin, authorization):
             existing = None
         # Each child loads the current source; leave any running job untouched.
         _sync_worker_assets(Path(repo), root)
+        if existing and existing.get('online') and existing.get('progressive_oauth') and _running(root):
+            return {'success': True, 'worker_id': wid, 'name': 'PC dev (máy chủ)', 'online': True,
+                    'manual_oauth': existing.get('manual_oauth') is True,
+                    'manual_recovery_code': existing.get('manual_recovery_code') is True,
+                    'progressive_oauth': True}
         if existing and existing.get('progressive_oauth') is False and _running(root) and not (state.get('job') or {}).get('running'):
             (root / 'stop.flag').touch()
             stop_deadline = time.monotonic() + 10

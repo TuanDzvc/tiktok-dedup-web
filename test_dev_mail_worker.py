@@ -23,11 +23,12 @@ class DevMailWorkerTests(unittest.TestCase):
             source.mkdir(parents=True)
             for name in ('mail_worker.ps1', 'mail_cdp_worker.cs'):
                 (source / name).write_text('fixture')
-            state = {'workers': [{'id': wid, 'online': True, 'revoked': False}]}
-            with patch.object(dev, '_snapshot', return_value=state), patch.object(dev, '_running', return_value=True), \
+            state = {'workers': [{'id': wid, 'online': True, 'revoked': False, 'progressive_oauth': True}]}
+            with patch.object(dev, '_snapshot', return_value=state) as snapshot, patch.object(dev, '_running', return_value=True), \
                  patch.object(dev.requests, 'post') as pair, patch.object(dev.subprocess, 'Popen') as launch:
                 result = dev.ensure_dev_worker(source.parent, 'https://fixture.invalid', 'Bearer fixture')
                 self.assertEqual(result['worker_id'], wid)
+                snapshot.assert_called_once()
                 pair.assert_not_called()
                 launch.assert_not_called()
 

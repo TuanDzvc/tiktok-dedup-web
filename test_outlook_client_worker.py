@@ -90,6 +90,24 @@ class ClientWorkerTests(unittest.TestCase):
         self.assertEqual(imported['proxy'], '127.0.0.1:8080')
         self.assertTrue(any('Đã nạp' in entry['text'] for entry in snapshot['logs']))
 
+    def test_start_saves_settings_and_job_in_one_write(self):
+        from outlook_web_store import OutlookWebService
+        service = OutlookWebService(store_path=None)
+        service.modify_rows({'action': 'import', 'raw_text': 'new@example.com|fixture-pass'})
+        worker = ClientMailWorker(service, clock=lambda: self.now)
+        wid, token = worker.pair()
+        worker.poll(wid, token, {'progressive_oauth': True})
+        saved = []
+        service._persist_callback = saved.append
+        row = service.get_snapshot()['rows'][0]
+        worker.start({'worker_id': wid, 'mode': 'progressive_oauth',
+                      'row_ids': [row['row_id']], 'settings': {'timeout': 300}})
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]['settings']['timeout'], 300)
+        job = next(iter(saved[0]['client_jobs'].values()))
+        self.assertEqual(job['timeout'], 300)
+        self.assertEqual(job['status'], 'queued')
+
     def test_manual_recovery_code_passes_credentials_only_to_compatible_worker(self):
         row = self.s._find_row_unlocked('Default', 'row1')
         row['recovery_email'] = 'recovery@example.com'

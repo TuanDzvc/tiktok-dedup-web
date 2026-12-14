@@ -67,7 +67,7 @@ if(-not $JobPath) {
                 if($_.Exception -is [UnauthorizedAccessException]){break}
                 [IO.File]::WriteAllText((Join-Path $workerRoot 'connection.log'),('Web connection unavailable at '+[DateTime]::UtcNow.ToString('o')))
             }
-            Start-Sleep -Seconds 2
+            Start-Sleep -Milliseconds 1000
         }
     } finally {foreach($entry in $children.Values){Stop-OwnedProcess $entry.process};$mutex.ReleaseMutex();$mutex.Dispose();Remove-Item -LiteralPath (Join-Path $workerRoot 'worker.pid') -Force -ErrorAction SilentlyContinue}
     exit
@@ -76,7 +76,8 @@ if(-not $JobPath) {
 $payload=Read-Protected $JobPath
 $job=$payload.job
 $script:lastLog=''
-$script:lastHeartbeat=[DateTime]::UtcNow.AddMinutes(-1)
+# Claiming the job has just refreshed its heartbeat on the server.
+$script:lastHeartbeat=[DateTime]::UtcNow
 function Event([string]$Kind,[string]$Text='',$Extra=@{}) {
     $body=@{job_id=$job.id;lease=$job.lease;kind=$Kind;text=$Text}
     foreach($key in $Extra.Keys){$body[$key]=$Extra[$key]}
@@ -513,7 +514,6 @@ $script:phase='runtime';$failureCode='';$failureLine=0;$failureType='';$browserE
 $script:activeBrowser="Fingerprint Chromium $($payload.runtime.version)"
 try {
     $exe=Ensure-Browser
-    Heartbeat
     $proxyArgument=''
     $raw=[string]$job.account.proxy
     if($raw){
@@ -525,7 +525,6 @@ try {
         else{$proxyArgument='--proxy-server=http://'+$hostName+':'+$port}
     }
     $script:phase='browser_start'
-    Stage ([regex]::Unescape('\u0110ang m\u1edf c\u1eeda s\u1ed5 tr\u00ecnh duy\u1ec7t ri\u00eang tr\u00ean m\u00e1y kh\u00e1ch \u0111\u00e3 ch\u1ecdn'))
     New-Item -ItemType Directory -Force -Path $profileRoot|Out-Null
     $activePort=Join-Path $profileRoot 'DevToolsActivePort'
     Remove-Item -LiteralPath $activePort -Force -ErrorAction SilentlyContinue
@@ -542,7 +541,6 @@ try {
         Start-Sleep -Milliseconds 250
     }
     $script:phase='cdp_connect'
-    Stage ([regex]::Unescape('Tr\u00ecnh duy\u1ec7t \u0111\u00e3 kh\u1edfi \u0111\u1ed9ng; \u0111ang k\u1ebft n\u1ed1i c\u1ed5ng \u0111i\u1ec1u khi\u1ec3n tr\u00ean m\u00e1y kh\u00e1ch'))
     $port=0
     do {
         try{$port=[int]([IO.File]::ReadAllLines($activePort)[0])}catch{}
@@ -576,17 +574,17 @@ try {
     if($doChangeRecovery){
         if(-not $oldRecovery){$oldRecovery=([string]$job.account.email).Split('@')[0]+'@fviainboxes.com'}
         $recovery=$oldRecovery
-        Stage ([regex]::Unescape('\u0110ang m\u1edf trang b\u1ea3o m\u1eadt Microsoft \u0111\u1ec3 \u0111\u1ed5i mail kh\u00f4i ph\u1ee5c'))
         $null=Cdp $session 'Page.navigate' @{url='https://account.live.com/proofs/Manage?mkt=en-US'}
+        Stage ([regex]::Unescape('\u0110ang m\u1edf trang b\u1ea3o m\u1eadt Microsoft \u0111\u1ec3 \u0111\u1ed5i mail kh\u00f4i ph\u1ee5c'))
     }elseif($doChangePassword){
         if(-not $oldRecovery){$oldRecovery=([string]$job.account.email).Split('@')[0]+'@fviainboxes.com'}
         $recovery=$oldRecovery
-        Stage ([regex]::Unescape('\u0110ang m\u1edf trang \u0111\u1ed5i m\u1eadt kh\u1ea9u Microsoft'))
         $null=Cdp $session 'Page.navigate' @{url='https://account.live.com/password/change?mkt=en-US'}
+        Stage ([regex]::Unescape('\u0110ang m\u1edf trang \u0111\u1ed5i m\u1eadt kh\u1ea9u Microsoft'))
     }else{
         $null=Cdp $session 'Fetch.enable' @{patterns=@(@{urlPattern='https://localhost*';requestStage='Request'})}
-        Stage ([regex]::Unescape('\u0110ang m\u1edf trang \u0111\u0103ng nh\u1eadp Microsoft tr\u00ean m\u00e1y kh\u00e1ch'))
         $null=Cdp $session 'Page.navigate' @{url=('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?'+$query)}
+        Stage ([regex]::Unescape('\u0110ang m\u1edf trang \u0111\u0103ng nh\u1eadp Microsoft tr\u00ean m\u00e1y kh\u00e1ch'))
         if($manualOAuth){Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n \u0111\u0103ng nh\u1eadp v\u00e0 c\u1ea5p quy\u1ec1n tr\u00ean Microsoft'))}
     }
     $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)

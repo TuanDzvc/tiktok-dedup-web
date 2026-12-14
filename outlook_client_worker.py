@@ -193,12 +193,13 @@ class ClientMailWorker:
             if mode=='retry_failed':
                 targets=[r for r in rows if r.get('status') not in ('OK','Đã đổi KP','Chờ chạy')]
             if not targets:raise ValueError('Tích chọn ít nhất một mail để chạy.')
-            if isinstance(payload.get('settings'),dict):self.service.update_settings(payload['settings'])
-
             security_plan={}
             if mode in _SECURITY_MODES:
                 targets,security_plan=_prepare_security_targets(mode,payload,targets)
 
+            before=copy.deepcopy(self.state)
+            if isinstance(payload.get('settings'), dict):
+                self.state['settings'] = self.service._updated_settings(payload['settings'])
             settings=self.state.get('settings') or {}
             proxies=self.service._parsed_proxies(settings.get('proxies_text',''))
             batch=secrets.token_hex(12)
@@ -227,7 +228,10 @@ class ClientMailWorker:
                 jobs[jid]=job_entry
                 row['status']=status_labels.get(mode,'Chờ worker')
                 row['active_running']=False
-            self.service._save_unlocked()
+            try:self.service._save_unlocked()
+            except Exception:
+                self.service._state=before
+                raise
             action_label=action_labels.get(mode,'chạy')
             self.service._add_log('Đã gửi '+str(len(targets))+' mail ('+action_label+') đến worker máy khách. Server không mở trình duyệt.','summary')
         return self.service.get_snapshot()
