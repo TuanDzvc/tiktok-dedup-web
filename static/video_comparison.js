@@ -33,10 +33,15 @@
 
     function postingGap(seconds) {
         const total = Math.round(Math.abs(seconds));
-        const hours = Math.floor(total / 3600);
+        const days = Math.floor(total / 86400);
+        const hours = Math.floor(total % 86400 / 3600);
         const minutes = Math.floor(total % 3600 / 60);
-        const minuteAndSecond = `${minutes} phút ${total % 60} giây`;
-        return hours ? `${hours} giờ ${minuteAndSecond}` : minuteAndSecond;
+        return [
+            days && `${days} ngày`,
+            hours && `${hours} giờ`,
+            `${minutes} phút`,
+            `${total % 60} giây`,
+        ].filter(Boolean).join(' ');
     }
 
     function coverSource(cover) {
