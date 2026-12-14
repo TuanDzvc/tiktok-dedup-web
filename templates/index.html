@@ -2463,7 +2463,7 @@
                 </div>
                 <div class="flex flex-wrap items-center gap-2.5 ml-auto">
                     <div id="vipMonthlyRevenueCard" class="hidden flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/70 px-3 py-2 text-xs text-emerald-200" title="Tổng tiền PayOS đã xác nhận, gồm mua hoặc gia hạn VIP và nạp ví, từ đầu tháng theo giờ Việt Nam">
-                        <span id="vipMonthlyRevenueLabel">Thực thu tháng này</span>
+                        <span id="vipMonthlyRevenueLabel" class="text-white">Thực thu tháng này:</span>
                         <strong id="vipMonthlyRevenueTotal" class="whitespace-nowrap tabular-nums text-emerald-300" aria-live="polite">Đang tải…</strong>
                     </div>
                     <!-- Thanh Số Dư Ví TikHub API gọn trên cùng hàng tiêu đề (Hiện cho Admin & VIP) -->
@@ -4013,7 +4013,7 @@
             const balCard = document.getElementById('vipApiBalanceCard');
             const isAdmin = currentVipUser.role === 'admin';
             document.getElementById('vipMonthlyRevenueCard').classList.toggle('hidden', !isAdmin);
-            document.getElementById('vipMonthlyRevenueLabel').textContent = 'Thực thu tháng này';
+            document.getElementById('vipMonthlyRevenueLabel').textContent = 'Thực thu tháng này:';
             document.getElementById('vipMonthlyRevenueTotal').textContent = 'Đang tải…';
             if (mCard) {
                 mCard.className = isAdmin
@@ -4176,7 +4176,7 @@
                     return;
                 }
                 const revenue = data.monthly_revenue;
-                revenueLabel.textContent = revenue ? `Thực thu tháng ${revenue.month}` : 'Thực thu tháng này';
+                revenueLabel.textContent = revenue ? `Thực thu tháng ${revenue.month}:` : 'Thực thu tháng này:';
                 revenueTotal.textContent = revenue ? `${Number(revenue.total_vnd).toLocaleString('vi-VN')} ₫` : 'Chưa lấy được số liệu';
                 renderGlobalDeviceLimitBtn(data.enforce_device_limit !== undefined ? Boolean(data.enforce_device_limit) : true);
                 const list = data.users || [];
