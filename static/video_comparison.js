@@ -130,12 +130,19 @@
         if (video.time) date.dateTime = new Date(video.time.seconds * 1000).toISOString();
         else date.removeAttribute('datetime');
         const caption = card.querySelector('[data-compare-desc]');
-        caption.textContent = video.desc || 'Chưa có mô tả video';
-        caption.title = video.desc || '';
+        const unavailableMessage = video.unavailable ? 'Video này đã bị xóa hoặc ẩn, không thể xem trên TikTok.' : '';
+        caption.textContent = unavailableMessage || video.desc || 'Chưa có mô tả video';
+        caption.title = unavailableMessage || video.desc || '';
+        caption.classList.toggle('truncate', !video.unavailable);
         const image = card.querySelector('img');
         const placeholder = card.querySelector('[data-compare-placeholder]');
-        const src = coverSource(video.cover);
+        placeholder.textContent = video.unavailable ? 'Video hiện không khả dụng' : 'Chưa có ảnh bìa';
+        placeholder.classList.toggle('text-rose-300', Boolean(video.unavailable));
+        placeholder.classList.toggle('font-bold', Boolean(video.unavailable));
+        placeholder.classList.toggle('text-slate-400', !video.unavailable);
+        const src = video.unavailable ? '' : coverSource(video.cover);
         if (src !== (image.getAttribute('src') || '')) {
+            image.onload = null;
             image.hidden = true;
             placeholder.hidden = false;
             if (src) {
@@ -150,8 +157,9 @@
             }
         }
         const link = card.querySelector('[data-compare-video-link]');
-        link.hidden = !video.link;
-        if (video.link) link.href = video.link;
+        const linkUrl = video.unavailable ? '' : video.link;
+        link.hidden = !linkUrl;
+        if (linkUrl) link.href = linkUrl;
         else link.removeAttribute('href');
     }
 
@@ -222,6 +230,7 @@
         }
 
         function applyOrigin(info) {
+            right.unavailable = info.unavailable === true;
             if (info.username && /^[A-Za-z0-9._]{1,32}$/.test(info.username)) {
                 right.username = info.username;
                 right.link = 'https://www.tiktok.com/@' + info.username + '/video/' + origin.id;
@@ -231,14 +240,14 @@
             right.desc ||= info.desc;
         }
 
-        const entry = needsOrigin(data, origin) ? getOrigin(origin, true) : null;
+        const entry = getOrigin(origin, true);
         const current = {};
         request = current;
-        loading.hidden = !entry || Boolean(entry.info);
-        if (entry?.info) applyOrigin(entry.info);
+        loading.hidden = Boolean(entry.info);
+        if (entry.info) applyOrigin(entry.info);
         draw();
         if (!compareDialog.open) compareDialog.showModal();
-        if (entry && !entry.info) {
+        if (!entry.info) {
             const info = await entry.promise;
             if (request !== current) return;
             applyOrigin(info);

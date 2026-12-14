@@ -2,6 +2,7 @@ import json
 import re
 import time
 from functools import lru_cache
+from html import unescape
 from urllib.parse import urljoin, urlsplit
 
 import requests
@@ -13,6 +14,12 @@ from dedup_provider import ROUTER, _first_url
 VIDEO_ID = re.compile(r"[0-9]{18,20}")
 HANDLE = re.compile(r"[A-Za-z0-9._]{1,32}")
 TIKTOK_HOSTS = ("www.tiktok.com", "tiktok.com", "m.tiktok.com")
+UNAVAILABLE_MESSAGE = re.compile(
+    r"video hiện không khả dụng|video (?:is |currently |is currently )?unavailable"
+    r"|(?:this )?video is (?:private|no longer available)"
+    r"|item (?:does not exist|doesn['’]t exist|not found)",
+    re.I,
+)
 
 
 def _video_fields(post: dict, video_id: str) -> dict:
@@ -44,6 +51,8 @@ def _visit_video(url: str, video_id: str) -> dict:
         if response.is_redirect:
             url = urljoin(url, response.headers["Location"])
             continue
+        if response.status_code == 410:
+            return {"unavailable": True}
         response.raise_for_status()
         match = re.search(r'<script\b[^>]*\bid=["\']__UNIVERSAL_DATA_FOR_REHYDRATION__["\'][^>]*>(.*?)</script>',
                           response.text, re.S)
@@ -52,6 +61,12 @@ def _visit_video(url: str, video_id: str) -> dict:
             fields = _video_fields(detail.get("itemInfo", {}).get("itemStruct") or {}, video_id)
             if fields:
                 return fields
+            if str(detail.get("statusCode")) == "10204" or UNAVAILABLE_MESSAGE.search(str(detail.get("statusMsg") or "")):
+                return {"unavailable": True}
+        visible = re.sub(r"<(script|style|template)\b[^>]*>.*?</\1\s*>", " ", response.text, flags=re.I | re.S)
+        visible = " ".join(unescape(re.sub(r"<[^>]+>", " ", visible)).split())
+        if UNAVAILABLE_MESSAGE.search(visible):
+            return {"unavailable": True}
         return {}
     return {}
 
@@ -61,15 +76,18 @@ def _public_metadata(video_id: str, handle: str, cache_period: int) -> dict:
     url = f"https://www.tiktok.com/@{handle}/video/{video_id}"
     try:
         fields = _visit_video(url, video_id)
+        unavailable = fields.pop("unavailable", False)
         if fields.get("username") and fields.get("cover_url") and fields.get("desc"):
             return fields
     except (requests.RequestException, ValueError, AttributeError, TypeError):
         fields = {}
+        unavailable = False
     try:
         response = ROUTER._bridge('/internal/video', {'query': video_id}, timeout=(2, 8))
-        response.raise_for_status()
         payload = response.json()
-        if payload.get("success"):
+        if payload.get("code") == "target_unavailable":
+            unavailable = True
+        if response.ok and payload.get("success"):
             for post in payload.get("data", {}).get("aweme_list") or []:
                 for key, value in _video_fields(post, video_id).items():
                     if value:
@@ -88,14 +106,13 @@ def _public_metadata(video_id: str, handle: str, cache_period: int) -> dict:
         data = response.json()
         author_url = urlsplit(str(data.get("author_url") or ""))
         username = author_url.path.strip("/").removeprefix("@")
-        if author_url.netloc not in ("www.tiktok.com", "tiktok.com") or not HANDLE.fullmatch(username):
-            return fields
-        fields.setdefault("username", username)
-        fields["desc"] = fields.get("desc") or str(data.get("title") or "")[:600]
-        fields["cover_url"] = fields.get("cover_url") or str(data.get("thumbnail_url") or "")
-        return fields
+        if author_url.netloc in ("www.tiktok.com", "tiktok.com") and HANDLE.fullmatch(username):
+            fields.setdefault("username", username)
+            fields["desc"] = fields.get("desc") or str(data.get("title") or "")[:600]
+            fields["cover_url"] = fields.get("cover_url") or str(data.get("thumbnail_url") or "")
     except (requests.RequestException, ValueError, AttributeError):
-        return fields
+        pass
+    return fields or ({"unavailable": True} if unavailable else {})
 
 
 def origin_metadata(video_id: str, handle: str = "") -> dict:
@@ -112,9 +129,8 @@ def origin_metadata(video_id: str, handle: str = "") -> dict:
         "desc": str(cached.get("desc") or "")[:600],
         "cover_url": str(cached.get("cover_url") or ""),
     }
-    if not all(result.values()):
-        public = _public_metadata(video_id, result["username"] or handle, int(time.time() // 300))
-        for key, value in public.items():
-            if not result.get(key) and (key != "username" or HANDLE.fullmatch(value)):
-                result[key] = value
+    public = _public_metadata(video_id, result["username"] or handle, int(time.time() // 300))
+    for key, value in public.items():
+        if not result.get(key) and (key != "username" or HANDLE.fullmatch(value)):
+            result[key] = value
     return result
