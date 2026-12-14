@@ -211,18 +211,19 @@
             renderCard(leftCard, left);
             renderCard(rightCard, right);
             const difference = left.time && right.time ? left.time.seconds - right.time.seconds : null;
-            const winner = difference > 0 ? right : left;
             if (!difference) {
                 status.textContent = difference === null ? 'Chưa đủ giờ đăng để xác định video đăng trước.'
                     : 'Hai video có cùng thời điểm đăng.';
             } else {
                 const name = document.createElement('span');
                 name.className = 'font-extrabold text-yellow-300';
-                name.textContent = winner.username ? '@' + winner.username : difference > 0 ? 'Video trùng' : 'Video đang quét';
+                const matchedChannel = right.username ? ` (@${right.username})` : '';
+                name.textContent = difference > 0 ? `Video trùng${matchedChannel}` : 'Video của bạn';
                 const gap = document.createElement('span');
                 gap.className = 'inline-block rounded-md border border-amber-500 bg-amber-950 px-2 py-0.5 font-mono font-extrabold text-amber-200';
                 gap.textContent = postingGap(difference);
-                status.replaceChildren(name, ' đăng trước video còn lại ', gap);
+                const comparedVideo = difference > 0 ? 'video của bạn' : `video trùng${matchedChannel}`;
+                status.replaceChildren(name, ` đăng trước ${comparedVideo}: `, gap);
             }
             leftCard.querySelector('[data-compare-earlier]').hidden = !(difference < 0);
             rightCard.querySelector('[data-compare-earlier]').hidden = !(difference > 0);
