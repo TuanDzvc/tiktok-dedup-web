@@ -2462,6 +2462,10 @@
                     </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2.5 ml-auto">
+                    <div id="vipMonthlyRevenueCard" class="hidden flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/70 px-3 py-2 text-xs text-emerald-200" title="Tổng tiền PayOS đã xác nhận, gồm mua hoặc gia hạn VIP và nạp ví, từ đầu tháng theo giờ Việt Nam">
+                        <span id="vipMonthlyRevenueLabel">Thực thu tháng này</span>
+                        <strong id="vipMonthlyRevenueTotal" class="whitespace-nowrap tabular-nums text-emerald-300" aria-live="polite">Đang tải…</strong>
+                    </div>
                     <!-- Thanh Số Dư Ví TikHub API gọn trên cùng hàng tiêu đề (Hiện cho Admin & VIP) -->
                     <div id="vipApiBalanceCard" class="hidden flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-2xl bg-gradient-to-r from-emerald-950/80 via-slate-950/90 to-cyan-950/70 border border-emerald-500/45 shadow-md">
                         <span class="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 text-xs flex-shrink-0">
@@ -2481,7 +2485,7 @@
                 </div>
             </div>
 
-            <div class="p-4 sm:p-5 space-y-5 overflow-y-auto custom-scrollbar">
+            <div id="vipAdminModalBody" class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-5 custom-scrollbar">
                 <!-- Khối tạo / cập nhật tài khoản VIP (Chỉ hiện riêng cho Super Admin) -->
                 <div id="adminUserManagerSection" class="space-y-4">
                     <section id="readerManagerPanel" class="p-4 rounded-2xl bg-slate-950/90 border border-cyan-500/40 space-y-3">
@@ -2499,7 +2503,7 @@
                         <p id="readerActionMessage" class="text-xs text-cyan-200" role="status"></p>
                         <details id="readerEventsDetails" class="text-[11px] text-slate-400">
                             <summary class="cursor-pointer select-none font-bold text-slate-300">Nhật ký nguồn đọc · 10 lượt gần nhất</summary>
-                            <div id="readerRecentEvents" class="mt-2 max-h-32 overflow-y-auto overscroll-contain custom-scrollbar pr-2 space-y-1 break-words"></div>
+                            <div id="readerRecentEvents" style="overscroll-behavior-y:auto" class="mt-2 max-h-32 overflow-y-auto custom-scrollbar pr-2 space-y-1 break-words"></div>
                         </details>
                     </section>
 
@@ -2518,7 +2522,7 @@
                                 </button>
                             </div>
                         </div>
-                        <div class="overflow-x-auto">
+                        <div class="overflow-x-auto" style="overscroll-behavior-y:auto">
                             <table class="w-full text-center text-xs">
                                 <thead class="bg-slate-900/70 text-slate-200 font-bold border-b border-slate-800 whitespace-nowrap">
                                     <tr>
@@ -4008,6 +4012,9 @@
             const admSec = document.getElementById('adminUserManagerSection');
             const balCard = document.getElementById('vipApiBalanceCard');
             const isAdmin = currentVipUser.role === 'admin';
+            document.getElementById('vipMonthlyRevenueCard').classList.toggle('hidden', !isAdmin);
+            document.getElementById('vipMonthlyRevenueLabel').textContent = 'Thực thu tháng này';
+            document.getElementById('vipMonthlyRevenueTotal').textContent = 'Đang tải…';
             if (mCard) {
                 mCard.className = isAdmin
                     ? 'relative max-w-[1460px] w-[96vw] max-h-[92vh] flex flex-col bg-dark-900 border border-cyan-500/40 rounded-3xl shadow-2xl overflow-hidden'
@@ -4157,12 +4164,20 @@
         async function loadVipUsersList() {
             const tbody = document.getElementById('vipUsersTableBody');
             if (!tbody) return;
+            const revenueLabel = document.getElementById('vipMonthlyRevenueLabel');
+            const revenueTotal = document.getElementById('vipMonthlyRevenueTotal');
             try {
                 const resp = await fetch('/api/vip/admin/users', {
                     headers: { 'Authorization': 'Bearer ' + getVipToken() }
                 });
                 const data = await resp.json();
-                if (!data.success) return;
+                if (!resp.ok || !data.success) {
+                    revenueTotal.textContent = 'Chưa lấy được số liệu';
+                    return;
+                }
+                const revenue = data.monthly_revenue;
+                revenueLabel.textContent = revenue ? `Thực thu tháng ${revenue.month}` : 'Thực thu tháng này';
+                revenueTotal.textContent = revenue ? `${Number(revenue.total_vnd).toLocaleString('vi-VN')} ₫` : 'Chưa lấy được số liệu';
                 renderGlobalDeviceLimitBtn(data.enforce_device_limit !== undefined ? Boolean(data.enforce_device_limit) : true);
                 const list = data.users || [];
                 tbody.innerHTML = list.map(u => {
@@ -4258,7 +4273,7 @@
                                 ) : ''}
                             </div>`;
                         }).join('');
-                        devicesHtml = `<div>${headerChip}<div class="space-y-1 max-h-24 overflow-y-auto custom-scrollbar">${rowsChip}</div></div>`;
+                        devicesHtml = `<div>${headerChip}<div class="space-y-1 max-h-24 overflow-y-auto custom-scrollbar" style="overscroll-behavior-y:auto">${rowsChip}</div></div>`;
                     }
                     const rawNote = displayAccountNote(u.note).replace(' (Super Admin', '\n(Super Admin');
                     const pwVal = String(u.password_plain || '—');
@@ -4288,7 +4303,9 @@
                         </tr>
                     `;
                 }).join('');
-            } catch (e) {}
+            } catch (e) {
+                revenueTotal.textContent = 'Chưa lấy được số liệu';
+            }
         }
 
         async function setVipMailAccess(username, button) {

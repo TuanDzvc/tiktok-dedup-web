@@ -1263,6 +1263,8 @@ def _save_vip_orders_unlocked(orders: Dict[str, Dict[str, Any]]) -> None:
         if len(orders) > 1000:
             items_sorted = sorted(orders.items(), key=lambda kv: int((kv[1] or {}).get("created_at") or 0), reverse=True)
             orders = dict(items_sorted[:1000])
+            orders.update((key, order) for key, order in items_sorted[1000:]
+                          if str((order or {}).get("status") or "").upper() == "PAID")
         tmp_f = VIP_ORDERS_FILE.with_suffix(".json.tmp")
         tmp_f.write_text(json.dumps(orders, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp_f, VIP_ORDERS_FILE)
@@ -3533,9 +3535,32 @@ async def api_vip_admin_list_users(req: Request):
         users = _load_vip_users_unlocked()
         bmap = _load_blocked_devices_unlocked()
         enforce_device_limit = bool(_load_sync_meta_unlocked().get("enforce_device_limit", True))
+        monthly_revenue = _vip_monthly_revenue(_load_vip_orders_unlocked(), int(time.time()))
         out = [_public_vip_user(v, bmap, include_password=True) for v in users.values() if isinstance(v, dict)]
     out.sort(key=lambda x: (0 if x["role"] == "admin" else 1, -x["created_at"]))
-    return JSONResponse(content={"success": True, "users": out, "enforce_device_limit": enforce_device_limit})
+    return JSONResponse(content={
+        "success": True, "users": out, "enforce_device_limit": enforce_device_limit,
+        "monthly_revenue": monthly_revenue,
+    }, headers={"Cache-Control": "no-store"})
+
+
+def _vip_monthly_revenue(orders: dict, now_ts: int) -> dict:
+    tz_vn = datetime.timezone(datetime.timedelta(hours=7))
+    now = datetime.datetime.fromtimestamp(now_ts, tz_vn)
+    month_start = int(now.replace(day=1, hour=0, minute=0, second=0).timestamp())
+    total_vnd = 0
+    for order in orders.values():
+        if not isinstance(order, dict) or str(order.get("status") or "").upper() != "PAID":
+            continue
+        try:
+            paid_at = int(order.get("paid_at") or 0)
+            amount = order.get("amount_paid")
+            amount_paid = int(order.get("amount") or 0) if amount is None else int(amount)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if month_start <= paid_at <= now_ts and amount_paid > 0:
+            total_vnd += amount_paid
+    return {"month": now.strftime("%m/%Y"), "total_vnd": total_vnd}
 
 
 @app.post("/api/vip/admin/device-limit")
