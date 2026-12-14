@@ -157,6 +157,8 @@
         card.querySelector('[data-compare-side]').textContent = name;
         cards.appendChild(card);
     }
+    cards.lastElementChild.classList.remove('bg-slate-900', 'border-slate-700');
+    cards.lastElementChild.classList.add('bg-[#2b1c28]', 'border-rose-900');
     compareDialog.addEventListener('close', () => {
         request = null;
     });
@@ -190,11 +192,20 @@
             renderCard(rightCard, right);
             const difference = left.time && right.time ? left.time.seconds - right.time.seconds : null;
             const winner = difference > 0 ? right : left;
-            status.textContent = difference === null ? 'Chưa đủ giờ đăng để xác định video đăng trước.'
-                : difference === 0 ? 'Hai video có cùng thời điểm đăng.'
-                : (winner.username ? '@' + winner.username : difference > 0 ? 'Video trùng' : 'Video đang quét')
-                    + ' đăng trước · ' + dateFormat.format(winner.time.seconds * 1000)
-                    + ' (giờ Việt Nam' + (winner.time.inferred ? ', theo ID video' : '') + ')';
+            if (!difference) {
+                status.textContent = difference === null ? 'Chưa đủ giờ đăng để xác định video đăng trước.'
+                    : 'Hai video có cùng thời điểm đăng.';
+            } else {
+                const name = document.createElement('span');
+                name.className = 'font-extrabold text-yellow-300';
+                name.textContent = winner.username ? '@' + winner.username : difference > 0 ? 'Video trùng' : 'Video đang quét';
+                const time = document.createElement('time');
+                time.className = 'inline-block rounded-md border border-amber-500 bg-amber-950 px-2 py-0.5 font-mono font-extrabold text-amber-200';
+                time.dateTime = new Date(winner.time.seconds * 1000).toISOString();
+                time.textContent = dateFormat.format(winner.time.seconds * 1000);
+                status.replaceChildren(name, ' đăng trước · ', time,
+                    ' (giờ Việt Nam' + (winner.time.inferred ? ', theo ID video' : '') + ')');
+            }
             leftCard.querySelector('[data-compare-earlier]').hidden = !(difference < 0);
             rightCard.querySelector('[data-compare-earlier]').hidden = !(difference > 0);
             for (const [card, earlier] of [[leftCard, difference < 0], [rightCard, difference > 0]]) {
