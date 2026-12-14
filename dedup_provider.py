@@ -319,6 +319,9 @@ def _remember_origin_metadata(posts):
                 record['dur_s'] = duration or previous.get('dur_s') or 0
                 record['data_size'] = size or previous.get('data_size') or 0
                 record['author_unique_id'] = record['author_unique_id'] or previous.get('author_unique_id') or ''
+            record['create_time'] = post.get('create_time') or previous.get('create_time') or 0
+            record['desc'] = str(post.get('desc') or previous.get('desc') or '')[:600]
+            record['cover_url'] = _first_url(video.get('cover'), video.get('origin_cover'), video.get('dynamic_cover')) or previous.get('cover_url') or ''
             try:
                 previous_ts = int(previous.get('ts') or 0)
             except (TypeError, ValueError):

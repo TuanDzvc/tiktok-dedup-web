@@ -5122,6 +5122,17 @@ async def api_outlook_oauth_folder(req: Request):
     return JSONResponse(status_code=200 if res.get("success", True) else 400, content=res)
 
 
+@app.get("/api/video-comparison/origin/{video_id}")
+async def api_video_comparison_origin(video_id: str, handle: str = ""):
+    from video_comparison import origin_metadata
+
+    try:
+        result = await run_in_threadpool(origin_metadata, video_id, handle)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+    return JSONResponse(content=result)
+
+
 @app.post("/api/outlook-oauth/settings")
 async def api_outlook_oauth_settings(req: Request):
     try:

@@ -1345,6 +1345,9 @@ def _fetch_origin_videos_meta_free(
                     return oid, {
                         "author_uid": au_uid,
                         "author_unique_id": au_un,
+                        "create_time": item.get("createTime") or 0,
+                        "desc": str(item.get("desc") or "")[:600],
+                        "cover_url": str(v_obj.get("cover") or ""),
                         "dur_s": dur_s,
                         "data_size": data_size,
                         "unavailable": False,
@@ -3228,6 +3231,8 @@ def fetch_channel_info_and_posts(
                                         o_cache[th_gid] = {
                                             "author_uid": str(orig_au.get("uid") or ""),
                                             "author_unique_id": str(orig_au.get("unique_id") or ""),
+                                            "create_time": orig_aw.get("create_time") or 0,
+                                            "desc": str(orig_aw.get("desc") or "")[:600],
                                             "dur_s": float(orig_v.get("duration") or 0) / 1000.0,
                                             "data_size": int(((orig_v.get("play_addr") or {}) if isinstance(orig_v.get("play_addr"), dict) else {}).get("data_size") or 0),
                                             "ts": int(time.time()),
