@@ -11365,7 +11365,7 @@
         <i class="fa-solid fa-arrow-up group-hover:-translate-y-0.5 transition duration-200"></i>
     </button>
     <dialog id="videoComparisonDialog" aria-labelledby="videoComparisonTitle"
-        class="m-auto w-[96vw] max-w-[1120px] max-h-[94dvh] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#101520] p-3 sm:p-5 text-slate-100 backdrop:bg-black/75">
+        class="m-auto w-[96vw] max-w-[806px] max-h-[94dvh] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#101520] p-3 sm:p-5 text-slate-100 backdrop:bg-black/75">
         <header class="flex items-center justify-between gap-3 mb-3">
             <h2 id="videoComparisonTitle" class="font-extrabold text-white">So sánh video trùng</h2>
             <form method="dialog">
@@ -11378,13 +11378,13 @@
     </dialog>
     <template id="videoComparisonCard">
         <article data-compare-card class="row-span-6 grid min-w-0 [grid-template-rows:subgrid] rounded-xl border border-slate-700 bg-slate-900 p-2 sm:p-4">
-            <div class="flex flex-wrap items-center gap-2 text-xs">
+            <div class="flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap text-xs [&>*]:shrink-0">
                 <span data-compare-side class="text-cyan-300 font-bold"></span>
+                <span data-compare-user class="font-extrabold text-yellow-300"></span>
                 <span hidden data-compare-own class="rounded bg-violet-900 px-1.5 py-0.5 text-violet-100 font-bold">Video của bạn</span>
                 <span hidden data-compare-earlier class="rounded bg-emerald-950 px-1.5 py-0.5 text-emerald-300 font-bold">Đăng trước</span>
             </div>
             <div class="flex min-w-0 items-center gap-1 overflow-x-auto sm:gap-1.5">
-                <span data-compare-user class="shrink-0 whitespace-nowrap font-extrabold text-yellow-300 text-sm"></span>
                 <a hidden data-compare-channel target="_blank" rel="noopener noreferrer" class="shrink-0 whitespace-nowrap rounded-lg bg-sky-950 hover:bg-sky-900 px-1.5 py-1 text-[10px] sm:text-xs font-bold text-sky-200">Mở kênh ↗</a>
                 <button hidden type="button" data-compare-check-channel class="shrink-0 whitespace-nowrap rounded-lg bg-cyan-900 hover:bg-cyan-700 px-1.5 py-1 text-[10px] sm:text-xs font-bold text-cyan-100">Check kênh này</button>
             </div>
