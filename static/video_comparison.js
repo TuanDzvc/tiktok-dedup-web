@@ -207,12 +207,10 @@
                 const name = document.createElement('span');
                 name.className = 'font-extrabold text-yellow-300';
                 name.textContent = winner.username ? '@' + winner.username : difference > 0 ? 'Video trùng' : 'Video đang quét';
-                const time = document.createElement('time');
-                time.className = 'inline-block rounded-md border border-amber-500 bg-amber-950 px-2 py-0.5 font-mono font-extrabold text-amber-200';
-                time.dateTime = new Date(winner.time.seconds * 1000).toISOString();
-                time.textContent = dateFormat.format(winner.time.seconds * 1000);
-                status.replaceChildren(name, ` đăng trước video còn lại ${postingGap(difference)} · `, time,
-                    ' (giờ Việt Nam' + (winner.time.inferred ? ', theo ID video' : '') + ')');
+                const gap = document.createElement('span');
+                gap.className = 'inline-block rounded-md border border-amber-500 bg-amber-950 px-2 py-0.5 font-mono font-extrabold text-amber-200';
+                gap.textContent = postingGap(difference);
+                status.replaceChildren(name, ' đăng trước video còn lại ', gap);
             }
             leftCard.querySelector('[data-compare-earlier]').hidden = !(difference < 0);
             rightCard.querySelector('[data-compare-earlier]').hidden = !(difference > 0);
