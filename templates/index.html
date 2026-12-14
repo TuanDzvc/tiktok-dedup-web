@@ -6291,7 +6291,7 @@
             const match = id ? list.find(item => String(item.aweme_id || item.id) === id) : null;
             const fields = item => ({
                 aweme_id: item.aweme_id || item.id, share_url: item.share_url, create_time: item.create_time,
-                cover_url: item.cover_url, desc: String(item.desc || '').slice(0, 600),
+                cover_url: item.comparison_cover_url || item.cover_url, desc: String(item.desc || '').slice(0, 600),
             });
             return JSON.stringify({
                 video: fields(video), match: match ? fields(match) : null, origin_url: originUrl,
@@ -6462,7 +6462,7 @@
                             <i class="fa-solid ${v.source_icon || 'fa-mobile-screen'} text-cyan-400 text-[10px]"></i>
                             <span>${escapeHtml(v.source || 'Mobile')}</span>
                         </span>
-                        ${v.quality ? `<span class="px-1.5 py-0.5 rounded font-mono font-semibold bg-indigo-950/80 text-indigo-300 border border-indigo-700/70 cursor-help" data-tip="Độ phân giải video">${escapeHtml(v.quality)}</span>` : ''}
+                        ${v.quality && v.quality !== 'Chuẩn' ? `<span class="px-1.5 py-0.5 rounded font-mono font-semibold bg-indigo-950/80 text-indigo-300 border border-indigo-700/70 cursor-help" data-tip="Độ phân giải bản phát do TikTok trả về">TikTok ${escapeHtml(v.quality)}</span>` : ''}
                         ${v.is_muted ? `
                             <span class="px-1.5 py-0.5 rounded font-medium bg-rose-950/90 text-rose-300 border border-rose-700/80 flex items-center gap-1 cursor-help" data-tip="Âm thanh bị tắt do bản quyền nhạc">
                                 <i class="fa-solid fa-volume-xmark text-rose-400"></i> Tắt âm: Có
@@ -11390,7 +11390,7 @@
             <p><time data-compare-date class="inline-block rounded-md border border-cyan-700 bg-sky-950 px-2 py-1 text-xs leading-normal font-bold text-cyan-200"></time></p>
             <div class="relative mx-auto aspect-[9/16] w-full max-w-[230px] overflow-hidden rounded-lg border border-slate-800 bg-black">
                 <span data-compare-placeholder class="absolute inset-0 text-slate-400 text-xs text-center content-center px-2">Chưa có ảnh bìa</span>
-                <img hidden alt="Ảnh bìa video" referrerpolicy="no-referrer" class="h-full w-full object-contain">
+                <img hidden alt="Ảnh bìa video" referrerpolicy="no-referrer" class="h-full w-full object-cover">
             </div>
             <p data-compare-desc class="truncate text-sm font-medium text-slate-200"></p>
             <div class="pt-2">

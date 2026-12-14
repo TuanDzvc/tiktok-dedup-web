@@ -418,6 +418,7 @@ def format_native(payload, cookie_str='', proxy_str='', allow_tool_self_cookies=
             'duration_sec':duration,
             'duration_str':f'{duration//60}:{duration%60:02d}' if duration else '',
             'cover_url':_first_url(video.get('cover'),video.get('origin_cover'),video.get('dynamic_cover')),
+            'comparison_cover_url':_first_url(video.get('origin_cover')),
             'share_url':f'https://www.tiktok.com/@{username}/video/{aid}'}
         for key in ('play','digg','comment','share','collect'):
             value=int(stats.get(key+'_count') or 0);row[key+'_count']=value

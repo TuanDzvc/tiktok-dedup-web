@@ -373,6 +373,18 @@ class ProviderTests(unittest.TestCase):
         payload['data']['aweme_list'][0]['video']={'cover':{'uri':'present-but-no-urls'},'origin_cover':{'url_list':[jpeg]}}
         self.assertEqual(dedup_provider.format_native(payload)['list'][0]['cover_url'],jpeg)
 
+    def test_comparison_uses_original_cover_when_table_cover_is_available(self):
+        payload = native_payload()
+        table_cover = 'https://images.example/table-cover.jpeg'
+        original_cover = 'https://images.example/portrait-cover.jpeg'
+        payload['data']['aweme_list'][0]['video'] = {
+            'cover': {'url_list': [table_cover]},
+            'origin_cover': {'url_list': [original_cover]},
+        }
+        row = dedup_provider.format_native(payload)['list'][0]
+        self.assertEqual(row['cover_url'], table_cover)
+        self.assertEqual(row['comparison_cover_url'], original_cover)
+
 
 class ModerationTests(unittest.TestCase):
     def row(self, **fields):
