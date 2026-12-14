@@ -183,7 +183,7 @@
     if (!compareDialog) return;
     const cardTemplate = document.getElementById('videoComparisonCard');
     const cards = compareDialog.querySelector('[data-compare-cards]');
-    for (const [name, ownVideo] of [['Video đang quét', true], ['Video trùng', false]]) {
+    for (const [name, ownVideo] of [['Video đang quét kênh', true], ['Video trùng kênh', false]]) {
         const card = cardTemplate.content.cloneNode(true);
         card.querySelector('[data-compare-side]').textContent = name;
         card.querySelector('[data-compare-own]').hidden = !ownVideo;
