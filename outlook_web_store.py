@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import copy
 import html
 import json
 import re
@@ -310,17 +311,21 @@ class OutlookWebService:
                 self._add_log(f"Đã xóa thư mục '{target}'.", "info")
             return self.get_snapshot()
 
+    def _updated_settings(self, payload: dict[str, Any]) -> dict[str, Any]:
+        settings = dict(self._state.get("settings") or {})
+        if "threads" in payload:
+            settings["threads"] = max(1, min(12, int(payload.get("threads") or 3)))
+        if "timeout" in payload:
+            settings["timeout"] = max(60, min(600, int(payload.get("timeout") or 240)))
+        if "proxies_text" in payload:
+            settings["proxies_text"] = str(payload.get("proxies_text") or "")
+        if "show_browser" in payload:
+            settings["show_browser"] = bool(payload.get("show_browser"))
+        return settings
+
     def update_settings(self, payload: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
-            st = self._state.setdefault("settings", {})
-            if "threads" in payload:
-                st["threads"] = max(1, min(12, int(payload.get("threads") or 3)))
-            if "timeout" in payload:
-                st["timeout"] = max(60, min(600, int(payload.get("timeout") or 240)))
-            if "proxies_text" in payload:
-                st["proxies_text"] = str(payload.get("proxies_text") or "")
-            if "show_browser" in payload:
-                st["show_browser"] = bool(payload.get("show_browser"))
+            self._state["settings"] = self._updated_settings(payload)
             self._save_unlocked()
             return self.get_snapshot()
 
@@ -335,6 +340,12 @@ class OutlookWebService:
                 parsed = parse_bulk_mail_lines(str(payload.get("raw_text") or ""))
                 if not parsed:
                     return {"success": False, "error": "Chưa có địa chỉ mail hợp lệ nào để nạp."}
+                previous_settings = self._state.get("settings")
+                previous_rows = copy.deepcopy(rows)
+                settings_payload = payload.get("settings")
+                if isinstance(settings_payload, dict):
+                    self._state["settings"] = self._updated_settings(settings_payload)
+                    proxies = self._parsed_proxies(self._state["settings"].get("proxies_text") or "")
                 by_email = {str(r.get("email") or "").casefold(): r for r in rows}
                 added, updated = 0, 0
                 for item in parsed:
@@ -359,7 +370,12 @@ class OutlookWebService:
                     for idx, r in enumerate(rows):
                         if not r.get("proxy"):
                             r["proxy"] = proxies[idx % len(proxies)]
-                self._save_unlocked()
+                try:
+                    self._save_unlocked()
+                except Exception:
+                    rows[:] = previous_rows
+                    self._state["settings"] = previous_settings
+                    raise
                 self._add_log(f"Đã nạp {added} mail mới (cập nhật {updated} mail trùng) vào '{cur}'.", "summary")
 
             elif action == "apply_proxies":

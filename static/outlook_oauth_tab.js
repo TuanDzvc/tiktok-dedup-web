@@ -300,6 +300,8 @@
     let omState = emptyMailState();
     let pollTimer = null;
     let startPending = false;
+    let importPending = false;
+    let importRevision = 0;
     let loadingCodeIds = new Set();
     let lastLogSeq = '';
     let settingsInitialized = false;
@@ -610,10 +612,15 @@
 
     async function refreshState(syncInputs = false) {
         if (!isMailAllowed()) return;
+        if (importPending) {
+            schedulePolling();
+            return;
+        }
+        const revision = importRevision;
         const headers = authHeaders();
         try {
             const snap = await omApi('state');
-            applySnapshot(snap, syncInputs);
+            if (revision === importRevision) applySnapshot(snap, syncInputs);
         } catch (err) {
             if (isSameMailSession(headers)) showMailConnectionWarning('Không tải được Quản Lý Mail: ' + err.message);
         } finally {
@@ -807,17 +814,32 @@
     });
 
     byId('omBtnImportMails')?.addEventListener('click', async () => {
-        const raw = byId('omMailInput').value;
+        if (importPending) return;
+        const button = byId('omBtnImportMails');
+        const input = byId('omMailInput');
+        const raw = input.value;
         if (!raw.trim()) return toast('Hãy dán địa chỉ mail vào ô bên trái.');
+        const label = button.textContent;
+        importPending = true;
+        const revision = ++importRevision;
+        button.disabled = true;
+        button.textContent = 'Đang nạp…';
+        button.setAttribute('aria-busy', 'true');
         try {
-            await omApi('settings', currentSettingsPayload());
-            const snap = await omApi('rows', { action: 'import', raw_text: raw });
-            byId('omMailInput').value = '';
+            const snap = await omApi('rows', { action: 'import', raw_text: raw, settings: currentSettingsPayload() });
+            if (input.value === raw) input.value = '';
             updateInputCounters();
             applySnapshot(snap, false);
             toast('✅ Đã nạp danh sách mail vào bảng!');
         } catch (err) {
             toast(err.message);
+        } finally {
+            if (revision === importRevision) {
+                importPending = false;
+                button.textContent = label;
+                button.removeAttribute('aria-busy');
+                button.disabled = Boolean(omState.read_only);
+            }
         }
     });
 
@@ -1073,6 +1095,14 @@
         recoverySuffix = '';
         newPasswordSetting = '';
         startPending = false;
+        if (importPending) {
+            importPending = false;
+            importRevision++;
+            const button = byId('omBtnImportMails');
+            button.textContent = 'Nạp vào Bảng';
+            button.removeAttribute('aria-busy');
+            button.disabled = false;
+        }
         loadingCodeIds.clear();
         lastLogSeq = null;
         for (const id of ['omMailInput', 'omSearchInput', 'omRecoveryPreviewSuffix', 'omSettingsNewPassword', 'omWorkerSelect']) {

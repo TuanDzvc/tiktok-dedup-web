@@ -76,6 +76,20 @@ class ClientWorkerTests(unittest.TestCase):
         rows = parse_bulk_mail_lines('only@example.com\nother@example.com|test')
         self.assertEqual([row['password'] for row in rows], ['', 'test'])
 
+    def test_import_persists_rows_and_settings_once(self):
+        from outlook_web_store import OutlookWebService
+        service = OutlookWebService(store_path=None)
+        saved = []
+        service._persist_callback = saved.append
+        payload = {'action': 'import', 'raw_text': 'new@example.com|fixture-pass',
+                   'settings': {'threads': 4, 'proxies_text': '127.0.0.1:8080'}}
+        snapshot = service.modify_rows(payload)
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]['settings']['threads'], 4)
+        imported = next(row for row in snapshot['rows'] if row['email'] == 'new@example.com')
+        self.assertEqual(imported['proxy'], '127.0.0.1:8080')
+        self.assertTrue(any('Đã nạp' in entry['text'] for entry in snapshot['logs']))
+
     def test_manual_recovery_code_passes_credentials_only_to_compatible_worker(self):
         row = self.s._find_row_unlocked('Default', 'row1')
         row['recovery_email'] = 'recovery@example.com'
