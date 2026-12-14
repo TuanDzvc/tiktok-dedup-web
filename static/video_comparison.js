@@ -120,7 +120,9 @@
 
     function renderCard(card, video) {
         const username = video.username || 'Chưa xác định được tài khoản';
-        card.querySelector('[data-compare-user]').textContent = video.username ? '@' + username : username;
+        const usernameLabel = card.querySelector('[data-compare-user]');
+        usernameLabel.textContent = video.username ? '@' + username : username;
+        usernameLabel.title = usernameLabel.textContent;
         const channel = card.querySelector('[data-compare-channel]');
         channel.hidden = !video.username || !/^[A-Za-z0-9._]{1,32}$/.test(username);
         if (!channel.hidden) {
