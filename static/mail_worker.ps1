@@ -295,10 +295,11 @@ function Recovery-DestinationMatches([string]$Label,[string]$Address) {
     return $false
 }
 function Find-FullRecoveryAddress($Rows,[string]$PrimaryAddress) {
-    $label='(?im)^\s*(?:email(?:\s+(?:me\s+)?(?:a\s+)?(?:security\s+)?code)?|recovery email|alternate email|e-mail|mail kh\u00f4i ph\u1ee5c|email kh\u00f4i ph\u1ee5c|g\u1eedi m\u00e3 qua email)(?=\s|:|$)'
+    $label='(?im)^\s*(?:email(?:\s+(?:me\s+)?(?:a\s+)?(?:security\s+)?code)?|send\s+(?:a\s+)?code\s+(?:by|via)\s+e-?mail|recovery email|alternate email|e-mail|mail kh\u00f4i ph\u1ee5c|email kh\u00f4i ph\u1ee5c|g\u1eedi\s+m\u00e3\s+qua\s+e-?mail|enviar(?:me)?\s+(?:un\s+)?c\u00f3digo\s+(?:por\s+)?correo(?: electr\u00f3nico)?|envoyer\s+(?:un\s+)?code\s+par\s+e-?mail|code\s+per\s+e-?mail\s+(?:senden|erhalten)|\u30e1\u30fc\u30eb\u3067\u30b3\u30fc\u30c9\u3092\u9001\u4fe1|\u901a\u8fc7\u7535\u5b50\u90ae\u4ef6\u53d1\u9001\u4ee3\u7801|\uc774\uba54\uc77c\ub85c\s*\ucf54\ub4dc\s*\ubcf4\ub0b4\uae30)(?=\s|:|$)'
     $candidates=@(foreach($row in $Rows){
-        if(([string]$row).Length -gt 360 -or $row -notmatch $label){continue}
-        foreach($match in [regex]::Matches([string]$row,'[\w.!#$%&''+*=?^{}|~\u2022\u2026\-]+@[\w.*\u2022\u2026\-]+')){
+        $rowText=if($row -is [string]){$row}else{[string]$row.text}
+        if($rowText.Length -gt 360 -or ($row.emailMethod -ne $true -and $rowText -notmatch $label)){continue}
+        foreach($match in [regex]::Matches($rowText,'[\w.!#$%&''+*=?^{}|~\u2022\u2026\-]+@[\w.*\u2022\u2026\-]+')){
             $address=$match.Value.TrimEnd('.').ToLowerInvariant()
             if($address -and $address -ne $PrimaryAddress){$address}
         }
@@ -310,8 +311,8 @@ function Find-FullRecoveryAddress($Rows,[string]$PrimaryAddress) {
     return ''
 }
 function Read-MicrosoftRecoveryAddress($Session,[string]$PrimaryAddress) {
-    $null=Cdp $Session 'Page.navigate' @{url='https://account.live.com/proofs/Manage?mkt=en-US'}
-    $expires=[DateTime]::UtcNow.AddSeconds(8)
+    $null=Cdp $Session 'Page.navigate' @{url='https://account.live.com/proofs/manage/'}
+    $expires=[DateTime]::UtcNow.AddSeconds(12)
     $previous=''
     do {
         Heartbeat
@@ -321,7 +322,7 @@ JSON.stringify((()=>{
     if (location.protocol !== 'https:' ||
         !['account.live.com','account.microsoft.com'].includes(location.hostname) ||
         !/^\/proofs\/manage(?:\/additional)?\/?$/i.test(location.pathname)) return empty;
-    const main = document.querySelector('main, [role=main]');
+    const main = document.querySelector('main, [role=main]') || document.body;
     if (!main) return empty;
     const visible = element => {
         const box = element.getBoundingClientRect();
@@ -329,18 +330,36 @@ JSON.stringify((()=>{
         return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' &&
             !element.closest('[aria-hidden="true"]');
     };
-    const label = /^\s*(?:email|e-mail|recovery email|alternate email|mail kh|g\u1eedi m)/im;
-    const matches = [...main.querySelectorAll('tr, li, article, div, button, [role=row], [role=listitem], [role=button]')]
-        .filter(element => visible(element) && element.innerText?.length <= 360 &&
-            element.innerText.includes('@') && label.test(element.innerText));
-    const candidates = new Set(matches);
-    const containers = new Set();
-    for (const element of matches) {
-        for (let parent = element.parentElement; parent && parent !== main; parent = parent.parentElement) {
-            if (candidates.has(parent)) containers.add(parent);
+    const address = /[^\s@]+@[^\s@]+\.[^\s@]+/u;
+    const emailMarker = '[data-proof-type="email" i], [data-method-type="email" i], [data-icon-name="mail" i], [data-icon-name="email" i], [data-testid*="email-proof" i], svg[data-icon="mail" i], svg[data-icon="envelope" i]';
+    const accordion = '[aria-expanded][aria-controls], summary';
+    const rowSelector = 'tr, li, [role=row], [role=listitem]';
+    const matches = new Map();
+    const compactText = element => {
+        const value = element.innerText?.trim();
+        return value && value.length <= 360 && address.test(value) && visible(element) ? value : '';
+    };
+    for (const expander of main.querySelectorAll(accordion)) {
+        if (!visible(expander)) continue;
+        let row = expander;
+        for (let depth = 0; row && row !== main && depth < 4; depth++, row = row.parentElement) {
+            const value = compactText(row);
+            if (!value) continue;
+            if (row !== expander && row.querySelectorAll(accordion).length > 1) break;
+            const peers = [...(row.parentElement?.children || [])].some(sibling =>
+                sibling !== row && visible(sibling) && (sibling.matches(accordion) || sibling.querySelector(accordion)));
+            const marker = row.matches(emailMarker) || row.querySelector(emailMarker) || value.includes('\uE715');
+            // Repeated proof controls identify a verification row even without a localized label or icon.
+            matches.set(row, {text:value, emailMethod:Boolean(marker || peers)});
+            break;
         }
     }
-    return {rows: matches.filter(element => !containers.has(element)).map(element => element.innerText.trim())};
+    for (const element of main.querySelectorAll(rowSelector + ', article, div, button, [role=button]')) {
+        if (matches.has(element) || element.querySelectorAll(accordion).length > 1) continue;
+        const value = compactText(element);
+        if (value) matches.set(element, {text:value, emailMethod:Boolean(element.matches(emailMarker) || element.querySelector(emailMarker) || value.includes('\uE715'))});
+    }
+    return {rows:[...matches.values()]};
 })())
 '@
         $address=Find-FullRecoveryAddress $page.rows $PrimaryAddress

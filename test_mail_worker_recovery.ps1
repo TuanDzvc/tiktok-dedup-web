@@ -37,6 +37,13 @@ Assert ((Find-FullRecoveryAddress @("Email a code`nexample+recovery@outlook.com"
 Assert ((Find-FullRecoveryAddress @('Email a code: t***@outlook.com') 'primary@outlook.com') -ceq '') 'A masked address was accepted'
 Assert ((Find-FullRecoveryAddress @('Email: primary@outlook.com','Contact support@outlook.com') 'primary@outlook.com') -ceq '') 'The primary account or an unrelated address was accepted'
 Assert ((Find-FullRecoveryAddress @('Email: first@outlook.com','Alternate email: second@outlook.com') 'primary@outlook.com') -ceq '') 'An ambiguous list was accepted'
+$viLabel=[regex]::Unescape('G\u1eedi m\u00e3 qua email')
+$frLabel='Envoyer un code par e-mail'
+foreach($label in @($viLabel, $frLabel, 'Send a code via email')){
+    Assert ((Find-FullRecoveryAddress @("$label`nproof@example.com`nStatus") 'primary@example.com') -ceq 'proof@example.com') 'Localized proof row not read'
+}
+Assert ((Find-FullRecoveryAddress @(@{text="Unrecognized locale`nproof@example.com";emailMethod=$true}) 'primary@example.com') -ceq 'proof@example.com') 'Structural email proof not read'
+Assert ((Find-FullRecoveryAddress @(@{text="Unrecognized locale`npr***@example.com";emailMethod=$true}) 'primary@example.com') -ceq '') 'Masked structural email proof was accepted'
 $request=[DateTimeOffset]::FromUnixTimeSeconds(1800000000).UtcDateTime
 $messages=@(
     @{id='new';createdAt=1800000002;from='account-security-noreply@example.com';subject='Your single-use code'},
