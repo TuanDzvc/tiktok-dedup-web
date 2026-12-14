@@ -109,12 +109,11 @@
         const username = video.username || 'Chưa xác định được tài khoản';
         card.querySelector('[data-compare-user]').textContent = video.username ? '@' + username : username;
         const channel = card.querySelector('[data-compare-channel]');
-        if (video.username && /^[A-Za-z0-9._]{1,32}$/.test(username)) {
+        channel.hidden = !video.username || !/^[A-Za-z0-9._]{1,32}$/.test(username);
+        if (!channel.hidden) {
             channel.href = 'https://www.tiktok.com/@' + username;
-            channel.classList.add('hover:underline');
         } else {
             channel.removeAttribute('href');
-            channel.classList.remove('hover:underline');
         }
         const date = card.querySelector('[data-compare-date]');
         date.textContent = video.time

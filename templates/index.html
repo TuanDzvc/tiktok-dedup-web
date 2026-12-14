@@ -11374,17 +11374,22 @@
                 <span data-compare-side class="text-cyan-300 font-bold"></span>
                 <span hidden data-compare-earlier class="rounded bg-emerald-950 px-1.5 py-0.5 text-emerald-300 font-bold">Đăng trước</span>
             </div>
-            <p><a data-compare-channel target="_blank" rel="noopener noreferrer" class="break-all font-extrabold text-yellow-300 text-sm"><span data-compare-user></span></a></p>
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span data-compare-user class="break-all font-extrabold text-yellow-300 text-sm"></span>
+                <a hidden data-compare-channel target="_blank" rel="noopener noreferrer" class="rounded-lg bg-sky-950 hover:bg-sky-900 px-2 py-1 text-xs font-bold text-sky-200">Mở kênh ↗</a>
+            </div>
             <p><time data-compare-date class="inline-block rounded-md border border-cyan-700 bg-sky-950 px-2 py-1 text-xs leading-normal font-bold text-cyan-200"></time></p>
             <div class="relative mx-auto aspect-[9/16] w-full max-w-[230px] overflow-hidden rounded-lg border border-slate-800 bg-black">
                 <span data-compare-placeholder class="absolute inset-0 text-slate-400 text-xs text-center content-center px-2">Chưa có ảnh bìa</span>
                 <img hidden alt="Ảnh bìa video" referrerpolicy="no-referrer" class="h-full w-full object-contain">
             </div>
             <p data-compare-desc class="truncate text-sm font-medium text-slate-200"></p>
-            <a hidden data-compare-video-link target="_blank" rel="noopener noreferrer" class="rounded-lg bg-sky-950 hover:bg-sky-900 px-2 py-1 text-xs font-bold text-sky-200">Mở trên TikTok ↗</a>
+            <div class="pt-2">
+                <a hidden data-compare-video-link target="_blank" rel="noopener noreferrer" class="rounded-lg bg-sky-950 hover:bg-sky-900 px-2 py-1 text-xs font-bold text-sky-200">Mở video trên TikTok ↗</a>
+            </div>
         </article>
     </template>
-    <script src="/static/video_comparison.js?v=20261214_comparison_highlight"></script>
+    <script src="/static/video_comparison.js?v=20261214_comparison_links"></script>
     <script src="/static/channel_groups_board.js?v=20261213_studio_steps"></script>
     <script src="/static/youtube_monitor.js?v=20261129_tooltips1"></script>
     <script src="/static/outlook_oauth_tab.js?v=20261214_mail_login_selection"></script>
