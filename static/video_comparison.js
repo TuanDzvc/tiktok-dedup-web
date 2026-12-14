@@ -35,7 +35,8 @@
         const total = Math.round(Math.abs(seconds));
         const hours = Math.floor(total / 3600);
         const minutes = Math.floor(total % 3600 / 60);
-        return `${hours} giờ ${minutes} phút ${total % 60} giây`;
+        const minuteAndSecond = `${minutes} phút ${total % 60} giây`;
+        return hours ? `${hours} giờ ${minuteAndSecond}` : minuteAndSecond;
     }
 
     function coverSource(cover) {
