@@ -375,7 +375,7 @@
                 : !hasChecked ? 'Tích chọn ít nhất một mail để chạy.'
                 : !workerOnline ? 'Worker máy khách đang Offline. Mở lại file BAT trong máy khách/Sandbox và chờ Online.'
                 : '';
-            byId('omBtnStart').disabled = running || startPending;
+            byId('omBtnStart').disabled = running || startPending || !hasChecked;
             byId('omBtnStart').title = reason || 'Chạy các mail đã chọn trên máy khách';
         }
         const secReason = running ? 'Đang có lượt chạy.'
@@ -393,7 +393,7 @@
             btn.title = secReason || tip;
         });
         if (byId('omBtnStop')) byId('omBtnStop').disabled = !running;
-        if (byId('omBtnManualLogin')) byId('omBtnManualLogin').disabled = running || startPending;
+        if (byId('omBtnManualLogin')) byId('omBtnManualLogin').disabled = running || startPending || checkedRows.length !== 1;
         if (byId('omBtnRetryFailed')) byId('omBtnRetryFailed').disabled = running || startPending || !hasFailed;
 
         if (byId('omBtnBatchGetCode')) byId('omBtnBatchGetCode').disabled = !hasCheckedWithToken;
