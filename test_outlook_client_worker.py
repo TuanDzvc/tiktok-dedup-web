@@ -76,6 +76,23 @@ class ClientWorkerTests(unittest.TestCase):
         rows = parse_bulk_mail_lines('only@example.com\nother@example.com|test')
         self.assertEqual([row['password'] for row in rows], ['', 'test'])
 
+    def test_manual_recovery_code_passes_credentials_only_to_compatible_worker(self):
+        row = self.s._find_row_unlocked('Default', 'row1')
+        row['recovery_email'] = 'recovery@example.com'
+        command = {'worker_id': self.wid, 'mode': 'manual_recovery_code', 'row_ids': ['row1']}
+        self.w.poll(self.wid, self.key, {'manual_oauth': True})
+        with self.assertRaisesRegex(ValueError, 'chưa hỗ trợ'):
+            self.w.start(command)
+        self.w.poll(self.wid, self.key, {'manual_recovery_code': True})
+        self.w.start(command)
+        self.assertEqual(self.w.poll(self.wid, self.key, {'manual_oauth': True})['jobs'], [])
+        job = self.w.poll(self.wid, self.key, {'manual_recovery_code': True})['jobs'][0]
+        self.assertTrue(job['show_browser'])
+        self.assertEqual(job['account']['password'], row['password'])
+        self.assertEqual(job['account']['recovery_email'], row['recovery_email'])
+        self.result(job, authorized_email=row['email'])
+        self.assertEqual(row['status'], 'OK')
+
     def test_worker_stage_is_translated_before_display(self):
         job = self.claim()
         self.w.event(self.wid, self.key, {'job_id': job['id'], 'lease': job['lease'],

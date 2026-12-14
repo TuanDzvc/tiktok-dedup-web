@@ -115,7 +115,7 @@ def ensure_dev_worker(repo, origin, authorization):
             temporary.replace(metadata)
         # Each child loads the current source; leave any running job untouched.
         _sync_worker_assets(Path(repo), root)
-        if existing and existing.get('manual_oauth') is False and _running(root) and not (state.get('job') or {}).get('running'):
+        if existing and existing.get('manual_recovery_code') is False and _running(root) and not (state.get('job') or {}).get('running'):
             (root / 'stop.flag').touch()
             stop_deadline = time.monotonic() + 10
             while _running(root) and time.monotonic() < stop_deadline:
@@ -132,9 +132,10 @@ def ensure_dev_worker(repo, origin, authorization):
         while time.monotonic() < deadline:
             state = _snapshot(origin, authorization)
             connected = next((w for w in state.get('workers', []) if w['id'] == wid and w.get('online') and not w.get('revoked')), None)
-            if connected and (connected.get('manual_oauth') or 'manual_oauth' not in connected):
+            if connected and (connected.get('manual_recovery_code') or 'manual_recovery_code' not in connected):
                 return {'success': True, 'worker_id': wid, 'name': 'PC dev (máy chủ)', 'online': True,
-                        'manual_oauth': connected.get('manual_oauth') is True}
+                        'manual_oauth': connected.get('manual_oauth') is True,
+                        'manual_recovery_code': connected.get('manual_recovery_code') is True}
             time.sleep(1)
         raise ValueError('PC dev chưa kết nối được hàng đợi. Bấm Bắt Đầu để thử lại; không cần mở BAT.')
 

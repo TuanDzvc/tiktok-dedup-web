@@ -52,7 +52,7 @@ if(-not $JobPath) {
                 if($children[$id].process.HasExited){Remove-Item -LiteralPath $children[$id].path -Force -ErrorAction SilentlyContinue;$children.Remove($id)}
             }
             try {
-                $reply=Api 'poll' @{name=$env:COMPUTERNAME;active=@($children.Keys);manual_oauth=$true}
+                $reply=Api 'poll' @{name=$env:COMPUTERNAME;active=@($children.Keys);manual_oauth=$true;manual_recovery_code=$true}
                 foreach($id in @($reply.cancel)) { if($children.ContainsKey($id)){Stop-OwnedProcess $children[$id].process} }
                 foreach($job in @($reply.jobs)) {
                     if($null -eq $job -or $children.ContainsKey([string]$job.id)){continue}
@@ -430,9 +430,11 @@ function Remove-OldRecoveryProof($Session,[string]$OldAddress,[string]$NewAddres
 }
 $browser=$null;$proxy=$null;$session=$null;$recoverySession=$null
 $manualOAuth=([string]$job.mode -eq 'manual_oauth')
+$manualRecoveryCode=([string]$job.mode -eq 'manual_recovery_code')
+$verifyOAuthAccount=$manualOAuth -or $manualRecoveryCode
 $authorizedEmail=''
 $acctEmailClean=([string]$job.account.email).Trim().ToLowerInvariant()
-if($acctEmailClean -and -not $manualOAuth){
+if($acctEmailClean -and -not $verifyOAuthAccount){
     $shaAcct=[Security.Cryptography.SHA256]::Create()
     $acctHash=([BitConverter]::ToString($shaAcct.ComputeHash([Text.Encoding]::UTF8.GetBytes($acctEmailClean)))).Replace('-','').ToLowerInvariant().Substring(0,24)
     $shaAcct.Dispose()
@@ -503,14 +505,14 @@ try {
         $rng=New-Object Security.Cryptography.RNGCryptoServiceProvider
         $bytes=New-Object byte[] 48;$rng.GetBytes($bytes);$verifier=[Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
         $bytes=New-Object byte[] 32;$rng.GetBytes($bytes);$oauthState=[Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
-        if($manualOAuth){
+        if($verifyOAuthAccount){
             $rng.GetBytes($bytes);$nonce=[Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
             $scopes+=' profile email'
         }
         $rng.Dispose()
         $sha=[Security.Cryptography.SHA256]::Create();$challenge=[Convert]::ToBase64String($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier))).TrimEnd('=').Replace('+','-').Replace('/','_');$sha.Dispose()
         $params=@{client_id=$job.client_id;redirect_uri='https://localhost';response_type='code';scope=$scopes;code_challenge=$challenge;code_challenge_method='S256';state=$oauthState;login_hint=$job.account.email;prompt='select_account'}
-        if($manualOAuth){$params['nonce']=$nonce;$params['prompt']='login'}
+        if($verifyOAuthAccount){$params['nonce']=$nonce;$params['prompt']='login'}
         $query=($params.GetEnumerator()|ForEach-Object {[Uri]::EscapeDataString($_.Key)+'='+[Uri]::EscapeDataString([string]$_.Value)}) -join '&'
     }
     $script:phase='microsoft_login'
@@ -550,7 +552,7 @@ try {
             if($proxyArgument){$tokenArgs['Proxy']=$proxyArgument.Substring('--proxy-server='.Length)}
             $tokens=Invoke-RestMethod @tokenArgs
             if(-not $tokens.refresh_token){throw 'Microsoft did not grant offline access'}
-            if($manualOAuth){
+            if($verifyOAuthAccount){
                 $failureCode='oauth_account_mismatch'
                 $idSegments=([string]$tokens.id_token).Split('.')
                 if($idSegments.Count -ne 3){throw 'Microsoft ID token missing'}
@@ -569,8 +571,8 @@ try {
             if($null -eq $mailCheck.value){throw 'Mail.Read verification failed'}
             $refresh=[string]$tokens.refresh_token;$ok=$true;break
         }
+        if($verifyOAuthAccount -and $browser.HasExited){$failureCode='browser_closed';throw 'Microsoft login window closed'}
         if($manualOAuth){
-            if($browser.HasExited){$failureCode='browser_closed';throw 'Microsoft login window closed'}
             Start-Sleep -Milliseconds 500
             continue
         }
@@ -594,6 +596,16 @@ try {
         $next=Button $p '^(next|sign in|continue|ti.p t.c|ti.p theo|dang nh.p|yes|accept|ch.p nh.n|c.)$'
         $codeBoxes=@(Code-Inputs $p)
         $codeInput=@($codeBoxes|Select-Object -First 1)[0]
+        if($manualRecoveryCode -and $codeInput -and $codeInput.id -notmatch 'proof-confirmation'){
+            if(-not $submitted.waiting_for_manual_code){
+                $submitted.waiting_for_manual_code=$true
+                $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
+                $null=Cdp $session 'Page.bringToFront'
+            }
+            Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n nh\u1eadp m\u00e3 x\u00e1c minh trong c\u1eeda s\u1ed5 Microsoft'))
+            Start-Sleep -Milliseconds 500;continue
+        }
+        $submitted.waiting_for_manual_code=$false
         $emailInput=@($p.inputs|Where-Object {$_.type -eq 'email' -or $_.id -in @('i0116','usernameEntry') -or $_.name -eq 'loginfmt' -or $_.label -match 'email,?\s*phone|email or phone'}|Select-Object -First 1)[0]
         $isManualChallenge=(-not $emailInput) -and ($body -match 'captcha|prove.*human|verify.*human|authenticator|approve.*request|add (?:a |your )?phone number|enter (?:a |your )?phone number|verify (?:your )?phone number')
         if($isManualChallenge){
@@ -725,7 +737,20 @@ try {
         }
         $sendCode=Button $p '(send.*code|email.*code|g.i m.)'
         $recoveryStep=([string][bool]$submitted.password)+'|'+$url.AbsolutePath+'|'+[string]$sendCode.text+'|'+(($p.inputs|ForEach-Object {$_.id}) -join ',')
-        if(($sendCode -or $codeInput -or $body -match 'security info|recovery|verify.*identity') -and -not $recoverySession){
+        if($manualRecoveryCode -and $sendCode -and -not $recoverySteps.ContainsKey($recoveryStep)){
+            $destinationLabel=if([string]$sendCode.text -match '@'){[string]$sendCode.text}else{[string]$p.body}
+            if(-not (Recovery-DestinationMatches $destinationLabel $recovery)){
+                Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n x\u00e1c nh\u1eadn \u0111\u00fang mail kh\u00f4i ph\u1ee5c tr\u00ean Microsoft'))
+                Start-Sleep -Milliseconds 500;continue
+            }
+            $proofInput=@($p.inputs|Where-Object {$_.type -in @('text','email')}|Select-Object -First 1)[0]
+            if($proofInput){Fill $session $proofInput $recovery}
+            $recoverySteps[$recoveryStep]=$true
+            Click $session $sendCode
+            Stage ([regex]::Unescape('\u0110\u00e3 y\u00eau c\u1ea7u Microsoft g\u1eedi m\u00e3 v\u00e0o mail kh\u00f4i ph\u1ee5c'))
+            Start-Sleep -Milliseconds 500;continue
+        }
+        if(-not $manualRecoveryCode -and ($sendCode -or $codeInput -or $body -match 'security info|recovery|verify.*identity') -and -not $recoverySession){
             if(-not $recovery){$recovery=([string]$job.account.email).Split('@')[0]+'@fviainboxes.com'}
             if($recovery -notmatch '@fviainboxes\.com$'){Stage ([regex]::Unescape('C\u1ea7n x\u00e1c minh b\u1eb1ng ph\u01b0\u01a1ng th\u1ee9c kh\u00f4i ph\u1ee5c \u0111\u00e3 c\u1ea5u h\u00ecnh trong tr\u00ecnh duy\u1ec7t'));Start-Sleep -Milliseconds 700;continue}
             Stage ([regex]::Unescape('\u0110ang m\u1edf h\u1ed9p th\u01b0 kh\u00f4i ph\u1ee5c tr\u00ean m\u00e1y kh\u00e1ch'))

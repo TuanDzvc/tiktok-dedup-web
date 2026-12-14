@@ -111,6 +111,7 @@ class ClientMailWorker:
                  'online':not row.get('revoked') and self.clock()-row.get('last_seen',0)<30,
                  'revoked':bool(row.get('revoked')), 'last_seen':row.get('last_seen',0),
                  'manual_oauth': row.get('manual_oauth') is True,
+                 'manual_recovery_code': row.get('manual_recovery_code') is True,
                  'created_at':row.get('created_at',0)}
                 for key,row in self.state.get('client_workers',{}).items()]
 
@@ -180,11 +181,13 @@ class ClientMailWorker:
             requested=set(payload.get('row_ids') or [])
             targets=[r for r in rows if (r['row_id'] in requested if requested else r.get('checked'))]
             mode=str(payload.get('mode') or 'ids').strip()
-            if mode == 'manual_oauth':
+            if mode in ('manual_oauth', 'manual_recovery_code'):
                 if len(requested) != 1 or len(targets) != 1:
                     raise ValueError('Chọn đúng một mail để đăng nhập tay.')
-                if not any(w['id'] == wid and w['manual_oauth'] for w in online):
-                    raise ValueError('Worker chưa hỗ trợ đăng nhập tay. Tải BAT mới hoặc mở lại worker PC dev.')
+                if not any(w['id'] == wid and w[mode] for w in online):
+                    raise ValueError('Worker chưa hỗ trợ chế độ này. Tải BAT mới hoặc mở lại worker PC dev.')
+                if mode == 'manual_recovery_code' and not all(str(targets[0].get(field) or '').strip() for field in ('password', 'recovery_email')):
+                    raise ValueError('Dòng mail cần đủ mật khẩu và mail khôi phục.')
             if mode=='retry_failed':
                 targets=[r for r in rows if r.get('status') not in ('OK','Đã đổi KP','Chờ chạy')]
             if not targets:raise ValueError('Tích chọn ít nhất một mail để chạy.')
@@ -211,10 +214,10 @@ class ClientMailWorker:
                 if proxies and not row.get('proxy'):row['proxy']=proxies[index%len(proxies)]
                 jid=secrets.token_hex(16)
                 job_entry={'id':jid,'batch_id':batch,'worker_id':wid,'folder':folder,'row_id':row['row_id'],
-                    'mode':mode if mode in _SECURITY_MODES or mode == 'manual_oauth' else 'oauth',
+                    'mode':mode if mode in _SECURITY_MODES or mode in ('manual_oauth', 'manual_recovery_code') else 'oauth',
                     'status':'queued','created_at':self.clock(),'last_seen':self.clock(),'lease':secrets.token_urlsafe(24),
                     'timeout':max(60,min(600,int(settings.get('timeout') or 240))),
-                    'show_browser':mode == 'manual_oauth' or bool(settings.get('show_browser',True))}
+                    'show_browser':mode in ('manual_oauth', 'manual_recovery_code') or bool(settings.get('show_browser',True))}
                 if mode in _SECURITY_MODES:
                     plan=security_plan[str(row['row_id'])]
                     if plan['new_recovery_email']:job_entry['new_recovery_email']=plan['new_recovery_email']
@@ -242,9 +245,9 @@ class ClientMailWorker:
             worker=self.authenticate(wid,token)
             worker['last_seen']=self.clock()
             worker['name']=str(body.get('name') or worker['name'])[:80]
-            manual_oauth = body.get('manual_oauth') is True
-            capability_changed = worker.get('manual_oauth') is not manual_oauth
-            worker['manual_oauth'] = manual_oauth
+            capabilities = {mode: body.get(mode) is True for mode in ('manual_oauth', 'manual_recovery_code')}
+            capability_changed = any(worker.get(mode) is not enabled for mode, enabled in capabilities.items())
+            worker.update(capabilities)
             jobs=self.state.get('client_jobs',{})
             active=set(body.get('active') or [])
             for jid in active:
@@ -256,7 +259,7 @@ class ClientMailWorker:
             for job in jobs.values():
                 if len(claimed)+running>=limit:break
                 if job['worker_id']!=wid or job['status']!='queued':continue
-                if job.get('mode') == 'manual_oauth' and not manual_oauth:
+                if job.get('mode') in capabilities and not capabilities[job['mode']]:
                     continue
                 row=self.service._find_row_unlocked(job['folder'],job['row_id'])
                 if row is None:job['status']='cancelled';continue
@@ -349,7 +352,7 @@ class ClientMailWorker:
                         row.update(status=reason,active_running=False)
                         job['status']='error'
                 elif body.get('ok') and 20<=len(token_value)<=16000:
-                    if job_mode == 'manual_oauth' and str(body.get('authorized_email') or '').strip().casefold() != str(row.get('email') or '').strip().casefold():
+                    if job_mode in ('manual_oauth', 'manual_recovery_code') and str(body.get('authorized_email') or '').strip().casefold() != str(row.get('email') or '').strip().casefold():
                         raise ValueError('Tài khoản Microsoft không khớp với mail đã chọn.')
                     verified,_ = self.verify_token(token_value,CLIENT_ID,row.get('proxy') or '')
                     if not verified:raise ValueError('Token chưa vượt qua kiểm tra đọc Mail.Read trên web.')
