@@ -514,14 +514,14 @@ class ReaderRouter:
         # Compatibility for old clients; neither preference can be turned off.
         return self.settings()
 
-    def _bridge(self,path,body=None):
+    def _bridge(self,path,body=None,*,timeout=None):
         cloud=os.getenv('IS_CLOUD','').lower() in ('1','true') or bool(os.getenv('RENDER'))
         if cloud:raise RuntimeError('Reader only runs on local PC')
         base=os.getenv('INDEPENDENT_READER_URL','http://127.0.0.1:8767').rstrip('/')
         keyfile=Path(os.getenv('INDEPENDENT_READER_KEY_FILE',str(READER_DIR/'.private/bridge-key.txt')))
         headers={'X-Reader-Key':keyfile.read_text('ascii').strip()}
         if body is None:return self.http.get(base+path,headers=headers,timeout=(2,4),allow_redirects=False)
-        return self.http.post(base+path,json=body,headers=headers,timeout=(2,85) if path.endswith(('/channel','/video','/profile')) else (2,5),allow_redirects=False)
+        return self.http.post(base+path,json=body,headers=headers,timeout=timeout or ((2,85) if path.endswith(('/channel','/video','/profile')) else (2,5)),allow_redirects=False)
 
     def engine_status(self):
         try:

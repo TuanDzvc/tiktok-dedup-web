@@ -33,7 +33,7 @@
         card.querySelector('[data-compare-date]').textContent = video.time
             ? dateFormat.format(video.time.seconds * 1000) + (video.time.inferred ? ' · theo ID video' : '')
             : 'Chưa xác định giờ đăng';
-        card.querySelector('[data-compare-desc]').textContent = video.desc || '';
+        card.querySelector('[data-compare-desc]').textContent = video.desc || 'Chưa có mô tả video';
         const image = card.querySelector('img');
         image.hidden = true;
         card.querySelector('[data-compare-placeholder]').hidden = false;
@@ -110,7 +110,7 @@
         loading.hidden = true;
         draw();
         if (!compareDialog.open) compareDialog.showModal();
-        if (right.username && right.cover && right.time && !right.time.inferred) return;
+        if (right.username && right.cover && right.desc && right.time && !right.time.inferred) return;
 
         loading.hidden = false;
         try {
