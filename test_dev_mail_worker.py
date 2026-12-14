@@ -18,7 +18,7 @@ class DevMailWorkerTests(unittest.TestCase):
             (root / 'config.bin').write_bytes(b'fixture-sealed')
             metadata = dev._metadata_path()
             metadata.parent.mkdir(parents=True)
-            metadata.write_text(json.dumps({'id': wid}))
+            metadata.write_text(json.dumps({'id': wid, 'origin': 'https://fixture.invalid'}))
             source = Path(temporary) / 'repo' / 'static'
             source.mkdir(parents=True)
             for name in ('mail_worker.ps1', 'mail_cdp_worker.cs'):
@@ -43,7 +43,7 @@ class DevMailWorkerTests(unittest.TestCase):
             with patch.object(dev, '_snapshot', side_effect=states), patch.object(dev, '_running', return_value=False), \
                  patch.object(dev.requests, 'post', return_value=response), \
                  patch.object(dev.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as protect, \
-                 patch.object(dev.subprocess, 'Popen') as launch:
+                 patch.object(dev.subprocess, 'Popen', return_value=SimpleNamespace(poll=lambda: None)) as launch:
                 result = dev.ensure_dev_worker(source.parent, 'https://fixture.invalid', 'Bearer fixture')
                 self.assertEqual(result['worker_id'], wid)
                 self.assertNotIn(key, repr(protect.call_args.args))
@@ -51,6 +51,36 @@ class DevMailWorkerTests(unittest.TestCase):
                 self.assertNotIn(key, dev._metadata_path().read_text())
                 self.assertNotIn('.bat', repr(launch.call_args))
                 self.assertIn('mail_worker.ps1', repr(launch.call_args))
+
+    def test_replaces_pair_when_queue_origin_changes(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {'LOCALAPPDATA': temporary}):
+            old_id, new_id = 'a' * 24, 'b' * 24
+            old_root = Path(temporary) / 'TikFlow' / 'MailWorker' / old_id
+            old_root.mkdir(parents=True)
+            (old_root / 'config.bin').write_bytes(b'old-pair')
+            metadata = dev._metadata_path()
+            metadata.parent.mkdir(parents=True)
+            metadata.write_text(json.dumps({'id': old_id, 'origin': 'https://old.invalid'}))
+            source = Path(temporary) / 'repo' / 'static'
+            source.mkdir(parents=True)
+            for name in ('mail_worker.ps1', 'mail_cdp_worker.cs'):
+                (source / name).write_text('fixture')
+            key = 'fixture-key-' * 4
+            response = SimpleNamespace(text=f'set "TF_MAIL_ID={new_id}"\nset "TF_MAIL_TOKEN={key}"', raise_for_status=lambda: None)
+            states = [{'workers': [{'id': old_id, 'online': True}]},
+                      {'workers': [{'id': new_id, 'online': True, 'progressive_oauth': True}]}]
+            with patch.object(dev, '_snapshot', side_effect=states), \
+                 patch.object(dev, '_running', side_effect=lambda root: root == old_root), \
+                 patch.object(dev.requests, 'post', return_value=response) as pair, \
+                 patch.object(dev, '_protect_json') as protect, \
+                 patch.object(dev.subprocess, 'Popen', return_value=SimpleNamespace(poll=lambda: None)):
+                result = dev.ensure_dev_worker(source.parent, 'https://new.invalid', 'Bearer fixture')
+            self.assertEqual(result['worker_id'], new_id)
+            self.assertTrue(result['progressive_oauth'])
+            self.assertEqual(pair.call_args.args[0], 'https://new.invalid/api/outlook-oauth/worker/download')
+            self.assertEqual(protect.call_args.args[1]['origin'], 'https://new.invalid')
+            self.assertEqual(json.loads(metadata.read_text()), {'id': new_id, 'origin': 'https://new.invalid'})
+            self.assertTrue((old_root / 'stop.flag').is_file())
 
     def test_dev_endpoint_requires_owner_and_local_windows_runtime(self):
         import server

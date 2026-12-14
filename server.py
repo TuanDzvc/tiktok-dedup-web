@@ -2516,6 +2516,8 @@ async def api_ensure_dev_mail_worker(req: Request):
     try:
         result = await run_in_threadpool(ensure_dev_worker, BASE_DIR, RENDER_SYNC_BASE, req.headers.get('authorization',''))
         return JSONResponse(content=result, headers={'Cache-Control':'no-store'})
+    except ValueError as exc:
+        return JSONResponse(status_code=503, content={'success':False,'error':str(exc)})
     except Exception:
         return JSONResponse(status_code=503, content={'success':False,'error':'Chưa khởi động được PC dev. Kiểm tra kết nối Render và thử lại; không cần mở BAT.'})
 

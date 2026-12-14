@@ -174,7 +174,7 @@
 
                             <div class="flex flex-wrap items-center gap-1.5">
                                 <button type="button" id="omBtnStart" disabled class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-emerald-400/50 text-xs font-extrabold text-white shadow transition">▶ Bắt Đầu</button>
-                                <button type="button" id="omBtnManualLogin" disabled class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:cursor-not-allowed border border-indigo-400/50 text-xs font-bold text-white transition" title="Tự điền từ bảng. Chờ bạn nhập phần còn thiếu và mã xác minh, rồi lưu OAuth2">Nhập mã KP bằng tay</button>
+                                <button type="button" id="omBtnManualLogin" disabled class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:cursor-not-allowed border border-indigo-400/50 text-xs font-bold text-white transition" title="Tự điền từ bảng. Chờ bạn nhập phần còn thiếu và mã xác minh, rồi lưu OAuth2">Đăng nhập tay</button>
                                 <button type="button" id="omBtnStop" disabled class="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:cursor-not-allowed border border-rose-400/50 text-xs font-extrabold text-white transition">⏹ Dừng Lại</button>
                                 <button type="button" id="omBtnRetryFailed" disabled class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:cursor-not-allowed border border-slate-500 text-xs font-bold text-slate-100 transition">↻ Chạy lại Lỗi</button>
                             </div>
@@ -300,6 +300,7 @@
     let omState = emptyMailState();
     let pollTimer = null;
     let startPending = false;
+    let startWarning = '';
     let importPending = false;
     let importRevision = 0;
     let loadingCodeIds = new Set();
@@ -423,7 +424,7 @@
             if (Array.isArray(snap.workers)) rememberWorker(workerSelect.value);
             byId('omRevokeWorker').disabled = !workerSelect.value || workerSelect.value === '__dev__';
             byId('omWorkerStatus').textContent = workerSelect.value === '__dev__'
-                ? 'Bấm Bắt Đầu để tự mở trình duyệt trên PC dev. Không cần tải hoặc mở BAT.'
+                ? 'Bấm Bắt Đầu hoặc Đăng nhập tay để mở trình duyệt trên PC dev.'
                 : workers.some(worker => worker.id === workerSelect.value && worker.online)
                 ? `Trình duyệt mở trên ${workers.find(worker => worker.id === workerSelect.value).name} · #${workerSelect.value.slice(0,6)}. Phiên mới nhất được đánh dấu trong danh sách.`
                 : 'Chưa kết nối máy chạy. Tải và mở .bat trong máy khách/máy ảo.';
@@ -460,7 +461,7 @@
         renderTable();
         renderProgressAndLogs();
         syncActionButtons();
-        showMailConnectionWarning(snap.connection_warning || '');
+        showMailConnectionWarning(startWarning || snap.connection_warning || '');
         setMailReadOnly(Boolean(snap.read_only));
         schedulePolling();
     }
@@ -945,32 +946,48 @@
     });
 
     async function startLogin(manual = false) {
+        if (startPending) return;
         const checkedIds = visibleRows().filter((r) => r.checked).map((r) => r.row_id);
-        if (manual && checkedIds.length !== 1) { toast('Tích chọn đúng một mail để nhập mã khôi phục bằng tay.'); return; }
+        if (manual && checkedIds.length !== 1) { toast('Tích chọn đúng một mail để đăng nhập tay.'); return; }
         if (!checkedIds.length) { toast('Tích chọn ít nhất một mail trong bảng để chạy.'); return; }
         if (!requireOnlineWorker()) return;
-        startPending = true; syncActionButtons();
+        const button = byId(manual ? 'omBtnManualLogin' : 'omBtnStart');
+        const label = button.textContent;
+        const selectedWorker = byId('omWorkerSelect').value;
+        startPending = true;
+        startWarning = '';
+        showMailConnectionWarning('');
+        button.textContent = 'Đang kết nối…';
+        syncActionButtons();
         try {
-            const isDev = byId('omWorkerSelect').value === '__dev__';
+            const isDev = selectedWorker === '__dev__';
             if (isDev) toast('Đang chuẩn bị trình duyệt trên PC dev…');
             const worker = isDev ? await omApi('dev-worker/ensure', {})
-                : (omState.workers || []).find(w => w.id === byId('omWorkerSelect').value);
+                : (omState.workers || []).find(w => w.id === selectedWorker);
             if (manual && !worker?.progressive_oauth) {
-                throw new Error(isDev ? 'PC dev chưa cập nhật worker nhập mã khôi phục.' : 'Tải và mở BAT Mail Worker mới trên máy khách để nhập mã khôi phục bằng tay.');
+                throw new Error(isDev ? 'PC dev chưa phản hồi với phiên bản hỗ trợ đăng nhập tay.' : 'Tải và mở BAT Mail Worker mới trên máy khách để đăng nhập tay.');
             }
             const workerId = isDev ? worker.worker_id : worker?.id;
+            button.textContent = 'Đang gửi lệnh…';
             const snap = await omApi('start', { mode: manual ? 'progressive_oauth' : 'ids', row_ids: checkedIds, settings: currentSettingsPayload(), worker_id: workerId });
             applySnapshot(snap, false);
             toast(manual ? 'Worker sẽ tự điền từ bảng và chờ bạn nhập phần còn thiếu trong cửa sổ Microsoft.'
                 : (isDev ? 'Đã bắt đầu chạy trên PC dev.' : 'Đã gửi lệnh chạy đến máy khách đã chọn.'));
         } catch (err) {
+            startWarning = err.message;
+            showMailConnectionWarning(startWarning);
             toast(err.message);
         }
-        finally { startPending = false; syncActionButtons(); }
+        finally {
+            button.textContent = label;
+            startPending = false;
+            syncActionButtons();
+        }
     }
     byId('omBtnStart')?.addEventListener('click', () => startLogin());
     byId('omBtnManualLogin')?.addEventListener('click', () => startLogin(true));
     byId('omWorkerSelect')?.addEventListener('change', () => {
+        startWarning = '';
         rememberWorker(byId('omWorkerSelect').value);
         syncActionButtons();
     });
@@ -1095,6 +1112,7 @@
         recoverySuffix = '';
         newPasswordSetting = '';
         startPending = false;
+        startWarning = '';
         if (importPending) {
             importPending = false;
             importRevision++;

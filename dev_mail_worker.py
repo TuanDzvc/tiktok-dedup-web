@@ -1,7 +1,7 @@
 """Start a managed Windows Mail worker on the development PC without a BAT.
 
 Render remains the queue owner. Credentials live only in the worker's DPAPI
-config; metadata contains a public worker id. Never execute downloaded scripts.
+config; metadata contains the worker id and server URL. Never execute downloaded scripts.
 """
 import hmac
 import json
@@ -85,9 +85,13 @@ def ensure_dev_worker(repo, origin, authorization):
     if os.name != 'nt':
         raise ValueError('PC dev cần chạy Windows để mở trình duyệt cục bộ.')
     with _LOCK:
+        origin = origin.rstrip('/')
         metadata = _metadata_path()
+        saved_origin = ''
         try:
-            wid = json.loads(metadata.read_text(encoding='utf-8'))['id']
+            saved = json.loads(metadata.read_text(encoding='utf-8'))
+            wid = saved['id']
+            saved_origin = str(saved.get('origin') or '').rstrip('/')
         except (OSError, ValueError, KeyError):
             wid = ''
         if not re.fullmatch(r'[a-f0-9]{24}', str(wid)):
@@ -96,7 +100,8 @@ def ensure_dev_worker(repo, origin, authorization):
         existing = next((w for w in state.get('workers', []) if w['id'] == wid and not w.get('revoked')), None)
         root = Path(os.environ['LOCALAPPDATA']) / 'TikFlow' / 'MailWorker' / (wid or 'unpaired')
         config = root / 'config.bin'
-        if not existing or not config.is_file():
+        if not existing or not config.is_file() or saved_origin != origin:
+            previous_root = root if wid else None
             response = requests.post(origin + '/api/outlook-oauth/worker/download', headers={'Authorization': authorization}, json={}, timeout=25)
             response.raise_for_status()
             # Read only the scoped pairing fields; never execute the BAT.
@@ -111,8 +116,11 @@ def ensure_dev_worker(repo, origin, authorization):
             _protect_json(config, {'origin': origin, 'id': wid, 'token': token_match.group(1)})
             metadata.parent.mkdir(parents=True, exist_ok=True)
             temporary = metadata.with_suffix('.tmp')
-            temporary.write_text(json.dumps({'id': wid}), encoding='utf-8')
+            temporary.write_text(json.dumps({'id': wid, 'origin': origin}), encoding='utf-8')
             temporary.replace(metadata)
+            if previous_root and _running(previous_root) and not any(previous_root.glob('job-*.bin')):
+                (previous_root / 'stop.flag').touch()
+            existing = None
         # Each child loads the current source; leave any running job untouched.
         _sync_worker_assets(Path(repo), root)
         if existing and existing.get('progressive_oauth') is False and _running(root) and not (state.get('job') or {}).get('running'):
@@ -122,17 +130,21 @@ def ensure_dev_worker(repo, origin, authorization):
                 time.sleep(0.2)
             if _running(root):
                 raise ValueError('Worker PC dev đang dừng. Hãy thử lại sau.')
+        process = None
         if not _running(root):
             (root / 'stop.flag').unlink(missing_ok=True)
-            subprocess.Popen(['powershell.exe', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+            process = subprocess.Popen(['powershell.exe', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass',
                 '-File', str(root / 'mail_worker.ps1'), '-ConfigPath', str(config)],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 creationflags=subprocess.CREATE_NO_WINDOW)
         deadline = time.monotonic() + 25
         while time.monotonic() < deadline:
+            if process is not None and process.poll() is not None and not _running(root):
+                raise ValueError('Worker PC dev đã thoát trước khi kết nối máy chủ.')
             state = _snapshot(origin, authorization)
             connected = next((w for w in state.get('workers', []) if w['id'] == wid and w.get('online') and not w.get('revoked')), None)
-            if connected and (connected.get('progressive_oauth') or 'progressive_oauth' not in connected):
+            fresh = process is None or existing is None or connected and connected.get('last_seen', 0) > existing.get('last_seen', 0)
+            if connected and fresh and (connected.get('progressive_oauth') or 'progressive_oauth' not in connected):
                 return {'success': True, 'worker_id': wid, 'name': 'PC dev (máy chủ)', 'online': True,
                         'manual_oauth': connected.get('manual_oauth') is True,
                         'manual_recovery_code': connected.get('manual_recovery_code') is True,
