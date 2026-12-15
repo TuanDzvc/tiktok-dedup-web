@@ -6,7 +6,7 @@ $ast=[System.Management.Automation.Language.Parser]::ParseFile($source,[ref]$nul
 if($parseErrors.Count){throw 'Full worker script does not parse in Windows PowerShell'}
 $workerBytes=[IO.File]::ReadAllBytes($source)
 if($workerBytes.Length -lt 3 -or [BitConverter]::ToString($workerBytes,0,3) -ne 'EF-BB-BF'){throw 'Worker needs its UTF-8 BOM for Windows PowerShell 5.1'}
-$names=@('Code-Inputs','Is-RecoveryMessage','Extract-RecoveryCode','Submit-RecoveryCode','Update-RecoveryCache','Recovery-Records','Button','Recovery-DestinationMatches','Find-FullRecoveryAddress','Newest-RecoveryRecord','Event','Stage','Heartbeat','Password-First','Password-Matches','Fill-Password','Recovery-RequestTime')
+$names=@('Code-Inputs','Is-RecoveryMessage','Extract-RecoveryCode','Submit-RecoveryCode','Update-RecoveryCache','Recovery-Records','Button','Recovery-DestinationMatches','Find-FullRecoveryAddress','Read-MicrosoftRecoveryAddress','Newest-RecoveryRecord','Event','Stage','Heartbeat','Password-First','Password-Matches','Fill-Password','Recovery-RequestTime')
 foreach($fn in $ast.FindAll({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $names},$true)){Invoke-Expression $fn.Extent.Text}
 function Assert($Condition,[string]$Message){if(-not $Condition){throw $Message}}
 $boxes=@(1..6|ForEach-Object {@{id='digit'+$_;name='';type='tel';max=1;label=''}})
@@ -178,4 +178,23 @@ $global:passwordValue='';$state=@{}
 $clicksBefore=$global:routeClicks.Count
 Assert (Password-First $null $form $state '') 'Missing account password must not advance'
 Assert ($global:routeClicks.Count -eq $clicksBefore) 'Clicked Next without a configured password'
-Write-Output 'PASS: six-box OTP, single-use subject, sender matching, safe extraction, delayed body retry and retained inbox'
+# The same Microsoft notice may appear twice after OAuth, before the security page.
+$script:noticeClicks=0
+$script:proofReads=0
+function Heartbeat {}
+function Probe($Session){
+    return @{url='https://privacynotice.account.microsoft.com/notice';buttons=@(@{text='OK'})}
+}
+function Click($Session,$Element){
+    Assert ($Element.text -ceq 'OK') 'Clicked the wrong control on the notice'
+    $script:noticeClicks++
+}
+function Evaluate($Session,[string]$Expression){
+    if($script:noticeClicks -lt 2){return @{notice=$true;rows=@()}}
+    $script:proofReads++
+    if($script:proofReads -eq 1){throw 'Navigation replaced the document'}
+    return @{rows=@(@{text="Send a code via email`nproof@example.com";emailMethod=$true})}
+}
+Assert ((Read-MicrosoftRecoveryAddress $null 'primary@example.com') -ceq 'proof@example.com') 'Failed to read proof after two notices and a navigation race'
+Assert ($script:noticeClicks -eq 2 -and $script:proofReads -ge 3) 'The recovery lookup did not wait for the new document'
+Write-Output 'PASS: recovery code routing and post-OAuth Microsoft notices'

@@ -321,17 +321,22 @@ function Find-FullRecoveryAddress($Rows,[string]$PrimaryAddress) {
 }
 function Read-MicrosoftRecoveryAddress($Session,[string]$PrimaryAddress) {
     $null=Cdp $Session 'Page.navigate' @{url='https://account.live.com/proofs/manage/'}
-    $expires=[DateTime]::UtcNow.AddSeconds(12)
+    $expires=[DateTime]::UtcNow.AddSeconds(35)
+    $noticeClicks=0
+    $nextNoticeClick=[DateTime]::MinValue
     $previous=''
     do {
         Heartbeat
+        try {
         $page=Evaluate $Session @'
 JSON.stringify((()=>{
     const empty = {rows: []};
+    if (location.protocol === 'https:' && location.hostname === 'privacynotice.account.microsoft.com' &&
+        /^\/notice\/?$/i.test(location.pathname)) return {notice:true, rows:[]};
     if (location.protocol !== 'https:' ||
         !['account.live.com','account.microsoft.com'].includes(location.hostname) ||
         !/^\/proofs\/manage(?:\/additional)?\/?$/i.test(location.pathname)) return empty;
-    const main = document.querySelector('main, [role=main]') || document.body;
+    const main = document.body;
     if (!main) return empty;
     const visible = element => {
         const box = element.getBoundingClientRect();
@@ -341,13 +346,25 @@ JSON.stringify((()=>{
     };
     const address = /[^\s@]+@[^\s@]+\.[^\s@]+/u;
     const emailMarker = '[data-proof-type="email" i], [data-method-type="email" i], [data-icon-name="mail" i], [data-icon-name="email" i], [data-testid*="email-proof" i], svg[data-icon="mail" i], svg[data-icon="envelope" i]';
-    const accordion = '[aria-expanded][aria-controls], summary';
+    const accordion = '[aria-expanded], summary';
     const rowSelector = 'tr, li, [role=row], [role=listitem]';
     const matches = new Map();
     const compactText = element => {
         const value = element.innerText?.trim();
         return value && value.length <= 360 && address.test(value) && visible(element) ? value : '';
     };
+    const proofLabel = /^(?:email(?:\s+(?:me\s+)?(?:a\s+)?(?:security\s+)?code)?|send\s+(?:me\s+)?(?:a\s+)?code\s+(?:by|via|to)\s+e-?mail|gửi\s+mã\s+qua\s+e-?mail|recovery email|alternate email)$/iu;
+    for (const element of main.querySelectorAll('span, div, p, label, button, [role=button]')) {
+        const label = (element.innerText || '').trim().replace(/\s+/g, ' ');
+        if (!proofLabel.test(label) || !visible(element)) continue;
+        for (let row = element, depth = 0; row && row !== main && depth < 6; row = row.parentElement, depth++) {
+            if (row.querySelectorAll(accordion).length > 1) break;
+            const value = compactText(row);
+            if (!value) continue;
+            matches.set(row, {text:value, emailMethod:true});
+            break;
+        }
+    }
     for (const expander of main.querySelectorAll(accordion)) {
         if (!visible(expander)) continue;
         let row = expander;
@@ -359,7 +376,7 @@ JSON.stringify((()=>{
                 sibling !== row && visible(sibling) && (sibling.matches(accordion) || sibling.querySelector(accordion)));
             const marker = row.matches(emailMarker) || row.querySelector(emailMarker) || value.includes('\uE715');
             // Repeated proof controls identify a verification row even without a localized label or icon.
-            matches.set(row, {text:value, emailMethod:Boolean(marker || peers)});
+            if (!matches.has(row)) matches.set(row, {text:value, emailMethod:Boolean(marker || peers)});
             break;
         }
     }
@@ -371,6 +388,29 @@ JSON.stringify((()=>{
     return {rows:[...matches.values()]};
 })())
 '@
+        if($page.notice){
+            $previous=''
+            if($noticeClicks -lt 2 -and [DateTime]::UtcNow -ge $nextNoticeClick){
+                $probe=Probe $Session
+                $noticeUrl=[Uri]$probe.url
+                if($noticeUrl.Scheme -eq 'https' -and $noticeUrl.Host -eq 'privacynotice.account.microsoft.com' -and $noticeUrl.AbsolutePath -match '^/notice/?$'){
+                    $ok=Button $probe '^(ok|okay|continue|tiếp tục|đồng ý)$'
+                    if($ok){
+                        Click $Session $ok
+                        $noticeClicks++
+                        $nextNoticeClick=[DateTime]::UtcNow.AddSeconds(2)
+                    }
+                }
+            }
+            Start-Sleep -Milliseconds 500
+            continue
+        }
+        }catch{
+            if($_.Exception -is [OperationCanceledException] -or $_.Exception -is [UnauthorizedAccessException]){throw}
+            $previous=''
+            Start-Sleep -Milliseconds 500
+            continue
+        }
         $address=Find-FullRecoveryAddress $page.rows $PrimaryAddress
         if($address -and $address -ceq $previous){return $address}
         $previous=$address
