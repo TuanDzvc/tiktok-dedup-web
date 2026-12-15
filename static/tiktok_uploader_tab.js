@@ -1199,7 +1199,10 @@
                                         <div id="tfSetComponents" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
                                         <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-[11px] text-slate-400">
                                             <span>Trên máy chủ tự động chạy sẵn. Chỉ tải .bat khi dùng trên máy khách khác:</span>
-                                            <button type="button" id="tfSetDownloadBat" class="tf-btn bg-emerald-700">⬇ Tải .bat cho máy khách</button>
+                                            <div class="flex flex-wrap gap-2">
+                                                <a href="/static/tikflow-test/TikFlow_Preset_Editor_With_Worker.zip" download class="tf-btn bg-indigo-700">⬇ Tải Render Engine</a>
+                                                <button type="button" id="tfSetDownloadBat" class="tf-btn bg-emerald-700">⬇ Tải .bat cho máy khách</button>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -2117,7 +2120,7 @@
         const browserReady = chromium?.required === false ? htBrowser?.installed : chromium?.installed;
         const browserInstall = chromium?.install_job;
         const installingBrowser = browserInstall?.status === 'running';
-        byId('tfRemoteOfflineBanner').classList.toggle('hidden', isHost || (online && Boolean(browserReady) && activeNav !== 'settings'));
+        byId('tfRemoteOfflineBanner').classList.toggle('hidden', isHost || online);
         byId('tfSetupAgentStatus').textContent = online ? 'Online' : 'Chưa kết nối';
         byId('tfSetupBrowserStatus').textContent = !online ? 'Chờ Web Agent Online'
             : installingBrowser ? (browserInstall.message || 'Đang tải…')
