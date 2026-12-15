@@ -6,7 +6,7 @@ $ast=[System.Management.Automation.Language.Parser]::ParseFile($source,[ref]$nul
 if($parseErrors.Count){throw 'Full worker script does not parse in Windows PowerShell'}
 $workerBytes=[IO.File]::ReadAllBytes($source)
 if($workerBytes.Length -lt 3 -or [BitConverter]::ToString($workerBytes,0,3) -ne 'EF-BB-BF'){throw 'Worker needs its UTF-8 BOM for Windows PowerShell 5.1'}
-$names=@('Code-Inputs','Is-RecoveryMessage','Extract-RecoveryCode','Submit-RecoveryCode','Update-RecoveryCache','Recovery-Records','Button','Recovery-DestinationMatches','Find-FullRecoveryAddress','Read-MicrosoftRecoveryAddress','Newest-RecoveryRecord','Event','Stage','Heartbeat','Password-First','Password-Matches','Fill-Password','Recovery-RequestTime')
+$names=@('Code-Inputs','Is-RecoveryMessage','Extract-RecoveryCode','Submit-RecoveryCode','Update-RecoveryCache','Recovery-Records','Button','Recovery-DestinationMatches','Find-FullRecoveryAddress','Is-MicrosoftAccountNotice','Advance-MicrosoftAccountNotice','Read-MicrosoftRecoveryAddress','Newest-RecoveryRecord','Event','Stage','Heartbeat','Password-First','Password-Matches','Fill-Password','Recovery-RequestTime')
 foreach($fn in $ast.FindAll({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $names},$true)){Invoke-Expression $fn.Extent.Text}
 function Assert($Condition,[string]$Message){if(-not $Condition){throw $Message}}
 $boxes=@(1..6|ForEach-Object {@{id='digit'+$_;name='';type='tel';max=1;label=''}})
@@ -189,6 +189,9 @@ function Click($Session,$Element){
     Assert ($Element.text -ceq 'OK') 'Clicked the wrong control on the notice'
     $script:noticeClicks++
 }
+$noticeState=@{clicks=0;nextClick=[DateTime]::MinValue}
+Advance-MicrosoftAccountNotice $null @{url='https://login.live.com/login.srf';buttons=@(@{text='OK'})} $noticeState
+Assert ($script:noticeClicks -eq 0) 'Login controls must be left alone by the notice handler'
 function Evaluate($Session,[string]$Expression){
     if($script:noticeClicks -lt 2){return @{notice=$true;rows=@()}}
     $script:proofReads++

@@ -319,11 +319,24 @@ function Find-FullRecoveryAddress($Rows,[string]$PrimaryAddress) {
     }
     return ''
 }
+function Is-MicrosoftAccountNotice($Url) {
+    return $Url.Scheme -eq 'https' -and $Url.Host -eq 'privacynotice.account.microsoft.com' -and $Url.AbsolutePath -match '^/notice/?$'
+}
+function Advance-MicrosoftAccountNotice($Session,$Probe,$State) {
+    if($State.clicks -ge 2 -or [DateTime]::UtcNow -lt $State.nextClick){return}
+    if(-not (Is-MicrosoftAccountNotice ([Uri]$Probe.url))){return}
+    $ok=Button $Probe '^(ok|okay|continue|tiếp tục|đồng ý)$'
+    if($ok){
+        Click $Session $ok
+        $State.clicks++
+        $State.nextClick=[DateTime]::UtcNow.AddSeconds(2)
+    }
+}
 function Read-MicrosoftRecoveryAddress($Session,[string]$PrimaryAddress) {
     $null=Cdp $Session 'Page.navigate' @{url='https://account.live.com/proofs/manage/'}
     $expires=[DateTime]::UtcNow.AddSeconds(35)
-    $noticeClicks=0
-    $nextNoticeClick=[DateTime]::MinValue
+    $noticeState=@{clicks=0;nextClick=[DateTime]::MinValue}
+    $noticeSeen=$false
     $previous=''
     do {
         Heartbeat
@@ -390,18 +403,12 @@ JSON.stringify((()=>{
 '@
         if($page.notice){
             $previous=''
-            if($noticeClicks -lt 2 -and [DateTime]::UtcNow -ge $nextNoticeClick){
-                $probe=Probe $Session
-                $noticeUrl=[Uri]$probe.url
-                if($noticeUrl.Scheme -eq 'https' -and $noticeUrl.Host -eq 'privacynotice.account.microsoft.com' -and $noticeUrl.AbsolutePath -match '^/notice/?$'){
-                    $ok=Button $probe '^(ok|okay|continue|tiếp tục|đồng ý)$'
-                    if($ok){
-                        Click $Session $ok
-                        $noticeClicks++
-                        $nextNoticeClick=[DateTime]::UtcNow.AddSeconds(2)
-                    }
-                }
+            if(-not $noticeSeen){
+                $noticeSeen=$true
+                $expires=[DateTime]::UtcNow.AddSeconds(60)
             }
+            Stage 'Đang xử lý thông báo tài khoản Microsoft. Nếu còn thấy nút OK, bạn có thể bấm để tiếp tục.'
+            Advance-MicrosoftAccountNotice $Session (Probe $Session) $noticeState
             Start-Sleep -Milliseconds 500
             continue
         }
@@ -661,6 +668,8 @@ try {
     $submitted=@{};$recoverySteps=@{};$callback='';$baseline=@{};$lastRecovery=[DateTime]::UtcNow.AddMinutes(-1);$codeRequested=[DateTime]::UtcNow;$manualRecovery=$false
     $rcState=@{addedNew=$false;navigatedAdd=$false;switchedToNew=$false;removeClicks=0;lastAction=[DateTime]::UtcNow.AddSeconds(-10)}
     $pwState=@{submitted=$false;submittedAt=[DateTime]::MinValue}
+    $loginNotice=@{clicks=0;nextClick=[DateTime]::MinValue}
+    $loginNoticeSeen=$false
     while([DateTime]::UtcNow -lt $deadline){
         Heartbeat
         foreach($event in ($session.DrainEventsJson()|ConvertFrom-Json)){
@@ -706,12 +715,26 @@ try {
             $ok=$true;break
         }
         if($verifyOAuthAccount -and $browser.HasExited){$failureCode='browser_closed';throw 'Microsoft login window closed'}
+        try{$p=Probe $session}catch{Start-Sleep -Milliseconds 400;continue}
+        $url=[Uri]$p.url
+        if(Is-MicrosoftAccountNotice $url){
+            if(-not $loginNoticeSeen){
+                $loginNoticeSeen=$true
+                $noticeDeadline=[DateTime]::UtcNow.AddSeconds(60)
+                if($noticeDeadline -gt $deadline){$deadline=$noticeDeadline}
+            }
+            Stage 'Đang xử lý thông báo tài khoản Microsoft. Nếu còn thấy nút OK, bạn có thể bấm để tiếp tục.'
+            try { Advance-MicrosoftAccountNotice $session $p $loginNotice }
+            catch {
+                if($_.Exception -is [OperationCanceledException] -or $_.Exception -is [UnauthorizedAccessException]){throw}
+            }
+            Start-Sleep -Milliseconds 500
+            continue
+        }
         if($manualOAuth){
             Start-Sleep -Milliseconds 500
             continue
         }
-        try{$p=Probe $session}catch{Start-Sleep -Milliseconds 400;continue}
-        $url=[Uri]$p.url
         if($url.Host -and $url.Host -notmatch '(^|\.)(live\.com|microsoftonline\.com|microsoft\.com)$'){throw 'Login left Microsoft domains'}
         $body=([string]$p.body).ToLowerInvariant()
         if($submitted.code -and $body -match "that code is incorrect|that code didn't work|code has expired|m\u00e3 \u0111\u00f3 kh\u00f4ng ch\u00ednh x\u00e1c|m\u00e3 \u0111\u00f3 kh\u00f4ng c\u00f3 t\u00e1c d\u1ee5ng"){
