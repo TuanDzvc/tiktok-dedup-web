@@ -4297,7 +4297,8 @@
                             <td class="px-2.5 py-2.5 text-center align-middle">${devicesHtml}</td>
                             <td class="px-2.5 py-2.5 text-center align-middle min-w-[150px] max-w-[210px]">
                                 <div class="line-clamp-2 whitespace-pre-line leading-snug text-white font-medium mx-auto">${escapeHtml(rawNote)}</div>
-                                ${u.username === 'tuandzvcc' ? '' : `<button type="button" aria-pressed="${Boolean(u.mail_access)}" title="${u.mail_access ? 'Bấm để thu hồi quyền Quản Lý Mail' : 'Cấp quyền Quản Lý Mail'}" onclick="setVipMailAccess('${escapeHtml(u.username)}', this)" class="mail-access-button mt-1 rounded border border-slate-600 px-2 py-0.5 text-xs hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60 text-slate-300">${u.mail_access ? '✓ Đã cấp Quản Lý Mail' : 'Cấp Quản Lý Mail'}</button>`}
+                                ${u.username === 'tuandzvcc' ? '' : `<button type="button" aria-pressed="${Boolean(u.mail_access)}" title="${u.mail_access ? 'Bấm để thu hồi quyền Quản Lý Mail' : 'Cấp quyền Quản Lý Mail'}" onclick="setVipFeatureAccess('${escapeHtml(u.username)}', this)" class="mail-access-button mt-1 rounded border border-slate-600 px-2 py-0.5 text-xs hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60 text-slate-300">${u.mail_access ? '✓ Đã cấp Quản Lý Mail' : 'Cấp Quản Lý Mail'}</button>`}
+                                ${u.role === 'admin' ? '' : `<button type="button" aria-pressed="${Boolean(u.uploader_access)}" title="${u.uploader_access ? 'Thu hồi quyền TikFlow Uploader' : 'Cấp quyền TikFlow Uploader'}" onclick="setVipFeatureAccess('${escapeHtml(u.username)}', this, 'uploader_access')" class="mail-access-button mt-1 rounded border border-slate-600 px-2 py-0.5 text-xs hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60 text-slate-300">${u.uploader_access ? '✓ Đã cấp TikFlow Uploader' : 'Cấp TikFlow Uploader'}</button>`}
                             </td>
                             <td class="px-2.5 py-2.5 text-center align-middle whitespace-nowrap">${actionsHtml}</td>
                         </tr>
@@ -4308,30 +4309,31 @@
             }
         }
 
-        async function setVipMailAccess(username, button) {
-            const mailAccess = button.getAttribute('aria-pressed') !== 'true';
+        async function setVipFeatureAccess(username, button, permission = 'mail_access') {
+            const feature = permission === 'uploader_access' ? 'TikFlow Uploader' : 'Quản Lý Mail';
+            const enabled = button.getAttribute('aria-pressed') !== 'true';
             const previousLabel = button.textContent;
             button.disabled = true;
-            button.textContent = mailAccess ? 'Đang cấp…' : 'Đang thu hồi…';
+            button.textContent = enabled ? 'Đang cấp…' : 'Đang thu hồi…';
             try {
                 const response = await fetch('/api/vip/admin/users', {
                     method: 'POST',
                     headers: { ...getDeviceHeaders(true), 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ username, mail_access: mailAccess })
+                    body: JSON.stringify({ username, [permission]: enabled })
                 });
                 const data = await response.json();
-                if (!response.ok || !data.success) throw new Error(data.error || 'Không cập nhật được quyền Quản Lý Mail.');
-                if (data.user?.mail_access !== mailAccess) {
-                    throw new Error('Máy chủ chưa xác nhận thay đổi quyền Quản Lý Mail.');
+                if (!response.ok || !data.success) throw new Error(data.error || `Không cập nhật được quyền ${feature}.`);
+                if (data.user?.[permission] !== enabled) {
+                    throw new Error(`Máy chủ chưa xác nhận thay đổi quyền ${feature}.`);
                 }
-                button.setAttribute('aria-pressed', String(mailAccess));
-                button.textContent = mailAccess ? '✓ Đã cấp Quản Lý Mail' : 'Cấp Quản Lý Mail';
-                button.title = mailAccess ? 'Bấm để thu hồi quyền Quản Lý Mail' : 'Cấp quyền Quản Lý Mail';
+                button.setAttribute('aria-pressed', String(enabled));
+                button.textContent = enabled ? `✓ Đã cấp ${feature}` : `Cấp ${feature}`;
+                button.title = enabled ? `Thu hồi quyền ${feature}` : `Cấp quyền ${feature}`;
                 if (currentVipUser?.username === username) {
                     currentVipUser = data.user;
                     renderVipNav();
                 }
-                showToast(mailAccess ? `Đã cấp Quản Lý Mail cho ${username}.` : `Đã thu hồi Quản Lý Mail của ${username}.`);
+                showToast(enabled ? `Đã cấp ${feature} cho ${username}.` : `Đã thu hồi ${feature} của ${username}.`);
             } catch (error) {
                 button.textContent = previousLabel;
                 showToast(error.message);
@@ -6845,9 +6847,19 @@
                 targetTab = 'youtube_monitor';
             } else if (tabName === 'outlook_mail' && getOutlookMailScope()) {
                 targetTab = 'outlook_mail';
+            } else if (tabName === 'tiktok_uploader' && (currentVipUser?.role === 'admin' || currentVipUser?.uploader_access === true)) {
+                targetTab = 'tiktok_uploader';
             }
             activeMainWorkspaceTab = targetTab;
+            if (currentVipUser?.role === 'admin' || currentVipUser?.uploader_access === true) {
+                const key = 'tikflow:last-uploader:' + currentVipUser.username;
+                try {
+                    if (targetTab === 'tiktok_uploader') sessionStorage.setItem(key, '1');
+                    else sessionStorage.removeItem(key);
+                } catch (_) {}
+            }
             if (targetTab !== 'youtube_monitor' && typeof closeYoutubeMonitorSettings === 'function') closeYoutubeMonitorSettings();
+            if (targetTab !== 'tiktok_uploader' && typeof pauseTikTokUploaderWorkspace === 'function') pauseTikTokUploaderWorkspace();
 
             const checkerWs = document.getElementById('checkerWorkspace');
             const accountWs = document.getElementById('accountCheckWorkspace');
@@ -6864,6 +6876,7 @@
             if (cgWs) cgWs.classList.toggle('hidden', targetTab !== 'channel_groups');
             document.getElementById('youtubeMonitorWorkspace')?.classList.toggle('hidden', targetTab !== 'youtube_monitor');
             document.getElementById('outlookMailWorkspace')?.classList.toggle('hidden', targetTab !== 'outlook_mail');
+            document.getElementById('tiktokUploaderWorkspace')?.classList.toggle('hidden', targetTab !== 'tiktok_uploader');
 
             const activeCls = 'px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 via-sky-600 to-blue-600 text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-cyan-500/25 flex items-center gap-2 transition whitespace-nowrap';
             const inactiveCls = 'px-5 py-2.5 rounded-xl bg-transparent hover:bg-slate-800/90 text-slate-300 hover:text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition whitespace-nowrap';
@@ -6895,6 +6908,20 @@
             }
             if (targetTab === 'outlook_mail' && canManageMail && typeof loadOutlookMailWorkspace === 'function') {
                 loadOutlookMailWorkspace();
+            }
+
+            const uploaderTab = document.getElementById('tabMainTikTokUploader');
+            const canUseUploader = currentVipUser?.role === 'admin' || currentVipUser?.uploader_access === true;
+            if (uploaderTab) {
+                uploaderTab.className = targetTab === 'tiktok_uploader' ? activeCls : inactiveCls;
+                uploaderTab.classList.toggle('hidden', !canUseUploader);
+            }
+            if (targetTab === 'tiktok_uploader' && canUseUploader && typeof loadTikTokUploaderWorkspace === 'function') {
+                loadTikTokUploaderWorkspace();
+            }
+            const floatSupport = document.getElementById('floatingSupportWidget');
+            if (floatSupport) {
+                floatSupport.classList.toggle('hidden', targetTab === 'tiktok_uploader');
             }
 
             if (typeof syncAccountWalletUI === 'function') syncAccountWalletUI();
@@ -7756,10 +7783,11 @@
                 updateCheckHistoryCounts();
                 syncAccountWalletUI();
                 updateAccountCheckInputCount();
-                if (activeMainWorkspaceTab === 'history' || activeMainWorkspaceTab === 'outlook_mail') {
+                if (activeMainWorkspaceTab === 'history' || activeMainWorkspaceTab === 'outlook_mail' || activeMainWorkspaceTab === 'tiktok_uploader') {
                     activeMainWorkspaceTab = 'checker';
                 }
                 if (typeof syncOutlookMailTabVisibility === 'function') syncOutlookMailTabVisibility();
+                if (typeof syncTikTokUploaderTabVisibility === 'function') syncTikTokUploaderTabVisibility();
                 switchMainWorkspaceTab(activeMainWorkspaceTab);
                 return;
             }
@@ -7772,6 +7800,9 @@
             }
             if (typeof syncOutlookMailTabVisibility === 'function') {
                 syncOutlookMailTabVisibility();
+            }
+            if (typeof syncTikTokUploaderTabVisibility === 'function') {
+                syncTikTokUploaderTabVisibility();
             }
             if (activeMainWorkspaceTab === 'outlook_mail' && !getOutlookMailScope()) {
                 switchMainWorkspaceTab('checker');
@@ -7786,6 +7817,13 @@
             updateCheckHistoryCounts();
             syncAccountWalletUI();
             updateAccountCheckInputCount();
+            if (activeMainWorkspaceTab === 'checker' && (currentVipUser.role === 'admin' || currentVipUser.uploader_access === true)) {
+                try {
+                    if (sessionStorage.getItem('tikflow:last-uploader:' + currentVipUser.username) === '1') {
+                        activeMainWorkspaceTab = 'tiktok_uploader';
+                    }
+                } catch (_) {}
+            }
             switchMainWorkspaceTab(activeMainWorkspaceTab);
         }
 
@@ -11420,6 +11458,6 @@
     <script src="/static/channel_groups_board.js?v=20261213_studio_steps"></script>
     <script src="/static/youtube_monitor.js?v=20261129_tooltips1"></script>
     <script src="/static/outlook_oauth_tab.js?v=20261214_mail_login_selection"></script>
-    <script src="/static/tiktok_uploader_tab.js?v=20261213_v123"></script>
+    <script src="/static/tiktok_uploader_tab.js?v=20261215_user_access"></script>
 </body>
 </html>

@@ -1675,10 +1675,12 @@ def _merge_sync_state_unlocked(remote: Dict[str, Any]) -> Dict[str, Any]:
             primary = lu if _user_record_timestamp(lu) >= _user_record_timestamp(ru) else ru
         chosen = json.loads(json.dumps(primary))
         if lu.get("created_at") == ru.get("created_at"):
-            mail_record = max((lu, ru), key=lambda user: int(user.get("mail_access_updated_at") or 0))
-            if mail_record.get("mail_access_updated_at"):
-                for key in ("mail_access", "mail_vault_id", "mail_access_updated_at"):
-                    chosen[key] = mail_record.get(key)
+            for feature in ("mail", "uploader"):
+                stamp = f"{feature}_access_updated_at"
+                permissions = max((lu, ru), key=lambda user: int(user.get(stamp) or 0))
+                if permissions.get(stamp):
+                    for key in (f"{feature}_access", f"{feature}_vault_id", stamp):
+                        chosen[key] = permissions.get(key)
         chosen["scan_count"] = max(int(lu.get("scan_count") or 0), int(ru.get("scan_count") or 0))
         chosen["account_check_count"] = max(int(lu.get("account_check_count") or 0), int(ru.get("account_check_count") or 0))
         if 'dedup_check_count' in lu or 'dedup_check_count' in ru:
@@ -2247,6 +2249,7 @@ def _public_vip_user(u: Dict[str, Any], blocked_map: Optional[Dict[str, Any]] = 
         "active": bool(u.get("active", True)),
         "mail_scope": _mail_vault_for_user(u),
         "mail_access": _is_strict_tuandzvcc(u) or u.get("mail_access") is True,
+        "uploader_access": bool(_uploader_owner_key(u)),
         "expires_at": int(u.get("expires_at") or 0),
         "note": str(u.get("note") or ""),
         "scan_count": int(u.get("scan_count") or 0),
@@ -2834,6 +2837,373 @@ async def api_youtube_monitor(req: Request, action: str):
             message = str(exc) if isinstance(exc, youtube_monitor.MonitorError) else 'Giá trị cấu hình không hợp lệ.'
             return JSONResponse(status_code=400, content={'success': False, 'error': message})
     return await run_in_threadpool(execute)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TIKFLOW AUTO UPLOADER — LOCAL BACKGROUND AGENT HUB (Admin testing; per-user ready)
+# ─────────────────────────────────────────────────────────────────────────────
+import uploader_agent_hub as _uploader_agent_hub_mod
+
+_UPLOADER_AGENT_HUB = _uploader_agent_hub_mod.UploaderAgentHub(
+    BASE_DIR / "uploader_agent_tokens.json"
+)
+_UPLOADER_AGENT_SPAWN_LOCK = threading.Lock()
+_UPLOADER_AGENT_LAST_SPAWN = 0.0
+
+
+def _require_uploader_user(req: Request) -> dict | None:
+    user = _extract_vip_user(req)
+    return user if _uploader_owner_key(user) else None
+
+
+def _uploader_owner_key(user: dict | None) -> str:
+    if not user or not user.get("active", True):
+        return ""
+    if user.get("role") == "admin":
+        return "__host_admin__"
+    username = str(user.get("username") or "").strip().lower()
+    vault_id = str(user.get("uploader_vault_id") or "")
+    if username and user.get("uploader_access") is True and re.fullmatch(r"[a-f0-9]{32}", vault_id):
+        return f"user:{username}:{vault_id}"
+    return ""
+
+
+def _uploader_owner_is_active(owner: str) -> bool:
+    if owner == "__host_admin__":
+        return True
+    kind, _, suffix = owner.partition(":")
+    username, _, _ = suffix.partition(":")
+    if kind != "user" or not username:
+        return False
+    with _VIP_LOCK:
+        return _uploader_owner_key(_load_vip_users_unlocked().get(username)) == owner
+
+
+def _resolve_uploader_worker(token: str, agent_id: str = "") -> str:
+    owner = _UPLOADER_AGENT_HUB.resolve_owner_by_token(token, agent_id)
+    return owner if owner and _uploader_owner_is_active(owner) else ""
+
+
+def _ensure_local_host_agent() -> bool:
+    """On the Windows host PC running server.py, auto-start web_agent.py without any .bat."""
+    global _UPLOADER_AGENT_LAST_SPAWN
+    if _is_cloud_runtime() or os.name != "nt":
+        return False
+    agent_script = BASE_DIR.parent / "tiktok_uploader_desktop" / "web_agent.py"
+    if not agent_script.is_file():
+        return False
+    with _UPLOADER_AGENT_SPAWN_LOCK:
+        now = time.time()
+        if now - _UPLOADER_AGENT_LAST_SPAWN < 12.0:
+            return False
+        # Already alive?
+        try:
+            r = requests.get("http://127.0.0.1:19988/health", timeout=0.6)
+            if r.ok and r.json().get("service") == "tikflow-web-agent":
+                return True
+        except Exception:
+            pass
+        _UPLOADER_AGENT_LAST_SPAWN = now
+        try:
+            rec = _UPLOADER_AGENT_HUB.get_or_create_token("__host_admin__", rotate=False)
+            port = int(os.environ.get("PORT") or 8000)
+            local_srv = f"http://127.0.0.1:{port}"
+            py_exe = Path(sys.executable)
+            pyw = py_exe.with_name("pythonw.exe")
+            runner = str(pyw if pyw.is_file() else py_exe)
+            subprocess.Popen(
+                [runner, str(agent_script), "--server", local_srv, "--token", rec["token"], "--tray"],
+                cwd=str(agent_script.parent),
+                creationflags=0x08000000 | 0x00000008,  # CREATE_NO_WINDOW | DETACHED_PROCESS
+                close_fds=True,
+            )
+            logger.info("[UploaderAgent] Auto-started local host agent (%s -> %s)", agent_script.name, local_srv)
+            return True
+        except Exception as exc:
+            logger.warning("[UploaderAgent] Failed to auto-start host agent: %s", exc)
+            return False
+
+
+@app.on_event("startup")
+def _startup_local_uploader_agent():
+    if not _is_cloud_runtime() and os.name == "nt":
+        threading.Thread(target=_ensure_local_host_agent, daemon=True, name="boot-uploader-agent").start()
+
+
+@app.get("/api/uploader-agent/state")
+async def api_uploader_agent_state(req: Request, agent_id: str = "", frames: int = 0):
+    user = _require_uploader_user(req)
+    if not user:
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Tài khoản chưa được cấp quyền TikFlow Uploader."})
+    owner = _uploader_owner_key(user)
+    data = _UPLOADER_AGENT_HUB.get_web_state(owner, agent_id=agent_id, want_frames=bool(frames))
+    data["is_host_pc"] = owner == "__host_admin__" and not _is_cloud_runtime() and os.name == "nt"
+    if not data.get("online") and data["is_host_pc"]:
+        threading.Thread(target=_ensure_local_host_agent, daemon=True).start()
+    return JSONResponse(content=data, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/uploader-agent/token")
+async def api_uploader_agent_token(req: Request):
+    user = _require_uploader_user(req)
+    if not user or user.get("role") != "admin":
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Chỉ admin được tạo token bộ chạy nền."})
+    body = {}
+    try:
+        raw = await req.body()
+        if raw:
+            body = json.loads(raw)
+    except Exception:
+        body = {}
+    rotate = bool(body.get("rotate"))
+    owner = _uploader_owner_key(user)
+    rec = _UPLOADER_AGENT_HUB.get_or_create_token(owner, rotate=rotate)
+    origin = str(req.base_url).rstrip("/")
+    return JSONResponse(
+        content={
+            "ok": True,
+            "owner": owner,
+            "token": rec["token"],
+            "server_url": origin,
+            "local_agent_port": 19988,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/api/uploader-agent/download-installer")
+async def api_uploader_agent_download_installer(req: Request):
+    user = _require_uploader_user(req)
+    if not user:
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Tài khoản chưa được cấp quyền tải Web Agent."})
+    body = {}
+    try:
+        raw = await req.body()
+        if raw:
+            body = json.loads(raw)
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Thông tin cài đặt phải là JSON object."})
+    package_dir = STATIC_DIR / "tikflow-test"
+    package_name = "TikFlow_Web_Agent.zip"
+    digest_file = package_dir / f"{package_name}.sha256"
+    if not ((package_dir / package_name).is_file() and digest_file.is_file()):
+        return JSONResponse(status_code=503, content={"ok": False, "error": "Bộ cài Web Agent chưa được phát hành."})
+    digest = digest_file.read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+        return JSONResponse(status_code=503, content={"ok": False, "error": "Bộ cài Web Agent thiếu mã kiểm tra hợp lệ."})
+    server_url = str(body.get("server_url") or "https://checktiktok.site").strip().rstrip("/")
+    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?", server_url):
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Địa chỉ web phải là một HTTPS origin."})
+    owner = _uploader_owner_key(user)
+    rec = _UPLOADER_AGENT_HUB.issue_device_token(owner)
+    bat_text = _uploader_agent_hub_mod.build_installer_bat(
+        server_url, rec["token"], autostart=bool(body.get("autostart", True)),
+        agent_id=rec["agent_id"], package_sha256=digest,
+        profile_scope="host-admin" if owner == "__host_admin__" else user["uploader_vault_id"],
+    )
+    return Response(
+        content=bat_text.encode("utf-8"),
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": 'attachment; filename="Cai_TikFlow_Web_Agent.bat"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.post("/api/uploader-agent/command")
+async def api_uploader_agent_command(req: Request):
+    user = _require_uploader_user(req)
+    if not user:
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Tài khoản chưa được cấp quyền TikFlow Uploader."})
+    try:
+        body = await req.json()
+        if not isinstance(body, dict):
+            raise ValueError()
+    except Exception:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Payload không hợp lệ."})
+    action = str(body.get("action") or "").strip()
+    if not action:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Thiếu action."})
+    payload = body.get("payload") if isinstance(body.get("payload"), dict) else {}
+    agent_id = str(body.get("agent_id") or "").strip()
+    default_wait = 120.0 if action == "pick_folder" else 30.0
+    wait_sec = float(body.get("wait_sec") if body.get("wait_sec") is not None else default_wait)
+    owner = _uploader_owner_key(user)
+    res = await _UPLOADER_AGENT_HUB.dispatch_command(owner, action, payload, agent_id=agent_id, wait_sec=wait_sec)
+    status_code = 200 if res.get("ok") else (503 if res.get("offline") else (504 if res.get("timeout") else 400))
+    return JSONResponse(status_code=status_code, content=res, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/uploader-agent/worker/poll")
+async def api_uploader_agent_worker_poll(req: Request):
+    token = (req.headers.get("x-agent-token") or "").strip()
+    try:
+        body = await req.json()
+    except Exception:
+        body = {}
+    agent_id = str(body.get("agent_id") or req.headers.get("x-agent-id") or "default").strip()
+    owner = _resolve_uploader_worker(token, agent_id)
+    if not owner:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Invalid agent token"})
+    hostname = str(body.get("hostname") or agent_id).strip()
+    wait_sec = float(body.get("wait_sec") or 12.0)
+    res = await _UPLOADER_AGENT_HUB.worker_poll(owner, agent_id, hostname=hostname, wait_sec=wait_sec)
+    return JSONResponse(content=res, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/uploader-agent/worker/snapshot")
+async def api_uploader_agent_worker_snapshot(req: Request):
+    token = (req.headers.get("x-agent-token") or "").strip()
+    try:
+        body = await req.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Invalid JSON"})
+    agent_id = str(body.get("agent_id") or req.headers.get("x-agent-id") or "default").strip()
+    owner = _resolve_uploader_worker(token, agent_id)
+    if not owner:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Invalid agent token"})
+    snapshot = body.get("snapshot")
+    if not isinstance(snapshot, dict):
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Invalid snapshot"})
+    _UPLOADER_AGENT_HUB.touch_and_update_snapshot(owner, agent_id, snapshot)
+    return JSONResponse(content={"ok": True}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/uploader-agent/worker/result")
+async def api_uploader_agent_worker_result(req: Request):
+    token = (req.headers.get("x-agent-token") or "").strip()
+    try:
+        body = await req.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Invalid JSON"})
+    agent_id = str(body.get("agent_id") or req.headers.get("x-agent-id") or "default").strip()
+    owner = _resolve_uploader_worker(token, agent_id)
+    if not owner:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Invalid agent token"})
+    cmd_id = str(body.get("command_id") or "").strip()
+    _UPLOADER_AGENT_HUB.post_command_result(
+        owner,
+        agent_id,
+        cmd_id,
+        ok=bool(body.get("ok")),
+        result=body.get("result"),
+        error=str(body.get("error") or ""),
+    )
+    return JSONResponse(content={"ok": True}, headers={"Cache-Control": "no-store"})
+
+
+_UPLOADER_LIVE_FRAMES: Dict[tuple, Dict[str, Any]] = {}
+_UPLOADER_FRAME_WAITERS: Dict[tuple, set] = {}
+
+
+@app.post("/api/uploader-agent/worker/frame/{channel_id}")
+async def api_uploader_agent_worker_frame_push(channel_id: str, req: Request):
+    token = (req.headers.get("x-agent-token") or "").strip()
+    owner = _resolve_uploader_worker(token, (req.headers.get("x-agent-id") or "").strip())
+    if not owner:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Invalid agent token"})
+    data = await req.body()
+    if not data:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Empty frame"})
+    key = (owner, str(channel_id or "").strip())
+    prev = _UPLOADER_LIVE_FRAMES.get(key)
+    seq = int(prev["seq"]) + 1 if prev else 1
+    _UPLOADER_LIVE_FRAMES[key] = {"data": data, "seq": seq, "ts": time.monotonic()}
+    waiters = _UPLOADER_FRAME_WAITERS.get(key)
+    if waiters:
+        for ev in list(waiters):
+            try:
+                ev.set()
+            except Exception:
+                pass
+    return JSONResponse(content={"ok": True, "seq": seq}, headers={"Cache-Control": "no-store"})
+
+
+@app.delete("/api/uploader-agent/worker/frame/{channel_id}")
+async def api_uploader_agent_worker_frame_clear(channel_id: str, req: Request):
+    token = (req.headers.get("x-agent-token") or "").strip()
+    owner = _resolve_uploader_worker(token, (req.headers.get("x-agent-id") or "").strip())
+    if not owner:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Invalid agent token"})
+    key = (owner, str(channel_id or "").strip())
+    _UPLOADER_LIVE_FRAMES.pop(key, None)
+    return JSONResponse(content={"ok": True}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/uploader-agent/stream/{channel_id}")
+async def api_uploader_agent_mjpeg_stream(channel_id: str, req: Request, token: str = ""):
+    user = _require_uploader_user(req)
+    if not user and token:
+        u = _verify_vip_token(token.strip())
+        if _uploader_owner_key(u):
+            user = u
+    if not user:
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Unauthorized"})
+    owner = _uploader_owner_key(user)
+    key = (owner, str(channel_id or "").strip())
+
+    async def _mjpeg_gen():
+        ev = asyncio.Event()
+        waiters = _UPLOADER_FRAME_WAITERS.setdefault(key, set())
+        waiters.add(ev)
+        last_seq = 0
+        try:
+            while True:
+                if await req.is_disconnected() or not _uploader_owner_is_active(owner):
+                    break
+                # Clear BEFORE reading/yielding. A push while the client consumes
+                # the JPEG must remain signalled rather than being erased below.
+                ev.clear()
+                rec = _UPLOADER_LIVE_FRAMES.get(key)
+                if rec and rec["seq"] != last_seq and (time.monotonic() - rec["ts"]) < 30.0:
+                    last_seq = rec["seq"]
+                    jpg = rec["data"]
+                    yield (
+                        b"--frame\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        + f"Content-Length: {len(jpg)}\r\n\r\n".encode("ascii")
+                        + jpg
+                        + b"\r\n"
+                    )
+                    continue
+                try:
+                    await asyncio.wait_for(ev.wait(), timeout=2.0)
+                except asyncio.TimeoutError:
+                    continue
+        finally:
+            waiters.discard(ev)
+            if not waiters:
+                _UPLOADER_FRAME_WAITERS.pop(key, None)
+
+    return StreamingResponse(
+        _mjpeg_gen(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0, no-transform",
+            "Pragma": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.get("/api/uploader-agent/worker/script")
+async def api_uploader_agent_worker_script(req: Request):
+    token = (req.headers.get("x-agent-token") or "").strip()
+    owner = _UPLOADER_AGENT_HUB.resolve_owner_by_token(token)
+    if not owner:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Invalid agent token"})
+    script_path = BASE_DIR.parent / "tiktok_uploader_desktop" / "web_agent.py"
+    if not script_path.is_file():
+        return JSONResponse(status_code=404, content={"ok": False, "error": "web_agent.py not found on server"})
+    return Response(
+        content=script_path.read_bytes(),
+        media_type="text/x-python; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
+
 
 @app.get("/favicon.ico", include_in_schema=False)
 def serve_favicon():
@@ -4133,6 +4503,9 @@ async def api_vip_admin_upsert_user(req: Request):
     mail_access = body.get("mail_access")
     if "mail_access" in body and not isinstance(mail_access, bool):
         return JSONResponse(status_code=400, content={"success": False, "error": "Quyền Quản Lý Mail phải là bật hoặc tắt."})
+    uploader_access = body.get("uploader_access")
+    if "uploader_access" in body and not isinstance(uploader_access, bool):
+        return JSONResponse(status_code=400, content={"success": False, "error": "Quyền TikFlow Uploader phải là bật hoặc tắt."})
 
     parsed_exp_date: Optional[int] = None
     if expires_date is not None and str(expires_date).strip() != "":
@@ -4232,6 +4605,11 @@ async def api_vip_admin_upsert_user(req: Request):
             if mail_access and not saved_record.get("mail_vault_id"):
                 saved_record["mail_vault_id"] = secrets.token_hex(16)
             saved_record["mail_access_updated_at"] = time.time_ns()
+        if uploader_access is not None and saved_record.get("role") != "admin":
+            saved_record["uploader_access"] = uploader_access
+            if uploader_access and not saved_record.get("uploader_vault_id"):
+                saved_record["uploader_vault_id"] = secrets.token_hex(16)
+            saved_record["uploader_access_updated_at"] = time.time_ns()
         saved_pub = _public_vip_user(saved_record, bmap, include_password=bool(existing))
         meta = _load_sync_meta_unlocked()
         if target_u in meta["deleted_users"]:
@@ -4319,6 +4697,7 @@ def _mask_internal_proxy_for_client(proxy_val: str) -> str:
 
 
 @app.post("/api/check")
+@app.post("/api/uploader-agent/compare-posts")
 async def api_check_channel(req: Request, background_tasks: BackgroundTasks):
     """
     API kiểm tra kênh TikTok và phân tích trùng lặp.
@@ -4377,6 +4756,15 @@ async def api_check_channel(req: Request, background_tasks: BackgroundTasks):
             )
 
     is_tuandzvcc = bool(vip_user and str(vip_user.get("username") or "").strip().lower() == "tuandzvcc")
+    uploader_comparison = req.url.path == "/api/uploader-agent/compare-posts"
+    if uploader_comparison and not _uploader_owner_key(vip_user):
+        return JSONResponse(status_code=403, content={"success": False, "error": "Tài khoản chưa được cấp quyền TikFlow Uploader."})
+    comparison_ids = body.get("comparison_ids") if uploader_comparison else None
+    if comparison_ids is not None and (
+        not isinstance(comparison_ids, list) or len(comparison_ids) > 50
+        or any(not isinstance(vid, str) or not re.fullmatch(r"[0-9]{15,24}", vid) for vid in comparison_ids)
+    ):
+        return JSONResponse(status_code=400, content={"success": False, "error": "Danh sách Aweme ID không hợp lệ."})
     if max_cursor > 0 and not is_tuandzvcc:
         return JSONResponse(
             status_code=403,
@@ -4420,11 +4808,12 @@ async def api_check_channel(req: Request, background_tasks: BackgroundTasks):
                     eff_sec_uid = acc_entry["account"]["sec_uid"]
 
         # Ghi nhận người dùng kiểm tra ngầm về đúng trang tính Google Sheet theo tài khoản đã đăng ký (lần quét đầu max_cursor == 0)
-        if max_cursor == 0:
+        if max_cursor == 0 and not uploader_comparison:
             client_ip = get_client_ip(req)
             if clean_user:
                 record_user_check_async(clean_user, client_ip, account=checked_username, device_id=dev_id)
 
+        read_started = time.perf_counter()
         res_scan = await asyncio.to_thread(
             dedup_provider.ROUTER.check,
             fetch_channel_info_and_posts,
@@ -4437,6 +4826,7 @@ async def api_check_channel(req: Request, background_tasks: BackgroundTasks):
             allow_paid_groupid=allow_paid_dedup,
             allow_tool_self_cookies=is_tuandzvcc,
         )
+        read_ms = round((time.perf_counter() - read_started) * 1000)
 
         internal_cost = res_scan.pop("_internal_cost", None) if isinstance(res_scan, dict) else None
         if checked_username and max_cursor == 0 and dedup_locked:
@@ -4447,7 +4837,7 @@ async def api_check_channel(req: Request, background_tasks: BackgroundTasks):
                     record_dedup_blocked(usage_user)
                     _save_vip_users_unlocked(usage_users)
         if isinstance(res_scan, dict) and res_scan.get("success"):
-            if checked_username and max_cursor == 0 and not dedup_locked:
+            if checked_username and max_cursor == 0 and not dedup_locked and not uploader_comparison:
                 with _VIP_LOCK:
                     usage_users = _load_vip_users_unlocked()
                     usage_user = usage_users.get(checked_username)
@@ -4461,7 +4851,7 @@ async def api_check_channel(req: Request, background_tasks: BackgroundTasks):
                 res_scan["vip_mode"] = True
                 res_scan["dedup_locked"] = False
                 cost_obj = internal_cost if isinstance(internal_cost, dict) else {}
-                if is_admin_user and (cost_obj.get("api_calls") or (res_scan.get("reader_provider") or {}).get("fallback")):
+                if is_admin_user and not uploader_comparison and (cost_obj.get("api_calls") or (res_scan.get("reader_provider") or {}).get("fallback")):
                     c_usd = round(float(cost_obj.get("cost_usd") or 0.0), 4)
                     c_calls = int(cost_obj.get("api_calls") or 0)
                     c_cached = int(cost_obj.get("cached_hits") or 0)
@@ -4506,7 +4896,7 @@ async def api_check_channel(req: Request, background_tasks: BackgroundTasks):
                     res_scan["stats_summary"]["clean_count"] = 0
 
             # Lưu lịch sử check riêng cho tài khoản đã đăng nhập (chỉ khi không bị khóa VIP; khách không đăng nhập sẽ không lưu)
-            if vip_user and checked_username and not dedup_locked:
+            if vip_user and checked_username and not dedup_locked and not uploader_comparison:
                 try:
                     _record_check_history_for_user(
                         checked_username,
@@ -4517,6 +4907,27 @@ async def api_check_channel(req: Request, background_tasks: BackgroundTasks):
                 except Exception as e_hist:
                     logger.warning(f"[CheckHistory] Lỗi ghi lịch sử check: {e_hist}")
 
+        if uploader_comparison and isinstance(res_scan, dict):
+            res_scan["uploader_comparison"] = True
+            res_scan["comparison_read_ms"] = read_ms
+            if comparison_ids is None:
+                return res_scan
+            requested = set(comparison_ids)
+            res_scan["list"] = [v for v in (res_scan.get("list") or []) if str(v.get("aweme_id")) in requested]
+            missing = [{"aweme_id": vid} for vid in sorted(requested - {str(v["aweme_id"]) for v in res_scan["list"]})]
+            if missing and is_admin_user and not dedup_locked:
+                try:
+                    await asyncio.to_thread(
+                        core_dedup.sync_items_tikhub_groupid,
+                        missing,
+                        core_dedup._load_tiktokmanager_cache(),
+                        unique_id=clean_user,
+                    )
+                except Exception as exc:
+                    logger.warning("[Uploader] Lỗi đối chiếu Aweme ID: %s", exc)
+                res_scan["list"].extend(
+                    dict(v, _group_id_only=True) for v in missing if v.get("group_id") or v.get("is_nff_or_nr")
+                )
         return res_scan
 
     if charge_dedup_balance and checked_username:
