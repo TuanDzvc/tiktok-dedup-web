@@ -1214,7 +1214,7 @@
           ? shownVids.map((v, idx) => `<tr class="hover:bg-slate-800/45 transition ${v.is_dup ? 'bg-rose-950/15' : ''}">${buildVideoTableRowHtml(v, idx, allVids, '', h)}</tr>`).join('')
           : '';
         bodyAreaHtml = `
-          <div class="overflow-x-auto">
+          <div class="min-w-full">
             <table class="tt-cg-modal-table w-full text-left text-xs border-collapse">
               <thead class="bg-dark-950/95 text-slate-300 uppercase tracking-wider font-bold border-b border-slate-800 text-[11px] sticky top-0 z-20">
                 <tr>
@@ -1351,7 +1351,7 @@
 
       <!-- Nội dung cuộn độc lập (giữ nguyên bảng bên dưới và làm mờ khi đang Quét lại) -->
       <div class="relative flex-1 min-h-0 grid [grid-template-rows:minmax(0,auto)] bg-dark-950/60 overflow-hidden">
-        <div class="tt-cg-modal-scroll col-start-1 row-start-1 min-h-0 ${state.detailLoading ? 'overflow-hidden pointer-events-none select-none tt-cg-blur-underlay' : 'overflow-y-auto'} custom-scrollbar">
+        <div class="tt-cg-modal-scroll col-start-1 row-start-1 min-h-0 ${state.detailLoading ? 'overflow-hidden pointer-events-none select-none tt-cg-blur-underlay' : 'overflow-auto'} custom-scrollbar">
           ${bodyAreaHtml}
         </div>
         ${scanningOverlayHtml}
