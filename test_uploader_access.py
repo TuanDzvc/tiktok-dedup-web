@@ -48,5 +48,9 @@ class UploaderAccessTests(unittest.IsolatedAsyncioTestCase):
             package_sha256="b" * 64, profile_scope="c" * 32,
         )
         self.assertIn('set "TFWA_SCOPE=' + 'c' * 32 + '"', script)
+        self.assertIn(r'set "TFWA_APP=%TFWA_BASE%\app"', script)
+        self.assertIn(r'set "TFWA_ZIP=%TFWA_STAGE%\agent.zip"', script)
+        self.assertIn(r'if exist "%TFWA_BASE%\agent_config.json" goto wrong_profile', script)
+        self.assertTrue(all(character.isprintable() for line in script.split('\r\n') for character in line))
         self.assertLess(script.index('findstr /x /l'), script.index('move "%TFWA_APP%"'))
         self.assertIn('if exist "%APPDATA%\TikFlowUploader\." goto wrong_profile', script)
