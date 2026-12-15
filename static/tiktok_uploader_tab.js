@@ -601,14 +601,37 @@
 
                     <!-- RIGHT MAIN WORKSPACE -->
                     <div class="flex-1 min-w-0 bg-[#141118] p-2.5 flex flex-col gap-2.5">
-                        <!-- Remote PC offline banner (HIDDEN on host PC because host PC auto-starts!) -->
-                        <div id="tfRemoteOfflineBanner" class="hidden rounded-xl border border-amber-500/60 bg-amber-950/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100">
-                            <div>
-                                <div class="font-extrabold text-amber-300">Chưa kết nối Bộ Chạy Nền trên máy khách</div>
-                                <div class="text-slate-300 text-[11px] mt-0.5">Nếu bạn đang dùng trên máy tính khác không phải máy chủ, hãy tải &amp; mở file .bat để liên kết HT Browser và bộ render.</div>
-                            </div>
-                            <button type="button" id="tfBannerDownloadBat" class="tf-btn bg-gradient-to-r from-emerald-600 to-teal-600">⬇ Tải Bộ Chạy Nền (.bat)</button>
-                        </div>
+                        <section id="tfRemoteOfflineBanner" class="hidden rounded-xl border border-cyan-500/40 bg-[#131424] p-4 space-y-3 text-xs text-slate-300" aria-labelledby="tfClientSetupTitle">
+                            <h2 id="tfClientSetupTitle" class="font-extrabold text-sm text-cyan-300">Cài đặt TikFlow trên máy khách</h2>
+                            <p>Tải và chạy các thành phần trên PC Windows dùng để upload. Nếu đang thử tài khoản khách trên máy dev, dùng Windows Sandbox hoặc tài khoản Windows riêng.</p>
+                            <ol class="grid grid-cols-1 lg:grid-cols-2 gap-2 list-none">
+                                <li class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 space-y-2">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <h3 class="font-extrabold text-white">1. Web Agent</h3>
+                                        <span id="tfSetupAgentStatus" class="font-bold text-cyan-300" aria-live="polite"></span>
+                                    </div>
+                                    <p>Tải và chạy file BAT của tài khoản này. BAT tải bộ Agent (127 MB) và ghép máy với tài khoản. Khi máy báo <strong>Online</strong>, giữ Agent chạy nền để sử dụng Uploader.</p>
+                                    <div id="tfSetupDownloadAgent"><button type="button" id="tfBannerDownloadBat" class="tf-btn bg-emerald-700">⬇ Tải Web Agent (.bat)</button></div>
+                                </li>
+                                <li class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 space-y-2">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <h3 class="font-extrabold text-white">2. Fingerprint Chromium và ChromeDriver</h3>
+                                        <span id="tfSetupBrowserStatus" class="font-bold text-cyan-300" aria-live="polite"></span>
+                                    </div>
+                                    <p>Khi máy báo Online, chọn đúng máy rồi bấm <strong>Tải Chromium</strong>. Agent cài cả Chromium v150 và ChromeDriver (khoảng 213 MB). Máy khách mới không cần cài HT Browser.</p>
+                                    <button type="button" id="tfSetupInstallBrowser" disabled class="tf-btn bg-cyan-700 disabled:opacity-50 disabled:cursor-not-allowed">⬇ Tải Chromium</button>
+                                </li>
+                                <li class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 space-y-2">
+                                    <h3 class="font-extrabold text-white">3. Đăng nhập TikTok và thử upload</h3>
+                                    <p>Trong <strong>Dashboard</strong>, thêm kênh, bấm <strong>Mở</strong> cạnh kênh và đăng nhập TikTok trên máy khách. Sau đó chọn thư mục có video trên máy đó và thử upload.</p>
+                                </li>
+                                <li class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 space-y-2">
+                                    <h3 class="font-extrabold text-white">Nếu cần tải nguồn hoặc render</h3>
+                                    <p>Agent có sẵn yt-dlp để tải nguồn YouTube. Cài thêm FFmpeg/FFprobe để ghép âm thanh và video. Nếu cần render, cài thêm TikFlow Preset Editor có Render Worker Native D3D.</p>
+                                    <a href="/static/tikflow-test/index.html" target="_blank" rel="noopener noreferrer" class="inline-block font-bold text-cyan-300 hover:text-white">Hướng dẫn và bộ cài render ↗</a>
+                                </li>
+                            </ol>
+                        </section>
 
                         <!-- EXACT 6 SUMMARY STAT CARDS (Dashboard & Thống kê) -->
                         <div id="tfSummaryCards" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
@@ -2071,8 +2094,20 @@
                 pill.textContent = '● Máy khách chưa kết nối';
             }
         }
-        // Only show .bat banner if NOT on host PC and offline
-        byId('tfRemoteOfflineBanner')?.classList.toggle('hidden', online || isHost);
+        const chromium = snap?.components?.find(component => component.id === 'chromium');
+        const htBrowser = snap?.components?.find(component => component.id === 'ht_browser');
+        const browserReady = chromium?.required === false ? htBrowser?.installed : chromium?.installed;
+        const browserInstall = chromium?.install_job;
+        const installingBrowser = browserInstall?.status === 'running';
+        byId('tfRemoteOfflineBanner').classList.toggle('hidden', isHost || (online && Boolean(browserReady)));
+        byId('tfSetupAgentStatus').textContent = online ? 'Online' : 'Chưa kết nối';
+        byId('tfSetupBrowserStatus').textContent = !online ? 'Chờ Web Agent Online'
+            : installingBrowser ? (browserInstall.message || 'Đang tải…')
+            : browserInstall?.status === 'error' ? (browserInstall.message || 'Cài đặt lỗi. Hãy thử lại.')
+            : !snap ? 'Đang kiểm tra máy'
+            : browserReady ? 'Đã sẵn sàng' : 'Chưa cài';
+        byId('tfSetupInstallBrowser').disabled = !online || !chromium?.can_install || Boolean(browserReady) || installingBrowser;
+        byId('tfSetupDownloadAgent').classList.toggle('hidden', online);
 
         if (!snap) return;
         reportCheckCompletions(snap);
@@ -5451,6 +5486,18 @@
     });
     byId('tfSidebarMonitorBtn')?.addEventListener('click', () => openUploadMonitorModal());
     byId('tfBannerDownloadBat')?.addEventListener('click', downloadBatInstaller);
+    byId('tfSetupInstallBrowser')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+            await apiCmd('install_component', { component_id: 'chromium' });
+            toast('Đang tải Chromium và ChromeDriver trên máy đã chọn…', 'info');
+            await refreshState();
+        } catch (error) {
+            button.disabled = false;
+            toast(error.message, 'error');
+        }
+    });
     byId('tfSetDownloadBat')?.addEventListener('click', downloadBatInstaller);
 
     byId('tfTopPiaBtn')?.addEventListener('click', openProxyModal);
