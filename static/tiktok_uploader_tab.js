@@ -6,7 +6,7 @@
     const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const byId = (id) => document.getElementById(id);
     const fmtNum = (n) => Number(n || 0).toLocaleString('en-US');
-    const renderEngineDownload = '/static/tikflow-test/TikFlow_Preset_Editor_With_Worker.zip';
+    const renderEngineDownload = '/static/tikflow-test/Setup_TikFlow_Render_Engine.exe';
     const clientChromiumVersion = '150.0.7871.186';
 
     function isClientChromium(snap) {
@@ -662,8 +662,8 @@
                                         <h3 class="font-extrabold text-white">Render Engine</h3>
                                         <span id="tfSetupRenderStatus" class="font-bold text-cyan-300" aria-live="polite"></span>
                                     </div>
-                                    <p>Nếu cần render trên máy khách, tải TikFlow Preset Editor kèm Render Worker Native D3D (245,4 MB). Giải nén vào <code>%LOCALAPPDATA%&#92;TikFlowPresetEditor&#92;app</code> sao cho file EXE và thư mục <code>_internal</code> nằm ngay trong <code>app</code>.</p>
-                                    <a href="${renderEngineDownload}" download class="tf-btn bg-indigo-700">⬇ Tải Render Engine</a>
+                                    <p>Tải và chạy bộ cài trên máy chạy Web Agent. Bộ cài tự tải Render Engine Native D3D (245 MB) và cài vào đúng thư mục.</p>
+                                    <a href="${renderEngineDownload}" download class="tf-btn bg-indigo-700">⬇ Tải Setup Render Engine</a>
                                 </li>
                                 <li class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 space-y-2">
                                     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -4675,13 +4675,16 @@
             compBox.innerHTML = components.map((c) => {
                 const job = c.install_job;
                 const running = job && job.status === 'running';
+                const description = c.id === 'render_engine'
+                    ? 'Tải và chạy Setup trên máy chạy Web Agent để tự cài Render Engine.'
+                    : c.description;
                 let action = '<span class="text-rose-300">Thiếu</span>';
                 if (running) {
                     action = `<span class="text-cyan-300 font-bold">${job.progress || 0}%</span>`;
                 } else if (c.installed) {
                     action = '<span class="text-emerald-300 font-bold">✅ Đã có</span>';
                 } else if (c.id === 'render_engine') {
-                    action = `<a href="${renderEngineDownload}" download aria-label="Tải Render Engine" class="tf-btn bg-amber-600">⬇ Tải</a>`;
+                    action = `<a href="${renderEngineDownload}" download aria-label="Tải Setup Render Engine" class="tf-btn bg-amber-600">⬇ Tải Setup</a>`;
                 } else if (c.can_install) {
                     action = `<button type="button" data-tf-install-comp="${esc(c.id)}" class="tf-btn bg-amber-600">⬇ Tải</button>`;
                 }
@@ -4691,7 +4694,7 @@
                             <span class="font-extrabold text-white">${esc(c.name)}</span>
                             ${action}
                         </div>
-                        <div class="text-[10px] text-slate-400 truncate mt-1" title="${esc(c.path || c.description)}">${esc(running ? job.message : (c.path || c.description))}</div>
+                        <div class="text-[10px] text-slate-400 truncate mt-1" title="${esc(c.path || description)}">${esc(running ? job.message : (c.path || description))}</div>
                     </div>
                 `;
             }).join('');
