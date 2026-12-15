@@ -4650,7 +4650,10 @@
 
         const compBox = byId('tfSetComponents');
         if (compBox) {
-            compBox.innerHTML = (snap.components || []).map((c) => {
+            const agentId = latestState?.selected_agent_id || snap.machine?.agent_id || '';
+            const showHostBrowser = latestState?.is_host_pc && !agentId.startsWith('pc-');
+            const components = (snap.components || []).filter(c => c.id !== 'ht_browser' || showHostBrowser);
+            compBox.innerHTML = components.map((c) => {
                 const job = c.install_job;
                 const running = job && job.status === 'running';
                 return `
