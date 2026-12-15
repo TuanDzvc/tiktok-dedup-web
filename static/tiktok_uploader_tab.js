@@ -1990,7 +1990,7 @@
             const blob = await res.blob();
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
-            a.href = url; a.download = 'Cai_TikFlow_Web_Agent.bat';
+            a.href = url; a.download = 'Cai_TikFlow_Web_Agent_v2.bat';
             document.body.appendChild(a); a.click(); a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 4000);
             toast('Đã tải file cài Web Agent cho PC này. Chỉ gửi file cho đúng máy cần ghép nối.', 'success');
