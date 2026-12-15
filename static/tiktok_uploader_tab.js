@@ -618,7 +618,7 @@
                                         <h3 class="font-extrabold text-white">2. Fingerprint Chromium và ChromeDriver</h3>
                                         <span id="tfSetupBrowserStatus" class="font-bold text-cyan-300" aria-live="polite"></span>
                                     </div>
-                                    <p>Khi máy báo Online, chọn đúng máy rồi bấm <strong>Tải Chromium</strong>. Agent cài cả Chromium v150 và ChromeDriver (khoảng 213 MB). Máy khách mới không cần cài HT Browser.</p>
+                                    <p>Khi máy báo Online, chọn đúng máy rồi bấm <strong>Tải Chromium</strong>. Agent cài cả Chromium v150 và ChromeDriver (khoảng 213 MB).</p>
                                     <button type="button" id="tfSetupInstallBrowser" disabled class="tf-btn bg-cyan-700 disabled:opacity-50 disabled:cursor-not-allowed">⬇ Tải Chromium</button>
                                 </li>
                                 <li class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 space-y-2">
@@ -626,9 +626,27 @@
                                     <p>Trong <strong>Dashboard</strong>, thêm kênh, bấm <strong>Mở</strong> cạnh kênh và đăng nhập TikTok trên máy khách. Sau đó chọn thư mục có video trên máy đó và thử upload.</p>
                                 </li>
                                 <li class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 space-y-2">
-                                    <h3 class="font-extrabold text-white">Nếu cần tải nguồn hoặc render</h3>
-                                    <p>Agent có sẵn yt-dlp để tải nguồn YouTube. Cài thêm FFmpeg/FFprobe để ghép âm thanh và video. Nếu cần render, cài thêm TikFlow Preset Editor có Render Worker Native D3D.</p>
-                                    <a href="/static/tikflow-test/index.html" target="_blank" rel="noopener noreferrer" class="inline-block font-bold text-cyan-300 hover:text-white">Hướng dẫn và bộ cài render ↗</a>
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <h3 class="font-extrabold text-white">FFmpeg và FFprobe</h3>
+                                        <span id="tfSetupFfmpegStatus" class="font-bold text-cyan-300" aria-live="polite"></span>
+                                    </div>
+                                    <p>Cài trên máy khách nếu cần ghép hình và tiếng khi tải video nguồn hoặc khi dùng chức năng render. Sau khi máy Online, bấm tải để Agent cài cả hai.</p>
+                                    <button type="button" id="tfSetupInstallFfmpeg" disabled class="tf-btn bg-cyan-700 disabled:opacity-50 disabled:cursor-not-allowed">⬇ Tải FFmpeg và FFprobe</button>
+                                </li>
+                                <li class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 space-y-2">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <h3 class="font-extrabold text-white">Render Engine</h3>
+                                        <span id="tfSetupRenderStatus" class="font-bold text-cyan-300" aria-live="polite"></span>
+                                    </div>
+                                    <p>Nếu cần render trên máy khách, tải TikFlow Preset Editor kèm Render Worker Native D3D (245,4 MB). Giải nén vào <code>%LOCALAPPDATA%&#92;TikFlowPresetEditor&#92;app</code> sao cho file EXE và thư mục <code>_internal</code> nằm ngay trong <code>app</code>.</p>
+                                    <a href="/static/tikflow-test/TikFlow_Preset_Editor_With_Worker.zip" download class="tf-btn bg-indigo-700">⬇ Tải Render Engine</a>
+                                </li>
+                                <li class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 space-y-2">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <h3 class="font-extrabold text-white">yt-dlp</h3>
+                                        <span id="tfSetupYtdlpStatus" class="font-bold text-cyan-300" aria-live="polite"></span>
+                                    </div>
+                                    <p>Dùng để tải nguồn YouTube. Bản Web Agent cài qua BAT đã có sẵn yt-dlp.</p>
                                 </li>
                             </ol>
                         </section>
@@ -2099,7 +2117,7 @@
         const browserReady = chromium?.required === false ? htBrowser?.installed : chromium?.installed;
         const browserInstall = chromium?.install_job;
         const installingBrowser = browserInstall?.status === 'running';
-        byId('tfRemoteOfflineBanner').classList.toggle('hidden', isHost || (online && Boolean(browserReady)));
+        byId('tfRemoteOfflineBanner').classList.toggle('hidden', isHost || (online && Boolean(browserReady) && activeNav !== 'settings'));
         byId('tfSetupAgentStatus').textContent = online ? 'Online' : 'Chưa kết nối';
         byId('tfSetupBrowserStatus').textContent = !online ? 'Chờ Web Agent Online'
             : installingBrowser ? (browserInstall.message || 'Đang tải…')
@@ -2108,6 +2126,19 @@
             : browserReady ? 'Đã sẵn sàng' : 'Chưa cài';
         byId('tfSetupInstallBrowser').disabled = !online || !chromium?.can_install || Boolean(browserReady) || installingBrowser;
         byId('tfSetupDownloadAgent').classList.toggle('hidden', online);
+        for (const [componentId, labelId] of [['ffmpeg', 'Ffmpeg'], ['render_engine', 'Render'], ['yt_dlp', 'Ytdlp']]) {
+            const component = snap?.components?.find(item => item.id === componentId);
+            const job = component?.install_job;
+            byId(`tfSetup${labelId}Status`).textContent = !online ? 'Chờ Web Agent Online'
+                : job?.status === 'running' ? (job.message || 'Đang tải…')
+                : job?.status === 'error' ? (job.message || 'Cài đặt lỗi. Hãy thử lại.')
+                : !component ? 'Đang kiểm tra máy'
+                : component.installed ? 'Đã có' : 'Chưa cài';
+            if (componentId === 'ffmpeg') {
+                byId('tfSetupInstallFfmpeg').disabled = !online || !component?.can_install ||
+                    Boolean(component.installed) || job?.status === 'running';
+            }
+        }
 
         if (!snap) return;
         reportCheckCompletions(snap);
@@ -5486,12 +5517,15 @@
     });
     byId('tfSidebarMonitorBtn')?.addEventListener('click', () => openUploadMonitorModal());
     byId('tfBannerDownloadBat')?.addEventListener('click', downloadBatInstaller);
-    byId('tfSetupInstallBrowser')?.addEventListener('click', async (event) => {
+    for (const [buttonId, componentId, label] of [
+        ['tfSetupInstallBrowser', 'chromium', 'Chromium và ChromeDriver'],
+        ['tfSetupInstallFfmpeg', 'ffmpeg', 'FFmpeg và FFprobe'],
+    ]) byId(buttonId)?.addEventListener('click', async (event) => {
         const button = event.currentTarget;
         button.disabled = true;
         try {
-            await apiCmd('install_component', { component_id: 'chromium' });
-            toast('Đang tải Chromium và ChromeDriver trên máy đã chọn…', 'info');
+            await apiCmd('install_component', { component_id: componentId });
+            toast(`Đang tải ${label} trên máy đã chọn…`, 'info');
             await refreshState();
         } catch (error) {
             button.disabled = false;
