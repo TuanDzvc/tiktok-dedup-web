@@ -3411,7 +3411,7 @@
         function shouldShowAdminNavBalance() {
             return canCurrentUserSeeBilling() && (
                 activeMainWorkspaceTab === 'account_check' ||
-                (['checker', 'history', 'channel_groups', 'youtube_monitor', 'outlook_mail'].includes(activeMainWorkspaceTab) && String(currentVipUser.username || '').toLowerCase() === 'tuandzvcc')
+                (['checker', 'history', 'channel_groups', 'outlook_mail'].includes(activeMainWorkspaceTab) && String(currentVipUser.username || '').toLowerCase() === 'tuandzvcc')
             );
         }
 
@@ -6844,8 +6844,6 @@
                 targetTab = 'history';
             } else if (tabName === 'channel_groups') {
                 targetTab = 'channel_groups';
-            } else if (tabName === 'youtube_monitor' && currentVipUser?.role === 'admin') {
-                targetTab = 'youtube_monitor';
             } else if (tabName === 'outlook_mail' && getOutlookMailScope()) {
                 targetTab = 'outlook_mail';
             } else if (tabName === 'tiktok_uploader' && (currentVipUser?.role === 'admin' || currentVipUser?.uploader_access === true)) {
@@ -6859,7 +6857,6 @@
                     else sessionStorage.removeItem(key);
                 } catch (_) {}
             }
-            if (targetTab !== 'youtube_monitor' && typeof closeYoutubeMonitorSettings === 'function') closeYoutubeMonitorSettings();
             if (targetTab !== 'tiktok_uploader' && typeof pauseTikTokUploaderWorkspace === 'function') pauseTikTokUploaderWorkspace();
 
             const checkerWs = document.getElementById('checkerWorkspace');
@@ -6875,7 +6872,6 @@
             if (accountWs) accountWs.classList.toggle('hidden', targetTab !== 'account_check');
             if (historySec) historySec.classList.toggle('hidden', targetTab !== 'history');
             if (cgWs) cgWs.classList.toggle('hidden', targetTab !== 'channel_groups');
-            document.getElementById('youtubeMonitorWorkspace')?.classList.toggle('hidden', targetTab !== 'youtube_monitor');
             document.getElementById('outlookMailWorkspace')?.classList.toggle('hidden', targetTab !== 'outlook_mail');
             document.getElementById('tiktokUploaderWorkspace')?.classList.toggle('hidden', targetTab !== 'tiktok_uploader');
 
@@ -6894,13 +6890,6 @@
                 tabCg.className = (targetTab === 'channel_groups') ? activeCls : inactiveCls;
                 tabCg.classList.remove('hidden');
             }
-            const youtubeTab = document.getElementById('tabMainYouTubeMonitor');
-            if (youtubeTab) {
-                youtubeTab.className = targetTab === 'youtube_monitor' ? activeCls : inactiveCls;
-                youtubeTab.classList.toggle('hidden', currentVipUser?.role !== 'admin');
-            }
-            if (targetTab === 'youtube_monitor' && typeof loadYoutubeMonitor === 'function') loadYoutubeMonitor();
-
             const outlookTab = document.getElementById('tabMainOutlookMail');
             const canManageMail = Boolean(getOutlookMailScope());
             if (outlookTab) {
@@ -11457,7 +11446,6 @@
     </template>
     <script src="/static/video_comparison.js?v=20261215_channel_labels"></script>
     <script src="/static/channel_groups_board.js?v=20261215_studio_penalties"></script>
-    <script src="/static/youtube_monitor.js?v=20261129_tooltips1"></script>
     <script src="/static/outlook_oauth_tab.js?v=20261214_mail_login_selection"></script>
     <script src="/static/tiktok_uploader_tab.js?v=20261215_setup_components"></script>
 </body>
