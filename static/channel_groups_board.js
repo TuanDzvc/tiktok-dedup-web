@@ -1281,8 +1281,8 @@
       ? `${dispName} (@${h})`
       : `@${h}`;
     const scanningOverlayHtml = state.detailLoading ? `
-      <div class="tt-cg-scan-overlay-card absolute inset-0 z-30 flex items-center justify-center p-6 bg-slate-950/35">
-        <div class="tt-cg-scan-overlay-box px-9 py-6 rounded-3xl flex flex-col items-center text-center gap-3 max-w-3xl">
+      <div role="status" class="tt-cg-scan-overlay-card col-start-1 row-start-1 z-30 flex min-h-0 overflow-y-auto p-4 sm:p-6 bg-slate-950/35">
+        <div class="tt-cg-scan-overlay-box m-auto shrink-0 px-9 py-6 rounded-3xl flex flex-col items-center text-center gap-3 max-w-3xl">
           <div class="relative w-14 h-14 flex items-center justify-center">
             <span class="absolute inset-0 rounded-full border-4 border-cyan-400/20"></span>
             <i class="fa-solid fa-circle-notch fa-spin text-4xl text-cyan-400 drop-shadow-[0_0_12px_rgba(34,211,238,0.65)]"></i>
@@ -1350,8 +1350,8 @@
       </div>
 
       <!-- Nội dung cuộn độc lập (giữ nguyên bảng bên dưới và làm mờ khi đang Quét lại) -->
-      <div class="relative flex-1 min-h-0 flex flex-col bg-dark-950/60 overflow-hidden">
-        <div class="tt-cg-modal-scroll flex-1 min-h-0 ${state.detailLoading ? 'overflow-hidden pointer-events-none select-none tt-cg-blur-underlay' : 'overflow-y-auto'} custom-scrollbar">
+      <div class="relative flex-1 min-h-0 grid [grid-template-rows:minmax(0,auto)] bg-dark-950/60 overflow-hidden">
+        <div class="tt-cg-modal-scroll col-start-1 row-start-1 min-h-0 ${state.detailLoading ? 'overflow-hidden pointer-events-none select-none tt-cg-blur-underlay' : 'overflow-y-auto'} custom-scrollbar">
           ${bodyAreaHtml}
         </div>
         ${scanningOverlayHtml}
