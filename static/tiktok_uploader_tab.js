@@ -6,6 +6,7 @@
     const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const byId = (id) => document.getElementById(id);
     const fmtNum = (n) => Number(n || 0).toLocaleString('en-US');
+    const renderEngineDownload = '/static/tikflow-test/TikFlow_Preset_Editor_With_Worker.zip';
     // Mask credentials managed by TikFlow without presenting them as site login fields.
     const managedSecretInputAttrs = CSS.supports('-webkit-text-security', 'disc')
         ? 'type="text" autocomplete="off" autocapitalize="off" spellcheck="false" style="-webkit-text-security:disc"'
@@ -639,7 +640,7 @@
                                         <span id="tfSetupRenderStatus" class="font-bold text-cyan-300" aria-live="polite"></span>
                                     </div>
                                     <p>Nếu cần render trên máy khách, tải TikFlow Preset Editor kèm Render Worker Native D3D (245,4 MB). Giải nén vào <code>%LOCALAPPDATA%&#92;TikFlowPresetEditor&#92;app</code> sao cho file EXE và thư mục <code>_internal</code> nằm ngay trong <code>app</code>.</p>
-                                    <a href="/static/tikflow-test/TikFlow_Preset_Editor_With_Worker.zip" download class="tf-btn bg-indigo-700">⬇ Tải Render Engine</a>
+                                    <a href="${renderEngineDownload}" download class="tf-btn bg-indigo-700">⬇ Tải Render Engine</a>
                                 </li>
                                 <li class="rounded-lg border border-slate-700 bg-slate-950/60 p-3 space-y-2">
                                     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1199,10 +1200,7 @@
                                         <div id="tfSetComponents" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
                                         <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-[11px] text-slate-400">
                                             <span>Trên máy chủ tự động chạy sẵn. Chỉ tải .bat khi dùng trên máy khách khác:</span>
-                                            <div class="flex flex-wrap gap-2">
-                                                <a href="/static/tikflow-test/TikFlow_Preset_Editor_With_Worker.zip" download class="tf-btn bg-indigo-700">⬇ Tải Render Engine</a>
-                                                <button type="button" id="tfSetDownloadBat" class="tf-btn bg-emerald-700">⬇ Tải .bat cho máy khách</button>
-                                            </div>
+                                            <button type="button" id="tfSetDownloadBat" class="tf-btn bg-emerald-700">⬇ Tải .bat cho máy khách</button>
                                         </div>
                                     </div>
                                 </div>
@@ -4656,15 +4654,21 @@
             compBox.innerHTML = components.map((c) => {
                 const job = c.install_job;
                 const running = job && job.status === 'running';
+                let action = '<span class="text-rose-300">Thiếu</span>';
+                if (running) {
+                    action = `<span class="text-cyan-300 font-bold">${job.progress || 0}%</span>`;
+                } else if (c.installed) {
+                    action = '<span class="text-emerald-300 font-bold">✅ Đã có</span>';
+                } else if (c.id === 'render_engine') {
+                    action = `<a href="${renderEngineDownload}" download aria-label="Tải Render Engine" class="tf-btn bg-amber-600">⬇ Tải</a>`;
+                } else if (c.can_install) {
+                    action = `<button type="button" data-tf-install-comp="${esc(c.id)}" class="tf-btn bg-amber-600">⬇ Tải</button>`;
+                }
                 return `
                     <div class="rounded-lg border ${c.installed ? 'border-emerald-500/40 bg-emerald-950/20' : 'border-amber-500/50 bg-amber-950/20'} p-2.5 text-xs">
                         <div class="flex items-center justify-between gap-2">
                             <span class="font-extrabold text-white">${esc(c.name)}</span>
-                            ${running
-                                ? `<span class="text-cyan-300 font-bold">${job.progress || 0}%</span>`
-                                : (c.installed
-                                    ? `<span class="text-emerald-300 font-bold">✅ Đã có</span>`
-                                    : (c.can_install ? `<button type="button" data-tf-install-comp="${esc(c.id)}" class="tf-btn bg-amber-600">⬇ Tải</button>` : `<span class="text-rose-300">Thiếu</span>`))}
+                            ${action}
                         </div>
                         <div class="text-[10px] text-slate-400 truncate mt-1" title="${esc(c.path || c.description)}">${esc(running ? job.message : (c.path || c.description))}</div>
                     </div>
