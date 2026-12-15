@@ -5637,6 +5637,31 @@
             }
         }
 
+        function getCheckerStudioAuth(cleanHandle) {
+            const isForceExternal = cleanHandle.startsWith('!');
+            let queryCleanName = cleanHandle.replace(/^!+/, '').replace(/^@+/, '').toLowerCase();
+            if (cleanHandle.includes('tiktok.com/@')) {
+                queryCleanName = cleanHandle.split('tiktok.com/@')[1].split('?')[0].split('#')[0].split('/')[0].replace(/^@+/, '').toLowerCase();
+            }
+            if (isForceExternal) return {};
+            const savedAccounts = getSavedStudioAccounts();
+
+            const matchedAcc = savedAccounts.find(a => {
+                const aU = String(a.uniqueId || a.username || '').replace(/^@+/, '').toLowerCase();
+                const aN = String(a.nickname || '').toLowerCase();
+                return aU === queryCleanName || aN === queryCleanName || String(a.uid) === queryCleanName;
+            });
+
+            if (matchedAcc?.cookie) return matchedAcc;
+            if (activeStudioSession?.cookie) {
+                const activeU = String(activeStudioSession.account?.uniqueId || activeStudioSession.account?.username || '').replace(/^@+/, '').toLowerCase();
+                if (activeU === queryCleanName) {
+                    return {cookie: activeStudioSession.cookie, proxy: activeStudioSession.proxy, sec_uid: activeStudioSession.account?.sec_uid};
+                }
+            }
+            return {};
+        }
+
         async function runCheckQuery(inputVal, limit = parseInt(document.getElementById('scanLimitSelect')?.value || 18)) {
             const cleanHandle = extractCleanHandle(inputVal);
             currentQuery = cleanHandle;
@@ -5668,34 +5693,10 @@
             };
 
             // Tự động kiểm tra xem kênh này có trong kho tài khoản Studio đã lưu hay không (trừ khi gõ dấu ! ở đầu để ép giả lập khách ngoài)
-            const isForceExternal = cleanHandle.startsWith('!');
-            let queryCleanName = cleanHandle.replace(/^!+/, '').replace(/^@+/, '').toLowerCase();
-            if (cleanHandle.includes('tiktok.com/@')) {
-                queryCleanName = cleanHandle.split('tiktok.com/@')[1].split('?')[0].split('#')[0].split('/')[0].replace(/^@+/, '').toLowerCase();
-            }
-            const savedAccounts = isForceExternal ? [] : getSavedStudioAccounts();
-            currentCheckCookie = '';
-            currentCheckProxy = '';
-            currentCheckSecUid = '';
-
-            const matchedAcc = savedAccounts.find(a => {
-                const aU = String(a.uniqueId || a.username || '').replace(/^@+/, '').toLowerCase();
-                const aN = String(a.nickname || '').toLowerCase();
-                return aU === queryCleanName || aN === queryCleanName || String(a.uid) === queryCleanName;
-            });
-
-            if (matchedAcc && matchedAcc.cookie) {
-                currentCheckCookie = matchedAcc.cookie;
-                currentCheckProxy = matchedAcc.proxy || '';
-                currentCheckSecUid = matchedAcc.sec_uid || '';
-            } else if (!isForceExternal && activeStudioSession && activeStudioSession.cookie) {
-                const activeU = String(activeStudioSession.account?.uniqueId || activeStudioSession.account?.username || '').replace(/^@+/, '').toLowerCase();
-                if (activeU === queryCleanName) {
-                    currentCheckCookie = activeStudioSession.cookie;
-                    currentCheckProxy = activeStudioSession.proxy || '';
-                    currentCheckSecUid = activeStudioSession.account?.sec_uid || '';
-                }
-            }
+            const studioAuth = getCheckerStudioAuth(cleanHandle);
+            currentCheckCookie = studioAuth.cookie || '';
+            currentCheckProxy = studioAuth.proxy || '';
+            currentCheckSecUid = studioAuth.sec_uid || '';
 
             try {
                 const vipTok = getVipToken();
@@ -11455,7 +11456,7 @@
         </article>
     </template>
     <script src="/static/video_comparison.js?v=20261215_channel_labels"></script>
-    <script src="/static/channel_groups_board.js?v=20261215_detail_scroll"></script>
+    <script src="/static/channel_groups_board.js?v=20261215_studio_penalties"></script>
     <script src="/static/youtube_monitor.js?v=20261129_tooltips1"></script>
     <script src="/static/outlook_oauth_tab.js?v=20261214_mail_login_selection"></script>
     <script src="/static/tiktok_uploader_tab.js?v=20261215_setup_components"></script>

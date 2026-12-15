@@ -297,21 +297,15 @@
 
   function findFullResultEntry(handle) {
     const h = String(handle || '').toLowerCase();
-    if (state.sessionResults.has(h)) {
-      const sr = state.sessionResults.get(h);
-      if (sr && sr.success && Array.isArray(sr.videos)) return sr;
-    }
-    if (typeof checkHistoryItems !== 'undefined' && Array.isArray(checkHistoryItems)) {
-      const hit = checkHistoryItems.find(it => String(it.username || '').toLowerCase() === h);
-      if (hit && Array.isArray(hit.videos)) {
-        return {
-          ...hit,
-          success: true,
-          stats: hit.stats || computeStatsFromVideos(hit.videos),
-        };
-      }
-    }
-    return null;
+    const session = state.sessionResults.get(h);
+    const history = typeof checkHistoryItems !== 'undefined' && Array.isArray(checkHistoryItems)
+      ? checkHistoryItems.find(it => String(it.username || '').toLowerCase() === h)
+      : null;
+    const hasStudioCookie = Boolean(window.getCheckerStudioAuth?.('@' + h).cookie);
+    const result = [session?.success ? session : null, history]
+      .filter(item => Array.isArray(item?.videos) && (!hasStudioCookie || item.user_info?.is_self))
+      .sort((a, b) => Number(b.checked_at || b.checkedAt || 0) - Number(a.checked_at || a.checkedAt || 0))[0];
+    return result ? { ...result, success: true, stats: result.stats || computeStatsFromVideos(result.videos) } : null;
   }
 
   function syncEntryIntoHistoryMemory(entry) {
@@ -893,6 +887,7 @@
   // ==================== SCAN ENGINE (DEDUP & FYP) ====================
   async function scanSingleChannelHandle(handle) {
     const cleanH = String(handle || '').replace(/^@+/, '').trim().toLowerCase();
+    const auth = window.getCheckerStudioAuth?.('@' + cleanH) || {};
     const limitEl = document.getElementById('videoLimitSelect');
     const limit = Math.max(10, Math.min(35, Number(limitEl ? limitEl.value : 18) || 18));
     const vipTok = (typeof getVipToken === 'function') ? getVipToken() : '';
@@ -907,9 +902,9 @@
         query: '@' + cleanH,
         max_cursor: 0,
         max_videos: limit,
-        cookie: '',
-        proxy: '',
-        sec_uid: '',
+        cookie: auth.cookie || '',
+        proxy: auth.proxy || '',
+        sec_uid: auth.sec_uid || '',
         vip_token: vipTok,
         device_id: (typeof getHardwareDeviceId === 'function') ? getHardwareDeviceId() : '',
         device_label: (typeof getDeviceLabel === 'function') ? getDeviceLabel() : '',
