@@ -7,6 +7,29 @@
     const byId = (id) => document.getElementById(id);
     const fmtNum = (n) => Number(n || 0).toLocaleString('en-US');
     const renderEngineDownload = '/static/tikflow-test/TikFlow_Preset_Editor_With_Worker.zip';
+    const clientChromiumVersion = '150.0.7871.186';
+
+    function isClientChromium(snap) {
+        const agentId = latestState?.selected_agent_id || snap?.machine?.agent_id || '';
+        return agentId.startsWith('pc-') || snap?.components?.some(c => c.id === 'chromium' && c.required === true);
+    }
+
+    function renderChromiumBadge(snap) {
+        const badge = byId('tfSetFpBadge');
+        if (!badge) return;
+        const chromium = snap?.components?.find(c => c.id === 'chromium');
+        const installedVersion = chromium?.path?.match(/[\\/]runtime[\\/](\d+(?:\.\d+){3})[\\/]/i)?.[1];
+        const job = chromium?.install_job;
+        if (job?.status === 'running' || job?.status === 'error') {
+            badge.textContent = job.message;
+        } else if (installedVersion) {
+            badge.textContent = `v${installedVersion}`;
+        } else if (isClientChromium(snap) && !chromium?.installed) {
+            badge.textContent = `Chưa cài · Bản tải v${clientChromiumVersion}`;
+        } else {
+            badge.textContent = chromium?.installed ? 'Đã cài' : 'Chưa cài';
+        }
+    }
     // Mask credentials managed by TikFlow without presenting them as site login fields.
     const managedSecretInputAttrs = CSS.supports('-webkit-text-security', 'disc')
         ? 'type="text" autocomplete="off" autocapitalize="off" spellcheck="false" style="-webkit-text-security:disc"'
@@ -1182,7 +1205,7 @@
                                     <div class="rounded-xl bg-[#131424] border border-slate-700/80 p-4 space-y-2.5">
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <div class="font-extrabold text-sm text-white">🌐 Fingerprint Chromium</div>
-                                            <span id="tfSetFpBadge" class="px-2.5 py-0.5 rounded bg-cyan-950 border border-cyan-500/50 text-cyan-300 text-xs font-bold">v148.0.7778.215 (Anti-detect C++)</span>
+                                            <span id="tfSetFpBadge" class="px-2.5 py-0.5 rounded bg-cyan-950 border border-cyan-500/50 text-cyan-300 text-xs font-bold" aria-live="polite"></span>
                                         </div>
                                         <div class="flex flex-wrap items-center gap-2 pt-1">
                                             <button type="button" id="tfSetCheckFpBtn" class="tf-btn bg-sky-700">🔍 Kiểm tra bản nhân mới</button>
@@ -4641,9 +4664,7 @@
         if (byId('tfSetBackupStatus') && ys.auto_backup_last && !byId('tfSetBackupStatus').textContent) {
             byId('tfSetBackupStatus').textContent = `Lần backup gần nhất: ${ys.auto_backup_last}`;
         }
-        if (byId('tfSetFpBadge') && ys.fingerprint_chromium_version) {
-            byId('tfSetFpBadge').textContent = `v${ys.fingerprint_chromium_version} (Anti-detect C++)`;
-        }
+        renderChromiumBadge(snap);
         setChk('tfSetAutostart', snap.machine?.autostart_enabled);
 
         const compBox = byId('tfSetComponents');
@@ -8934,10 +8955,14 @@
     });
     byId('tfSetCheckFpBtn')?.addEventListener('click', async () => {
         try {
-            const r = await withOverlay('Đang kiểm tra bản nhân Fingerprint Chromium...', 'GitHub Releases', () => apiCmd('check_fp_browser', {}, 30));
-            if (byId('tfSetFpBadge')) {
-                byId('tfSetFpBadge').textContent = `v${r.current_version} (Anti-detect C++)`;
+            if (isClientChromium(latestState?.snapshot)) {
+                await refreshState(false);
+                const snap = latestState?.snapshot;
+                renderChromiumBadge(snap);
+                toast(`Bản dành cho máy khách: Fingerprint Chromium v${clientChromiumVersion} kèm ChromeDriver.`, 'info');
+                return;
             }
+            const r = await withOverlay('Đang kiểm tra bản nhân Fingerprint Chromium...', 'GitHub Releases', () => apiCmd('check_fp_browser', {}, 30));
             if (r.is_newer) {
                 toast(`🆕 Có bản Fingerprint Chromium mới: v${r.latest_version} (${r.size_mb} MB). Bấm "Cập nhật ngay" để tải ngầm!`, 'info');
             } else {
@@ -8947,7 +8972,7 @@
     });
     byId('tfSetUpdateFpBtn')?.addEventListener('click', async () => {
         try {
-            await apiCmd('install_component', { component_id: 'ht_browser' });
+            await apiCmd('install_component', { component_id: 'chromium' });
             toast('Đang kiểm tra & tải cập nhật nhân Fingerprint Chromium ngầm…', 'info');
             refreshState(false);
         } catch (e) { toast(e.message, 'error'); }
