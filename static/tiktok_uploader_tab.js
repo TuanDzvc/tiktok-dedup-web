@@ -48,6 +48,8 @@
     let dashboardLogChannelId = '';
     let latestState = null;
     let selectedAgentId = '';
+    let agentSelectedManually = false;
+    const channelRouteEdits = new Map();
     const uploadSettingEdits = new Map();
     const uploadCheckboxes = {
         delete_after_upload: ['tfChkDeleteAfter', 'tfMonChkDeleteAfter'],
@@ -1983,13 +1985,7 @@
         if (selectedAgentId && !agentId && latestState?.selected_agent_id !== selectedAgentId) {
             throw new Error('Đang kết nối máy đã chọn. Hãy chờ máy báo Online.');
         }
-        if (target) {
-            if ((latestState?.agents || []).length > 1) {
-                const state = await apiState(false, target);
-                if (state.selected_agent_id !== target || !state.online) throw new Error('Máy đã chọn chưa kết nối.');
-            }
-            body.agent_id = target;
-        }
+        if (target) body.agent_id = target;
         const res = await fetch('/api/uploader-agent/command', {
             method: 'POST', headers: authHeaders(), body: JSON.stringify(body),
         });
@@ -2107,7 +2103,7 @@
             const agents = st?.agents || [];
             agentPicker.classList.toggle('hidden', agents.length < 2);
             const options = agents.map(agent =>
-                `<option value="${esc(agent.agent_id)}">${esc(agent.hostname)} · ${agent.online ? 'Online' : 'Offline'}</option>`
+                `<option value="${esc(agent.agent_id)}" ${agent.online ? '' : 'disabled'}>${esc(agent.hostname)} · ${agent.online ? 'Online' : 'Offline'}</option>`
             ).join('');
             if (agentPicker.dataset.options !== options) {
                 agentPicker.innerHTML = options;
@@ -2116,9 +2112,11 @@
             agentPicker.value = st?.selected_agent_id || '';
             agentPicker.onchange = () => {
                 selectedAgentId = agentPicker.value;
+                agentSelectedManually = true;
                 closeUploadMonitorModal();
                 selectedChannelIds.clear();
                 uploadSettingEdits.clear();
+                channelRouteEdits.clear();
                 refreshState();
             };
         }
@@ -2932,6 +2930,7 @@
             return;
         }
         const regions = snap.pia_regions || [];
+        const tableAgentId = latestState?.selected_agent_id;
         const openBrowserIds = new Set(snap.open_browser_ids || []);
         const maxFolderCh = Math.max(32, ...rows.map((x) => String(x.folder || '').length)) + 2;
         tbody.innerHTML = rows.map((ch, i) => {
@@ -2957,8 +2956,14 @@
                 statusPill = `<span title="${esc(rt.message)}" class="px-2 py-0.5 rounded bg-rose-950 border border-rose-500/60 text-rose-300 font-bold text-[10px] whitespace-nowrap">Lỗi</span>`;
             }
 
-            const routeFlag = regionFlagImg(ch.pia_region, 'w-4 h-3');
-            const routeLbl = REGION_LABELS[ch.pia_region] || regions.find((r) => r.id === ch.pia_region)?.label || ch.pia_region || 'Không chọn';
+            let routeEdit = channelRouteEdits.get(ch.id);
+            if (routeEdit && !routeEdit.saving && (ch.pia_region === routeEdit.region || Date.now() >= routeEdit.expires)) {
+                channelRouteEdits.delete(ch.id);
+                routeEdit = null;
+            }
+            const route = routeEdit?.region || ch.pia_region || 'none';
+            const routeFlag = regionFlagImg(route, 'w-4 h-3');
+            const routeLbl = routeEdit?.saving ? 'Đang lưu…' : (REGION_LABELS[route] || regions.find((r) => r.id === route)?.label || route);
             const todayPill = doneToday
                 ? `<span class="px-2.5 py-1 rounded-md bg-[#123624] border border-emerald-500/50 text-emerald-300 font-semibold text-[11px] whitespace-nowrap">Đã đăng ${upToday > limit ? `${upToday} · mức ${limit}` : `${upToday}/${limit}`}</span>`
                 : `<span class="px-2.5 py-1 rounded-md bg-[#1a274d] border border-blue-400/50 text-blue-200 font-semibold text-[11px] whitespace-nowrap">${upToday > 0 ? 'Đã đăng' : 'Chưa đăng'} ${upToday}/${limit}</span>`;
@@ -2981,7 +2986,7 @@
                     </td>
                     <td class="text-center">${statusPill}</td>
                     <td class="text-center" onclick="event.stopPropagation()">
-                        <button type="button" data-tf-route-btn="${esc(ch.id)}" data-region="${esc(ch.pia_region || 'none')}" class="inline-flex items-center justify-between gap-2 rounded-lg bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 px-2.5 py-1 text-[11px] font-semibold text-sky-100 transition cursor-pointer min-w-[140px]">
+                        <button type="button" data-tf-route-btn="${esc(ch.id)}" data-region="${esc(route)}" ${routeEdit?.saving ? 'disabled' : ''} class="inline-flex items-center justify-between gap-2 rounded-lg bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 px-2.5 py-1 text-[11px] font-semibold text-sky-100 transition cursor-pointer min-w-[140px]">
                             <span class="inline-flex items-center gap-1.5 min-w-0">
                                 <span data-tf-route-flag="${esc(ch.id)}" class="inline-flex items-center shrink-0">${routeFlag}</span>
                                 <span data-tf-route-lbl="${esc(ch.id)}" class="truncate">${esc(routeLbl)}</span>
@@ -3082,15 +3087,26 @@
                         ev.stopPropagation();
                         const newReg = opt.getAttribute('data-tf-pick-reg');
                         closeFloatingMenus();
-                        btn.setAttribute('data-region', newReg);
-                        const flagEl = tbody.querySelector(`[data-tf-route-flag="${CSS.escape(cid)}"]`);
-                        const lblEl = tbody.querySelector(`[data-tf-route-lbl="${CSS.escape(cid)}"]`);
-                        if (flagEl) flagEl.innerHTML = regionFlagImg(newReg, 'w-4 h-3');
-                        if (lblEl) lblEl.textContent = REGION_LABELS[newReg] || regions.find((x) => x.id === newReg)?.label || newReg;
+                        if (!tableAgentId || tableAgentId !== selectedAgentId || tableAgentId !== latestState?.selected_agent_id) {
+                            toast('Đã chuyển máy. Hãy chọn lại proxy trên bảng hiện tại.', 'warn');
+                            return;
+                        }
+                        const edit = { region: newReg, saving: true };
+                        channelRouteEdits.set(cid, edit);
+                        renderAll();
                         try {
-                            await apiCmd('set_channel_route', { channel_id: cid, pia_region: newReg });
+                            await apiCmd('set_channel_route', { channel_id: cid, pia_region: newReg }, undefined, tableAgentId);
+                            if (channelRouteEdits.get(cid) !== edit) return;
+                            edit.saving = false;
+                            edit.expires = Date.now() + 15000;
                             toast('Đã cập nhật server PIA/Proxy.', 'success');
-                        } catch (err) { toast(err.message, 'error'); }
+                        } catch (err) {
+                            if (channelRouteEdits.get(cid) !== edit) return;
+                            channelRouteEdits.delete(cid);
+                            toast(err.message, 'error');
+                        }
+                        renderAll();
+                        refreshState();
                     };
                 });
             };
@@ -9851,9 +9867,18 @@
                 || ((latestState?.snapshot?.monitor_active_upload_ids ?? []).length > 0)
             );
             const requestedAgentId = selectedAgentId;
-            const state = await apiState(needFrames, requestedAgentId);
+            let state = await apiState(needFrames, requestedAgentId);
+            if (!agentSelectedManually && !state.online && state.agents?.some(agent => agent.online)) {
+                state = await apiState(needFrames, '');
+            }
             if (workspaceOwner !== requestedOwner || selectedAgentId !== requestedAgentId || !isUploaderAllowed()) return;
-            if (state.selected_agent_id) selectedAgentId = state.selected_agent_id;
+            if (state.selected_agent_id && state.selected_agent_id !== selectedAgentId) {
+                selectedAgentId = state.selected_agent_id;
+                closeUploadMonitorModal();
+                selectedChannelIds.clear();
+                uploadSettingEdits.clear();
+                channelRouteEdits.clear();
+            }
             latestState = applyConfirmedGroupDeletions(state, true);
             const snapshot = latestState?.snapshot;
             for (const [key, edit] of uploadSettingEdits) {
@@ -9901,6 +9926,8 @@
         workspaceOwner = owner;
         latestState = null;
         selectedAgentId = '';
+        agentSelectedManually = false;
+        channelRouteEdits.clear();
         selectedGroupId = '';
         selectedGroupScope = null;
         dedupGroupId = '';
