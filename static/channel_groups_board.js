@@ -1218,7 +1218,7 @@
                   <th class="p-3 text-center">Mô tả &amp; Thời gian</th>
                   <th class="p-3 text-center w-24">Lượt xem</th>
                   <th class="p-3 text-center w-36">Tương tác</th>
-                  <th class="p-3 text-center w-20">View phân phối</th>
+                  <th class="p-3 text-center w-20">Quốc gia<br><span class="whitespace-nowrap">phân phối view</span></th>
                   <th class="p-3 text-center px-4">Shadowban</th>
                   <th class="p-3 text-center px-3">TRÙNG LẶP &amp;<br>ÁN PHẠT</th>
                   <th class="p-3 text-center px-4">Aweme ID</th>
@@ -1252,7 +1252,7 @@
                 <th class="p-3 text-center">Mô tả &amp; Thời gian</th>
                 <th class="p-3 text-center w-24">Lượt xem</th>
                 <th class="p-3 text-center w-36">Tương tác</th>
-                <th class="p-3 text-center w-20">View phân phối</th>
+                <th class="p-3 text-center w-20">Quốc gia<br><span class="whitespace-nowrap">phân phối view</span></th>
                 <th class="p-3 text-center px-4">Shadowban</th>
                 <th class="p-3 text-center px-3">TRÙNG LẶP &amp;<br>ÁN PHẠT</th>
                 <th class="p-3 text-center px-4">Aweme ID</th>
