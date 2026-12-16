@@ -2009,9 +2009,11 @@
                 throw new Error(failure.error || 'Không tải được bộ cài Web Agent.');
             }
             const blob = await res.blob();
+            const version = (await blob.text()).match(/^title TikFlow Web Agent - BAT (v\d+)\r?$/m)?.[1];
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
-            a.href = url; a.download = 'Cai_TikFlow_Web_Agent_v2.bat';
+            a.href = url;
+            a.download = version ? `Cai_TikFlow_Web_Agent_${version}.bat` : 'Cai_TikFlow_Web_Agent.bat';
             document.body.appendChild(a); a.click(); a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 4000);
             toast('Đã tải file cài Web Agent cho PC này. Chỉ gửi file cho đúng máy cần ghép nối.', 'success');
