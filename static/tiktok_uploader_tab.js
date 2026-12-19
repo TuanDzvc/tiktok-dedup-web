@@ -1805,8 +1805,9 @@
                         </div>
                         <div id="tfAlChannelList" class="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/80"></div>
                     </div>
-                    <details class="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-                        <summary class="cursor-pointer font-bold text-amber-300">+ Cập nhật nhanh Mật khẩu / Outlook OAuth2 / TOTP cho kênh đầu tiên (tùy chọn)</summary>
+                    <details id="tfAlCredentials" class="text-slate-300">
+                        <summary class="w-fit cursor-pointer text-xs hover:text-white">Sửa thông tin đăng nhập</summary>
+                        <p class="pt-2 text-slate-400">Áp dụng cho kênh đầu tiên được tích chọn. Để trống để dùng thông tin đã lưu.</p>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2.5">
                             <input id="tfAlOvPass" ${managedSecretInputAttrs} placeholder="Mật khẩu TikTok mới (để trống = dùng sẵn)" class="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white" />
                             <input id="tfAlOvEmail" placeholder="Email đăng nhập (để trống = dùng sẵn)" class="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white" />
@@ -5597,6 +5598,7 @@
         const banner = byId('tfAlStatusBanner');
         const running = Boolean(al.running);
         const manualOnly = snap.components?.some(c => c.id === 'chromium' && c.required === true);
+        byId('tfAlCredentials')?.classList.toggle('hidden', Boolean(manualOnly));
         const methodHint = byId('tfAlMethodHint');
         if (methodHint) methodHint.textContent = manualOnly
             ? 'Máy này dùng Fingerprint Chromium. Bấm Mở Chrome đăng nhập tay để tiếp tục.'
@@ -5631,6 +5633,11 @@
         const snap = latestState?.snapshot || {};
         autoLoginTargetIds = targetChannelIdsForAction(true);
         if (!autoLoginTargetIds.length) return toast('Chưa có kênh để đăng nhập.', 'warn');
+        const credentials = byId('tfAlCredentials');
+        if (credentials) {
+            credentials.open = false;
+            credentials.querySelectorAll('input').forEach(input => { input.value = ''; });
+        }
         const chMap = Object.fromEntries((snap.channels || []).map((c) => [c.id, c]));
         const list = byId('tfAlChannelList');
         if (list) {
@@ -5675,13 +5682,13 @@
         const ids = Array.from(document.querySelectorAll('.tf-al-chk:checked')).map((x) => x.value);
         if (!ids.length) return toast('Hãy tích chọn ít nhất 1 tài khoản.', 'warn');
         const ov = {};
-        const firstOv = {
+        const firstOv = byId('tfAlCredentials')?.open ? {
             tiktok_password: byId('tfAlOvPass')?.value.trim() || '',
             email: byId('tfAlOvEmail')?.value.trim() || '',
             outlook_refresh_token: byId('tfAlOvRefresh')?.value.trim() || '',
             outlook_client_id: byId('tfAlOvClientId')?.value.trim() || '',
             tiktok_totp_secret: byId('tfAlOvTotp')?.value.trim() || '',
-        };
+        } : {};
         if (Object.values(firstOv).some(Boolean)) ov[ids[0]] = firstOv;
         try {
             const r = await apiCmd('auto_login', {
