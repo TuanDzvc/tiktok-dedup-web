@@ -1798,10 +1798,6 @@
                     <div class="space-y-1.5">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <span class="font-bold text-slate-300">Danh sách tài khoản sẽ đăng nhập:</span>
-                            <label class="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
-                                <input type="checkbox" id="tfAlVisibleBrowser" checked class="accent-cyan-500" />
-                                <span>Hiện Chrome trên máy chạy Web Agent</span>
-                            </label>
                         </div>
                         <div id="tfAlChannelList" class="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/80"></div>
                     </div>
@@ -5667,7 +5663,7 @@
         try {
             const r = await apiCmd('auto_login', {
                 channel_ids: ids,
-                visible_browser: Boolean(byId('tfAlVisibleBrowser')?.checked),
+                visible_browser: false,
             }, 30);
             toast(`Đã khởi chạy Auto Login cho ${r.queued} tài khoản!`, 'success');
             const loginIds = r.channel_ids || ids;
