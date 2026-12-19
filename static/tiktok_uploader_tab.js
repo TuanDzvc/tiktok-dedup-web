@@ -1805,17 +1805,6 @@
                         </div>
                         <div id="tfAlChannelList" class="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/80"></div>
                     </div>
-                    <details id="tfAlCredentials" class="text-slate-300">
-                        <summary class="w-fit cursor-pointer text-xs hover:text-white">Sửa thông tin đăng nhập</summary>
-                        <p class="pt-2 text-slate-400">Áp dụng cho kênh đầu tiên được tích chọn. Để trống để dùng thông tin đã lưu.</p>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2.5">
-                            <input id="tfAlOvPass" ${managedSecretInputAttrs} placeholder="Mật khẩu TikTok mới (để trống = dùng sẵn)" class="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white" />
-                            <input id="tfAlOvEmail" placeholder="Email đăng nhập (để trống = dùng sẵn)" class="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white" />
-                            <input id="tfAlOvRefresh" placeholder="Outlook Refresh Token (OAuth2)" class="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white font-mono" />
-                            <input id="tfAlOvClientId" placeholder="Outlook Client ID (OAuth2)" class="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white font-mono" />
-                            <input id="tfAlOvTotp" placeholder="Mã 2FA / TOTP Secret (nếu có)" class="rounded bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-white font-mono sm:col-span-2" />
-                        </div>
-                    </details>
                     <div id="tfAlResultsBox" class="hidden max-h-36 overflow-y-auto custom-scrollbar rounded-xl border border-slate-800 bg-slate-950 p-2.5 space-y-1 font-mono text-[11px]"></div>
                     <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
                         <button type="button" id="tfAlManualOpenBtn" class="tf-btn bg-sky-700">🌐 Mở Chrome đăng nhập tay</button>
@@ -5598,7 +5587,6 @@
         const banner = byId('tfAlStatusBanner');
         const running = Boolean(al.running);
         const manualOnly = snap.components?.some(c => c.id === 'chromium' && c.required === true);
-        byId('tfAlCredentials')?.classList.toggle('hidden', Boolean(manualOnly));
         const methodHint = byId('tfAlMethodHint');
         if (methodHint) methodHint.textContent = manualOnly
             ? 'Máy này dùng Fingerprint Chromium. Bấm Mở Chrome đăng nhập tay để tiếp tục.'
@@ -5633,11 +5621,6 @@
         const snap = latestState?.snapshot || {};
         autoLoginTargetIds = targetChannelIdsForAction(true);
         if (!autoLoginTargetIds.length) return toast('Chưa có kênh để đăng nhập.', 'warn');
-        const credentials = byId('tfAlCredentials');
-        if (credentials) {
-            credentials.open = false;
-            credentials.querySelectorAll('input').forEach(input => { input.value = ''; });
-        }
         const chMap = Object.fromEntries((snap.channels || []).map((c) => [c.id, c]));
         const list = byId('tfAlChannelList');
         if (list) {
@@ -5681,19 +5664,9 @@
     byId('tfAlStartBtn')?.addEventListener('click', async () => {
         const ids = Array.from(document.querySelectorAll('.tf-al-chk:checked')).map((x) => x.value);
         if (!ids.length) return toast('Hãy tích chọn ít nhất 1 tài khoản.', 'warn');
-        const ov = {};
-        const firstOv = byId('tfAlCredentials')?.open ? {
-            tiktok_password: byId('tfAlOvPass')?.value.trim() || '',
-            email: byId('tfAlOvEmail')?.value.trim() || '',
-            outlook_refresh_token: byId('tfAlOvRefresh')?.value.trim() || '',
-            outlook_client_id: byId('tfAlOvClientId')?.value.trim() || '',
-            tiktok_totp_secret: byId('tfAlOvTotp')?.value.trim() || '',
-        } : {};
-        if (Object.values(firstOv).some(Boolean)) ov[ids[0]] = firstOv;
         try {
             const r = await apiCmd('auto_login', {
                 channel_ids: ids,
-                credentials_overrides: ov,
                 visible_browser: Boolean(byId('tfAlVisibleBrowser')?.checked),
             }, 30);
             toast(`Đã khởi chạy Auto Login cho ${r.queued} tài khoản!`, 'success');
