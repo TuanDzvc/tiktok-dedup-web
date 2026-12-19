@@ -5670,7 +5670,9 @@
                 visible_browser: Boolean(byId('tfAlVisibleBrowser')?.checked),
             }, 30);
             toast(`Đã khởi chạy Auto Login cho ${r.queued} tài khoản!`, 'success');
-            refreshState(false);
+            const loginIds = r.channel_ids || ids;
+            byId('tfModalAutoLogin').classList.add('hidden');
+            openUploadMonitorModal(loginIds[0], loginIds);
         } catch (e) { toast(e.message, 'error'); }
     });
     byId('tfAlStopBtn')?.addEventListener('click', () => apiCmd('stop_auto_login').then(() => { toast('Đã gửi lệnh dừng Auto Login.', 'warn'); refreshState(false); }).catch((e) => toast(e.message, 'error')));
@@ -9057,6 +9059,8 @@
 
     // ── 1:1 Desktop "TikFlow - Bảng theo dõi & trình duyệt nhúng" Modal ──
     let monitorModalOpen = false;
+    let monitorLoginIds = [];
+    let monitorLastLoginChannelId = '';
     let monitorLiveTimer = null;
     let monitorSelectedChannelId = '';
     let monitorFilterText = '';
@@ -9337,8 +9341,9 @@
         };
         byId('tfMonBtnStopAll').onclick = async () => {
             try {
-                await apiCmd('stop_all');
-                toast('Đã dừng tất cả luồng upload.', 'info');
+                const login = monitorLoginIds.length > 0;
+                await apiCmd(login ? 'stop_auto_login' : 'stop_all');
+                toast(login ? 'Đã gửi lệnh dừng Auto Login.' : 'Đã dừng tất cả luồng upload.', 'info');
                 refreshState(true);
             } catch (e) { toast(e.message, 'error'); }
         };
@@ -9447,6 +9452,7 @@
     }
 
     function getMonitorChannelIds(snap) {
+        if (monitorLoginIds.length) return monitorLoginIds;
         const ms = snap?.monitor_session || {};
         const active = snap?.monitor_active_upload_ids ?? snap?.active_upload_ids ?? [];
         const queued = snap?.monitor_queued_upload_ids ?? snap?.queued_upload_ids ?? [];
@@ -9461,8 +9467,10 @@
         return [];
     }
 
-    function openUploadMonitorModal(focusChannelId = '') {
+    function openUploadMonitorModal(focusChannelId = '', loginIds = []) {
         const modal = ensureUploadMonitorModal();
+        monitorLoginIds = loginIds;
+        monitorLastLoginChannelId = '';
         monitorModalOpen = true;
         monitorLogPinnedBottom = true;
         monitorLastCardsSig = '';
@@ -9482,7 +9490,7 @@
             if (!monitorModalOpen) return;
             if (!document.hidden) void refreshState(true);
             const waitingForPreview = byId('tfMonLiveImg')?.classList.contains('hidden')
-                && Boolean(latestState?.snapshot?.monitor_active_upload_ids?.length);
+                && Boolean(latestState?.snapshot?.monitor_active_upload_ids?.length || latestState?.snapshot?.auto_login?.running);
             monitorLiveTimer = setTimeout(pollMonitor, waitingForPreview ? 350 : 850);
         };
         monitorLiveTimer = setTimeout(pollMonitor, 350);
@@ -9490,6 +9498,8 @@
 
     function closeUploadMonitorModal() {
         monitorModalOpen = false;
+        monitorLoginIds = [];
+        monitorLastLoginChannelId = '';
         const imgEl = byId('tfMonLiveImg');
         if (imgEl) {
             imgEl.removeAttribute('src');
@@ -9550,6 +9560,16 @@
         const queuedSet = new Set([...(snap.queued_upload_ids || []), ...(snap.render_queued_ids || [])]);
         const openSet = new Set(snap.open_browser_ids || []);
         const rs = snap.run_settings || {};
+        const loginMonitor = monitorLoginIds.length > 0;
+        const activeLoginId = loginMonitor ? snap.auto_login?.active_channel_id : '';
+        if (activeLoginId && monitorLoginIds.includes(activeLoginId)) {
+            activeSet.add(activeLoginId);
+            if (activeLoginId !== monitorLastLoginChannelId) {
+                monitorLastLoginChannelId = activeLoginId;
+                monitorSelectedChannelId = activeLoginId;
+            }
+        }
+        byId('tfMonBtnStartAll')?.classList.toggle('hidden', loginMonitor);
 
         let ids = getMonitorChannelIds(snap).filter((id) => Boolean(chMap[id]));
         if (monitorFilterText) {
@@ -9578,7 +9598,7 @@
             const totalPending = ids.reduce((s, id) => s + Number(chMap[id]?.pending_videos || 0), 0);
             byId('tfMonSidebarSummary').textContent = `Tổng: ${ids.length} kênh · ${totalPending} video chờ`;
         }
-        if (byId('tfMonQueueLabel')) byId('tfMonQueueLabel').textContent = ms.queue_label || 'Dự án mặc định';
+        if (byId('tfMonQueueLabel')) byId('tfMonQueueLabel').textContent = loginMonitor ? 'Đăng nhập TikTok' : (ms.queue_label || 'Dự án mặc định');
 
         // Sync bottom settings
         syncUploadCheckboxes(snap);
@@ -9756,8 +9776,8 @@
             if (proxyTextEl.textContent !== pText) proxyTextEl.textContent = pText;
         }
         if (imgEl && phEl) {
-            const finalizing = Boolean(selRt.finalizing_upload) || (selRt.status === 'uploading'
-                && selRt.finalizing_upload === undefined && monitorUploadConfirmed(selRt));
+            const finalizing = !loginMonitor && (Boolean(selRt.finalizing_upload) || (selRt.status === 'uploading'
+                && selRt.finalizing_upload === undefined && monitorUploadConfirmed(selRt)));
             const done = selRt.status === 'done';
             const hidePreview = finalizing || done;
             const hasBinaryStream = !hidePreview && Boolean(frame?.has_stream);
@@ -9768,7 +9788,7 @@
             const placeholderSub = byId('tfMonPlaceholderSub');
             if (placeholderSub) placeholderSub.textContent = finalizing
                 ? (rs.cleanup_cache_after_finish ?? true ? 'Đang đóng HT Browser và dọn cache…' : 'Đang đóng HT Browser…')
-                : done ? '' : 'HT Browser sẽ hiện ở đây khi chạy upload từ folder.';
+                : done ? '' : loginMonitor ? 'Khung hình đăng nhập sẽ hiện khi HT Browser mở.' : 'HT Browser sẽ hiện ở đây khi chạy upload từ folder.';
             if (hasBinaryStream) {
                 const tok = typeof getVipToken === 'function' ? getVipToken() : (localStorage.getItem('tikflow_vip_token') || '');
                 const streamKey = `mjpeg:${monitorSelectedChannelId}:${selRt.pid || 0}`;
@@ -9804,7 +9824,9 @@
                 phEl.classList.remove('hidden');
                 const isBusy = activeSet.has(monitorSelectedChannelId) || openSet.has(monitorSelectedChannelId);
                 if (byId('tfMonPlaceholderText')) {
-                    byId('tfMonPlaceholderText').textContent = hidePreview ? '✓ Đã đăng thành công' : isBusy
+                    byId('tfMonPlaceholderText').textContent = loginMonitor
+                        ? (selRt.message || 'Đang chờ mở trình duyệt đăng nhập…')
+                        : hidePreview ? '✓ Đã đăng thành công' : isBusy
                         ? (selRt.message || selRt.stage || 'Đang mở HT Browser & nạp TikTok Studio...')
                         : 'Đang chờ trình duyệt...';
                 }
