@@ -1784,9 +1784,10 @@
             <div id="tfModalAutoLogin" class="hidden fixed inset-0 z-[135] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this)this.classList.add('hidden')">
                 <div class="w-full max-w-3xl rounded-2xl border border-indigo-500/60 bg-[#101528] p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl">
                     <div class="flex items-center justify-between border-b border-slate-700 pb-2.5">
-                        <h3 class="text-sm font-extrabold text-indigo-300">🔐 Đăng nhập TikTok (Auto Login Outlook OAuth2 &amp; Thủ công)</h3>
+                        <h3 class="text-sm font-extrabold text-indigo-300">🔐 Đăng nhập TikTok</h3>
                         <button type="button" onclick="document.getElementById('tfModalAutoLogin').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold">×</button>
                     </div>
+                    <p id="tfAlMethodHint" class="text-slate-300"></p>
                     <div id="tfAlStatusBanner" class="hidden rounded-xl border border-cyan-500/50 bg-cyan-950/50 p-3 space-y-1.5">
                         <div class="flex items-center justify-between font-bold text-cyan-200">
                             <span id="tfAlStatusMsg">Đang chạy…</span>
@@ -1799,7 +1800,7 @@
                             <span class="font-bold text-slate-300">Danh sách tài khoản sẽ đăng nhập:</span>
                             <label class="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
                                 <input type="checkbox" id="tfAlVisibleBrowser" checked class="accent-cyan-500" />
-                                <span>Hiện cửa sổ Chrome khi Auto Login</span>
+                                <span>Hiện Chrome trên máy chạy Web Agent</span>
                             </label>
                         </div>
                         <div id="tfAlChannelList" class="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/80"></div>
@@ -1819,7 +1820,7 @@
                         <button type="button" id="tfAlManualOpenBtn" class="tf-btn bg-sky-700">🌐 Mở Chrome đăng nhập tay</button>
                         <div class="flex items-center gap-2">
                             <button type="button" id="tfAlStopBtn" class="hidden tf-btn bg-rose-700">⏹ Dừng Auto Login</button>
-                            <button type="button" id="tfAlStartBtn" class="tf-btn px-4 py-2" style="background:linear-gradient(135deg,#2563eb,#7c3aed);">⚡ Chạy Auto Login (Outlook OAuth2)</button>
+                            <button type="button" id="tfAlStartBtn" class="tf-btn px-4 py-2" style="background:linear-gradient(135deg,#2563eb,#7c3aed);">⚡ Đăng nhập TikTok tự động</button>
                         </div>
                     </div>
                 </div>
@@ -5595,8 +5596,19 @@
         const al = snap.auto_login || {};
         const banner = byId('tfAlStatusBanner');
         const running = Boolean(al.running);
+        const manualOnly = snap.components?.some(c => c.id === 'chromium' && c.required === true);
+        const methodHint = byId('tfAlMethodHint');
+        if (methodHint) methodHint.textContent = manualOnly
+            ? 'Máy này dùng Fingerprint Chromium. Bấm Mở Chrome đăng nhập tay để tiếp tục.'
+            : 'Tự động đăng nhập TikTok bằng thông tin đã lưu. OAuth2 chỉ dùng để đọc mã xác minh TikTok khi cần.';
         byId('tfAlStopBtn')?.classList.toggle('hidden', !running);
-        if (byId('tfAlStartBtn')) byId('tfAlStartBtn').disabled = running;
+        const startBtn = byId('tfAlStartBtn');
+        if (startBtn) {
+            startBtn.disabled = running || Boolean(manualOnly);
+            startBtn.title = manualOnly
+                ? 'Máy này dùng Fingerprint Chromium. Chọn Mở Chrome đăng nhập tay.'
+                : 'Dùng OAuth2 đã lưu để đọc mã TikTok khi cần.';
+        }
         if (banner) {
             const show = running || (al.total > 0 && al.message);
             banner.classList.toggle('hidden', !show);
@@ -5652,9 +5664,9 @@
         const cid = checked[0] || autoLoginTargetIds[0];
         if (!cid) return;
         try {
-            toast('Đang mở HT Browser trang đăng nhập TikTok…', 'info');
+            toast('Đang mở trang đăng nhập TikTok trên máy chạy Web Agent…', 'info');
             await apiCmd('open_browser', { channel_id: cid, target_url: 'https://www.tiktok.com/login' }, 45);
-            toast('Đã mở HT Browser để đăng nhập!', 'success');
+            toast('Đã mở trình duyệt để đăng nhập TikTok.', 'success');
             byId('tfModalAutoLogin').classList.add('hidden');
             await refreshState(false);
         } catch (e) { toast(e.message, 'error'); }
