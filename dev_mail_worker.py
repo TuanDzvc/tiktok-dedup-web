@@ -75,8 +75,31 @@ def _running(root):
         return False
 
 
+def _cloud_headers(origin: str, authorization: str, extra: dict | None = None) -> dict:
+    hdrs = dict(extra or {})
+    hf_tok = (os.environ.get('HF_SPACE_TOKEN') or '').strip()
+    if not hf_tok:
+        try:
+            env_p = Path(__file__).resolve().parent / '.env'
+            if env_p.is_file():
+                for raw_l in env_p.read_text(encoding='utf-8', errors='ignore').splitlines():
+                    line = raw_l.strip()
+                    if line.startswith('HF_SPACE_TOKEN='):
+                        hf_tok = line.split('=', 1)[1].strip().strip('"').strip("'")
+                        break
+        except Exception:
+            pass
+    if hf_tok and '.hf.space' in str(origin or '').lower():
+        if authorization:
+            hdrs['X-TikFlow-Auth'] = authorization
+        hdrs['Authorization'] = f'Bearer {hf_tok}'
+    elif authorization:
+        hdrs['Authorization'] = authorization
+    return hdrs
+
+
 def _snapshot(origin, authorization):
-    response = requests.get(origin + '/api/outlook-oauth/state', headers={'Authorization': authorization}, timeout=20)
+    response = requests.get(origin + '/api/outlook-oauth/state', headers=_cloud_headers(origin, authorization), timeout=20)
     response.raise_for_status()
     return response.json()
 
@@ -102,7 +125,7 @@ def ensure_dev_worker(repo, origin, authorization):
         config = root / 'config.bin'
         if not existing or not config.is_file() or saved_origin != origin:
             previous_root = root if wid else None
-            response = requests.post(origin + '/api/outlook-oauth/worker/download', headers={'Authorization': authorization}, json={}, timeout=25)
+            response = requests.post(origin + '/api/outlook-oauth/worker/download', headers=_cloud_headers(origin, authorization), json={}, timeout=25)
             response.raise_for_status()
             # Read only the scoped pairing fields; never execute the BAT.
             wid_match = re.search(r'set "TF_MAIL_ID=([a-f0-9]{24})"', response.text)
@@ -416,7 +439,7 @@ class LocalDevRecoveryRunner:
     def _sync_success_to_render(self, job: dict, render_base: str, auth_header: str) -> None:
         if not render_base:
             return
-        headers = {'Authorization': auth_header, 'Content-Type': 'application/json'}
+        headers = _cloud_headers(render_base, auth_header, {'Content-Type': 'application/json'})
         email = job['email']
         password = job.get('result_password') or job['password']
         new_rec = job.get('result_recovery_email') or job.get('old_recovery_email') or ''

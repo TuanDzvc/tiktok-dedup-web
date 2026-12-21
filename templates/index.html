@@ -45,8 +45,22 @@
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
     <!-- Font Awesome -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="/static/channel_groups_board.css?v=20261130_groups1">
+    <link rel="stylesheet" href="/static/channel_groups_board.css?v=20261213_scan_width">
     <style>
+        html:has(:is(.fixed.inset-0[id*="Modal"], #tfGlobalOverlay):not(.hidden, [hidden], .hidden *, [hidden] *), dialog:modal) {
+            overflow: hidden;
+            scrollbar-gutter: stable;
+        }
+
+        html:has(:is(.fixed.inset-0[id*="Modal"], #tfGlobalOverlay):not(.hidden, [hidden], .hidden *, [hidden] *), dialog:modal) body {
+            overflow: hidden;
+        }
+
+        :is(.fixed.inset-0[id*="Modal"], #tfGlobalOverlay, dialog:modal) :is(.overflow-auto, .overflow-x-auto, .overflow-y-auto, .overflow-scroll, .custom-scrollbar) {
+            overscroll-behavior: contain;
+        }
+
+        .mail-access-button { white-space: nowrap; }
         .mail-access-button[aria-pressed="true"] {
             background-color: #2563eb;
             border-color: #60a5fa;
@@ -480,7 +494,7 @@
                 
                 <!-- CỘT BÊN TRÁI: Bảng Check User chuẩn Tool (Image 3) -->
                 <!-- Thiết lập position: sticky và luôn CĂN GIỮA MÀN HÌNH THEO CHIỀU DỌC khi cuộn chuột: top: max(5rem, calc(50vh - 230px)) -->
-                <aside class="w-full lg:w-[350px] xl:w-[370px] flex-shrink-0 sticky-user-sidebar z-20 space-y-4">
+                <aside id="checkerUserSidebar" class="w-full lg:w-[350px] xl:w-[370px] flex-shrink-0 sticky-user-sidebar z-20 space-y-4">
                     <div class="glass-panel rounded-3xl p-5 border border-slate-700/80 shadow-2xl relative space-y-3">
                         <!-- Header -->
                         <div class="flex items-center justify-between pb-2.5 border-b border-slate-800">
@@ -800,9 +814,9 @@
                                         <th class="p-3 text-center w-11 whitespace-nowrap">#</th>
                                         <th class="p-3 text-center whitespace-nowrap w-[78px] min-w-[78px]">Ảnh bìa</th>
                                         <th class="p-3 text-center">Mô tả & Thời gian</th>
-                                        <th class="p-3 text-center w-24">Lượt xem</th>
+                                        <th class="p-3 text-center w-24 whitespace-nowrap">Lượt xem</th>
                                         <th class="p-3 text-center w-36">Tương tác</th>
-                                        <th class="p-3 text-center w-20">Quốc gia<br><span class="whitespace-nowrap">phân phối view</span></th>
+                                        <th class="p-3 text-center w-24 whitespace-nowrap">Quốc gia<br><span class="whitespace-nowrap">phân phối view</span></th>
                                         <th class="p-3 text-center whitespace-nowrap px-4 min-w-[110px]">Shadowban</th>
                                         <th class="p-3 text-center whitespace-nowrap leading-tight px-3 min-w-[110px]">TRÙNG LẶP &<br>ÁN PHẠT</th>
                                         <th class="p-3 text-center whitespace-nowrap px-4 min-w-[130px]">Aweme ID</th>
@@ -1417,7 +1431,7 @@
 
     <!-- Bảng Nổi Xem Kết Quả Kênh (Kiểu Check Post ngay trên Nhóm Kênh) -->
     <div id="cgChannelDetailModal" class="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md hidden flex items-center justify-center p-1.5 sm:p-2.5" onclick="if(event.target===this)closeCgChannelModal()">
-        <div id="cgChannelDetailContent" class="relative max-w-[1580px] w-[97vw] h-[96vh] max-h-[96vh] bg-dark-900 border-2 border-indigo-400/65 rounded-2xl shadow-2xl flex flex-col overflow-hidden mx-auto text-white"></div>
+        <div id="cgChannelDetailContent" class="relative max-w-[1580px] w-[97vw] max-h-[96dvh] bg-dark-900 border-2 border-indigo-400/65 rounded-2xl shadow-2xl flex flex-col overflow-hidden mx-auto text-white"></div>
     </div>
 
     <!-- Video Preview Modal -->
@@ -2636,8 +2650,8 @@
                             <summary class="text-[11px] font-bold text-slate-300 cursor-pointer select-none">Đổi khóa API Kênh PayOS (Client ID / API Key / Checksum Key — <span id="admPayosClientPreview" class="text-cyan-300 font-mono">—</span>)</summary>
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2.5">
                                 <input type="text" id="admPayosClientId" placeholder="PAYOS_CLIENT_ID mới (để trống nếu giữ nguyên)" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-[11px] text-white font-mono focus:outline-none focus:border-amber-400" />
-                                <input type="password" id="admPayosApiKey" placeholder="PAYOS_API_KEY mới (để trống nếu giữ nguyên)" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-[11px] text-white font-mono focus:outline-none focus:border-amber-400" />
-                                <input type="password" id="admPayosChecksumKey" placeholder="PAYOS_CHECKSUM_KEY mới (để trống nếu giữ nguyên)" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-[11px] text-white font-mono focus:outline-none focus:border-amber-400" />
+                                <input type="password" autocomplete="new-password" id="admPayosApiKey" placeholder="PAYOS_API_KEY mới (để trống nếu giữ nguyên)" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-[11px] text-white font-mono focus:outline-none focus:border-amber-400" />
+                                <input type="password" autocomplete="new-password" id="admPayosChecksumKey" placeholder="PAYOS_CHECKSUM_KEY mới (để trống nếu giữ nguyên)" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-[11px] text-white font-mono focus:outline-none focus:border-amber-400" />
                             </div>
                         </details>
                     </div>
@@ -2691,15 +2705,15 @@
             <form onsubmit="submitChangeMyVipPassword(event); return false;" class="space-y-3">
                 <div id="chgOldPassWrap" class="space-y-1">
                     <label class="text-[11px] font-bold text-slate-300 block">Mật khẩu hiện tại</label>
-                    <input type="password" id="chgOldPass" placeholder="Nhập mật khẩu hiện tại..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400" />
+                    <input type="password" autocomplete="current-password" id="chgOldPass" placeholder="Nhập mật khẩu hiện tại..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400" />
                 </div>
                 <div class="space-y-1">
                     <label class="text-[11px] font-bold text-slate-300 block">Mật khẩu mới (từ 6 ký tự)</label>
-                    <input type="password" id="chgNewPass" minlength="6" placeholder="Nhập mật khẩu mới..." required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400" />
+                    <input type="password" autocomplete="new-password" id="chgNewPass" minlength="6" placeholder="Nhập mật khẩu mới..." required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400" />
                 </div>
                 <div class="space-y-1">
                     <label class="text-[11px] font-bold text-slate-300 block">Nhập lại mật khẩu mới</label>
-                    <input type="password" id="chgConfirmPass" minlength="6" placeholder="Nhập lại mật khẩu mới lần nữa..." required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400" />
+                    <input type="password" autocomplete="new-password" id="chgConfirmPass" minlength="6" placeholder="Nhập lại mật khẩu mới lần nữa..." required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400" />
                 </div>
                 <p id="chgModalError" class="hidden text-xs font-bold text-rose-400 bg-rose-950/60 border border-rose-700/60 rounded-xl px-3 py-2"></p>
                 <div class="grid grid-cols-2 gap-2.5 pt-2">
@@ -3411,7 +3425,7 @@
         function shouldShowAdminNavBalance() {
             return canCurrentUserSeeBilling() && (
                 activeMainWorkspaceTab === 'account_check' ||
-                (['checker', 'history', 'channel_groups', 'outlook_mail'].includes(activeMainWorkspaceTab) && String(currentVipUser.username || '').toLowerCase() === 'tuandzvcc')
+                (['checker', 'history', 'channel_groups', 'outlook_mail', 'tiktok_uploader'].includes(activeMainWorkspaceTab) && String(currentVipUser.username || '').toLowerCase() === 'tuandzvcc')
             );
         }
 
@@ -3587,7 +3601,9 @@
         }
 
         function canCurrentUserLoadMore() {
-            return Boolean(currentVipUser && String(currentVipUser.username || '').trim().toLowerCase() === 'tuandzvcc');
+            return Boolean(currentVipUser && (
+                String(currentVipUser.username || '').trim().toLowerCase() === 'tuandzvcc'
+            ));
         }
 
         function updateAdminBillingUI(b, isScanResult = false) {
@@ -5435,6 +5451,7 @@
 
         function clearInput() {
             document.getElementById('channelInput').value = '';
+            document.getElementById('channelInput').dispatchEvent(new Event('input'));
             document.getElementById('channelInput').focus();
         }
 
@@ -5463,7 +5480,7 @@
                 return getCleanFallbackAvatar(name);
             }
             if (url.includes('ui-avatars.com')) return url;
-            const ck = cookieStr || currentCheckCookie || (activeStudioSession ? activeStudioSession.cookie : '') || '';
+            const ck = cookieStr === null ? '' : (cookieStr || currentCheckCookie || activeStudioSession?.cookie || '');
             let apiUrl = `/api/proxy/image?url=${encodeURIComponent(url)}`;
             if (ck) {
                 apiUrl += `&cookie=${encodeURIComponent(ck)}`;
@@ -5570,6 +5587,7 @@
 
         let scanStepTimer = null;
         let currentScanStage = 1;
+        let checkerEpoch = 0;
 
         function setScanStep(step) {
             currentScanStage = (typeof step === 'number') ? step : 4;
@@ -5637,6 +5655,20 @@
             }
         }
 
+        function applyCheckerResult(data, query, limit) {
+            lastScanVipMode = Boolean(data.vip_mode);
+            lastScanSingleVideo = Boolean(data.single_video_mode);
+            lastScanDedupLocked = Boolean(data.dedup_locked);
+            channelData = data.channel || {};
+            currentQuery = channelData.uniqueId ? '@' + String(channelData.uniqueId).replace(/^@+/, '').trim() : query;
+            userInfoData = data.user_info || {};
+            currentVideos = [...(data.list || [])];
+            currentMaxCursor = data.maxCursor || (data.list ? data.list.length : limit);
+            hasMoreVideos = Boolean(data.hasMore);
+            currentVideoNotice = data.video_notice || '';
+            renderResults(data);
+        }
+
         function getCheckerStudioAuth(cleanHandle) {
             const isForceExternal = cleanHandle.startsWith('!');
             let queryCleanName = cleanHandle.replace(/^!+/, '').replace(/^@+/, '').toLowerCase();
@@ -5664,6 +5696,7 @@
 
         async function runCheckQuery(inputVal, limit = parseInt(document.getElementById('scanLimitSelect')?.value || 18)) {
             const cleanHandle = extractCleanHandle(inputVal);
+            const epoch = ++checkerEpoch;
             currentQuery = cleanHandle;
             currentMaxCursor = 0;
             currentVideos = [];
@@ -5701,7 +5734,7 @@
             try {
                 const vipTok = getVipToken();
                 const reqHeaders = { 'Content-Type': 'application/json', ...getDeviceHeaders(true) };
-                const response = await fetch('/api/check', {
+                const data = await safeParseJson(await fetch('/api/check', {
                     method: 'POST',
                     headers: reqHeaders,
                     body: JSON.stringify({
@@ -5715,9 +5748,8 @@
                         device_id: getHardwareDeviceId(),
                         device_label: getDeviceLabel()
                     })
-                });
-
-                const data = await safeParseJson(response);
+                }));
+                if (epoch !== checkerEpoch) return;
                 rememberDedupProvider(data);
                 if (data.free_quota) {
                     updateFreeQuotaBannerUI(data.free_quota);
@@ -5745,39 +5777,31 @@
                 if (currentScanStage < 2) {
                     setScanStep(2);
                     await new Promise(r => setTimeout(r, 60));
+                    if (epoch !== checkerEpoch) return;
                 }
                 if (currentScanStage < 3) {
                     setScanStep(3);
                     await new Promise(r => setTimeout(r, 60));
+                    if (epoch !== checkerEpoch) return;
                 }
                 setScanStep('done');
                 await new Promise(r => setTimeout(r, 80));
+                if (epoch !== checkerEpoch) return;
 
-                lastScanVipMode = Boolean(data.vip_mode);
-                lastScanSingleVideo = Boolean(data.single_video_mode);
-                lastScanDedupLocked = Boolean(data.dedup_locked);
-                channelData = data.channel || {};
-                if (channelData.uniqueId) {
-                    currentQuery = '@' + String(channelData.uniqueId).replace(/^@+/, '').trim();
-                }
-                userInfoData = data.user_info || {};
-                currentVideos = data.list || [];
-                currentMaxCursor = data.maxCursor || (data.list ? data.list.length : limit);
-                hasMoreVideos = Boolean(data.hasMore);
-                currentVideoNotice = data.video_notice || '';
-
-                renderResults(data);
+                applyCheckerResult(data, cleanHandle, limit);
                 if (currentVipUser && !data.dedup_locked) {
                     loadCheckHistory(false);
                 }
 
             } catch (err) {
+                if (epoch !== checkerEpoch) return;
                 if (scanStepTimer) {
                     clearTimeout(scanStepTimer.t1);
                     clearTimeout(scanStepTimer.t2);
                 }
                 showError("Lỗi kết nối tới máy chủ backend: " + err.message);
             } finally {
+                if (epoch !== checkerEpoch) return;
                 if (scanStepTimer) {
                     clearTimeout(scanStepTimer.t1);
                     clearTimeout(scanStepTimer.t2);
@@ -5794,6 +5818,7 @@
             if (isLoadingMore || !hasMoreVideos) return;
             isLoadingMore = true;
             document.getElementById('errorBanner').classList.add('hidden');
+            const epoch = checkerEpoch;
 
             const btn = document.getElementById('btnLoadMore');
             const icon = document.getElementById('loadMoreIcon');
@@ -5801,13 +5826,13 @@
 
             btn.disabled = true;
             icon.className = "fa-solid fa-spinner animate-spin";
-            text.innerText = "Đang quét thêm 18 video tiếp theo...";
+            text.innerText = 'Đang quét thêm 18 video tiếp theo...';
             document.getElementById('loadMoreCostBadge')?.classList.add('hidden');
 
             try {
                 const vipTokMore = getVipToken();
                 const reqHeadersMore = { 'Content-Type': 'application/json', ...getDeviceHeaders(true) };
-                const response = await fetch('/api/check', {
+                const data = await safeParseJson(await fetch('/api/check', {
                     method: 'POST',
                     headers: reqHeadersMore,
                     body: JSON.stringify({
@@ -5821,9 +5846,8 @@
                         device_id: getHardwareDeviceId(),
                         device_label: getDeviceLabel()
                     })
-                });
-
-                const data = await safeParseJson(response);
+                }));
+                if (epoch !== checkerEpoch) return;
                 rememberDedupProvider(data);
                 if (data.free_quota) {
                     updateFreeQuotaBannerUI(data.free_quota);
@@ -5854,12 +5878,14 @@
                     hasMoreVideos = false;
                 }
             } catch (err) {
+                if (epoch !== checkerEpoch) return;
                 showToast("Lỗi tải thêm video: " + err.message);
             } finally {
+                if (epoch !== checkerEpoch) return;
                 isLoadingMore = false;
                 btn.disabled = false;
                 icon.className = "fa-solid fa-arrows-rotate";
-                text.innerText = "➕ Quét thêm 18 video tiếp theo";
+                text.innerText = '➕ Quét thêm 18 video tiếp theo';
                 updateLoadMoreButtonState();
             }
         }
@@ -6076,7 +6102,16 @@
             // 1. Channel header card (Left)
             document.getElementById('chNickname').innerText = ch.nickname || rawUniqueId || 'Kênh TikTok';
             document.getElementById('chUniqueId').innerText = cleanHandle;
-            document.getElementById('chAvatar').src = getProxiedImage(ch.avatar, ch.nickname || rawUniqueId);
+            const avatar = document.getElementById('chAvatar');
+            const avatarLabel = rawUniqueId || ch.nickname || 'TikTok';
+            const publicAvatar = getProxiedImage(ch.avatar, avatarLabel);
+            const savedAvatar = typeof ch.avatar_b64 === 'string' && /^[A-Za-z0-9+/=]+$/.test(ch.avatar_b64)
+                ? `data:image/jpeg;base64,${ch.avatar_b64}` : '';
+            avatar.onerror = () => {
+                avatar.onerror = null;
+                avatar.src = getCleanFallbackAvatar(avatarLabel);
+            };
+            avatar.src = savedAvatar || publicAvatar;
             document.getElementById('chProfileLink').href = rawUniqueId ? `https://www.tiktok.com/@${rawUniqueId}` : '#';
             document.getElementById('chCreateDate').innerText = ch.createDate || '—';
             const regCode = formatCountryCode(ch.region);
@@ -6106,7 +6141,7 @@
 
             // Tự động đồng bộ Avatar, Nickname & Handle chuẩn vào danh sách tài khoản đã lưu (localStorage)
             try {
-                let savedAccs = getSavedStudioAccounts();
+                const savedAccs = getSavedStudioAccounts();
                 if (savedAccs && savedAccs.length > 0) {
                     let updatedAccs = false;
                     const chUidStr = String(ui.uid || '');
@@ -6319,7 +6354,7 @@
             });
         }
 
-        function buildVideoTableRowHtml(v, index, allVideosRef, imgCookie = '', historyChannelKey = '') {
+        function buildVideoTableRowHtml(v, index, allVideosRef, imgCookie = '', historyChannelKey = '', uploaderDetail = false) {
             const safeAweme = String(v.aweme_id || v.id || '').replace(/[^0-9a-zA-Z_-]/g, '');
             const safeHistKey = String(historyChannelKey || '').replace(/[^a-zA-Z0-9._-]/g, '');
             const listRef = Array.isArray(allVideosRef) ? allVideosRef : [];
@@ -6411,6 +6446,8 @@
                         <span data-tip="${penTitle || 'Bị TikTok chặn đề xuất lên trang Xu hướng (Mất FYP)'}" class="px-2.5 py-1 rounded-lg bg-amber-950 border border-amber-700 text-amber-300 font-bold text-[11px] inline-flex items-center justify-center gap-1 cursor-help leading-tight text-center">🚨 ${isTakedown ? shortViol : 'Mất FYP'}</span>
                     </div>
                 `;
+            } else if (v._dup_unverified) {
+                dupBadge = '<span class="inline-flex rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-300">Chưa đủ dữ liệu</span>';
             } else {
                 dupBadge = `
                     <div class="relative inline-flex items-center justify-center h-7">
@@ -6440,16 +6477,26 @@
                 `;
             }
 
-            const coverProxied = historyChannelKey && typeof cgVideoCoverImage === 'function'
-                ? cgVideoCoverImage(v) : getProxiedImage(v.cover_url, 'Video', imgCookie || '');
+            const coverProxied = (historyChannelKey || uploaderDetail) && typeof cgVideoCoverImage === 'function'
+                ? cgVideoCoverImage(v, uploaderDetail) : getProxiedImage(v.cover_url, 'Video', imgCookie || '');
             const safeRawCover = String(v.cover_url || '').replace(/'/g, '%27');
-            const cookieArgExpr = historyChannelKey ? "''" : "currentCheckCookie";
-            const playCountNum = Number(v.play_count || 0);
+            const cookieArgExpr = uploaderDetail ? "null" : historyChannelKey ? "''" : "currentCheckCookie";
+            const playCountNum = Number(v.play_count);
+            const playCountText = v.play_count == null || v.play_count === '' || !Number.isFinite(playCountNum)
+                ? '—' : playCountNum.toLocaleString('vi-VN');
+            const country = formatCountryCode(v.region);
+            const visibility = v.is_private || Number(v.visibility) === 2
+                ? ['Riêng tư', 'bg-rose-950 text-rose-200 border-rose-800', 'fa-lock']
+                : v.is_friend || Number(v.visibility) === 3
+                    ? ['Bạn bè', 'bg-amber-950 text-amber-200 border-amber-800', 'fa-user-group']
+                    : Number(v.visibility) === 1
+                        ? ['Công khai', 'bg-emerald-950 text-emerald-200 border-emerald-800', 'fa-earth-americas']
+                        : ['Chưa rõ', 'bg-slate-800 text-slate-300 border-slate-700'];
 
             return `
                 <td class="p-3 text-center text-slate-500 font-mono font-bold w-11">${index + 1}</td>
                 <td class="p-2.5 text-center w-[78px] min-w-[78px]">
-                    <div onclick="openModal('${safeAweme}', '${safeHistKey}')" class="relative group cursor-pointer inline-block w-12 h-16 min-w-[48px] rounded-lg overflow-hidden border border-slate-700">
+                    <div onclick="openModal('${safeAweme}', '${safeHistKey}', ${uploaderDetail})" class="relative group cursor-pointer inline-block w-12 h-16 min-w-[48px] rounded-lg overflow-hidden border border-slate-700">
                         <img src="${coverProxied}" alt="Thumb" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-12 h-16 min-w-[48px] max-w-none object-cover group-hover:scale-110 transition duration-300" onerror="if ('${safeHistKey}' && typeof cgVideoCoverPlaceholder === 'function') { this.onerror=null;this.src=cgVideoCoverPlaceholder();refreshCgChannelMedia('${safeHistKey}'); } else if (!this.dataset.retried) { this.dataset.retried = '1'; this.src = getProxiedImage('${safeRawCover}', 'Video', ${cookieArgExpr}); } else { this.src='https://placehold.co/120x160/111726/38bdf8?text=TikTok'; }" />
                         ${isCopyright ? `
                             <div class="absolute inset-x-0 bottom-0 py-0.5 bg-rose-950/95 border-t border-rose-700/80 text-[8px] font-black text-rose-200 text-center tracking-tighter leading-none shadow">
@@ -6500,9 +6547,9 @@
                     </div>
                 </td>
                 <td class="p-2.5 text-center font-mono">
-                    <div class="flex flex-col items-center justify-center leading-tight" title="Lượt xem: ${playCountNum.toLocaleString()}">
+                    <div class="flex flex-col items-center justify-center leading-tight" title="Lượt xem: ${playCountText}">
                         <i class="fa-regular fa-eye text-cyan-400 text-[14px]"></i>
-                        <span class="text-white font-bold text-xs mt-1">${playCountNum.toLocaleString()}</span>
+                        <span class="checker-view-count text-white font-bold text-xs mt-1">${playCountText}</span>
                     </div>
                 </td>
                 <td class="p-2 text-center">
@@ -6527,10 +6574,17 @@
                 </td>
                 <td class="p-2.5 text-center">
                     <div class="flex flex-col items-center justify-center leading-tight gap-1 cursor-help" data-tip="Vùng phân phối video: ${escapeHtml(formatCountryFull(v.region, v.region_display))}">
-                        ${getCountryFlag(v.region)}
-                        <span class="text-[11px] font-bold text-slate-200 mt-0.5">${formatCountryCode(v.region)}</span>
+                        ${country ? getCountryFlag(country) : ''}
+                        <span class="text-[11px] font-bold text-slate-200 mt-0.5 whitespace-nowrap">${escapeHtml(country || 'Chưa rõ')}</span>
                     </div>
                 </td>
+                ${uploaderDetail ? `
+                    <td class="p-2.5 text-center whitespace-nowrap">
+                        <span class="inline-flex items-center gap-1 rounded-md border px-2 py-1 font-bold ${visibility[1]}">
+                            ${visibility[2] ? `<i class="fa-solid ${visibility[2]}" aria-hidden="true"></i>` : ''}
+                            ${visibility[0]}
+                        </span>
+                    </td>` : ''}
                 <td class="p-3 text-center align-middle whitespace-nowrap">
                     ${sbBadge}
                 </td>
@@ -6708,9 +6762,14 @@
             });
         }
 
-        function openModal(awemeId, historyChannelKey = '') {
+        function openModal(awemeId, historyChannelKey = '', uploaderDetail = false) {
             let video = null;
             let histChannelVideos = [];
+            if (uploaderDetail) {
+                histChannelVideos = window.getUploaderGroupDetailVideos?.() || [];
+                video = histChannelVideos.find(v => String(v.aweme_id) === String(awemeId)) || null;
+                if (!video) return;
+            }
             if (historyChannelKey && Array.isArray(checkHistoryItems)) {
                 const hItem = checkHistoryItems.find(h => String(h.username || '').toLowerCase() === String(historyChannelKey).toLowerCase());
                 if (hItem && Array.isArray(hItem.videos)) {
@@ -6756,7 +6815,7 @@
             }
             if (!video) return;
 
-            document.getElementById('modalCoverImg').src = getProxiedImage(video.cover_url);
+            document.getElementById('modalCoverImg').src = getProxiedImage(video.cover_url, 'Video', uploaderDetail ? null : '');
             document.getElementById('modalDesc').innerText = video.desc || '(không có mô tả)';
             document.getElementById('modalDate').innerHTML = `<span class="inline-flex items-center gap-1.5"><i class="fa-regular fa-clock text-amber-400"></i><span class="text-cyan-300 font-bold">Đăng ngày:</span><span class="text-white font-extrabold font-mono">${escapeHtml(video.date_local || video.date_utc || '—')}</span></span>`;
             document.getElementById('modalExternalLink').href = video.share_url;
@@ -11305,6 +11364,13 @@
     </div>
 
     <!-- Tooltip nổi căn chính giữa bên dưới nhãn trạng thái -->
+    <style>
+        #tikCenteredTooltipBody[data-structured] { padding:8px 10px; text-align:left; white-space:normal; }
+        .tik-tooltip-heading { margin-bottom:5px; font-size:12px; font-weight:800; }
+        .tik-tooltip-sections { display:grid; grid-template-columns:minmax(0,max-content) minmax(0,1fr); gap:3px 10px; }
+        .tik-tooltip-sections dt { max-width:145px; color:#facc15; font-weight:700; }
+        .tik-tooltip-sections dd { margin:0; color:#f1f5f9; font-weight:500; }
+    </style>
     <div id="tikCenteredTooltip" class="fixed z-[999999] pointer-events-none hidden transition-opacity duration-100" style="left:0;top:0;width:max-content;">
         <div id="tikCenteredTooltipArrow" class="w-2.5 h-2.5 bg-[#0b1326] border-l border-t border-cyan-400/65 rotate-45 -mb-1.5 mx-auto"></div>
         <div id="tikCenteredTooltipBody" class="px-2.5 py-1.5 rounded-xl bg-[#0b1326] border border-cyan-400/65 text-white text-[11px] font-bold shadow-[0_10px_30px_rgba(0,0,0,0.9)] text-center whitespace-pre-line leading-relaxed" style="text-wrap:pretty;"></div>
@@ -11315,17 +11381,20 @@
             const tipBody = document.getElementById('tikCenteredTooltipBody');
             const tipArrow = document.getElementById('tikCenteredTooltipArrow');
             let activeEl = null;
+            let nativeTitle = null;
 
             function hideTip() {
                 if (activeEl) {
+                    if (nativeTitle !== null && !activeEl.hasAttribute('title')) activeEl.setAttribute('title', nativeTitle);
                     activeEl = null;
+                    nativeTitle = null;
                     tipWrap?.classList.add('hidden');
                 }
             }
 
             function positionTip(el) {
                 if (!el || !tipWrap || !tipBody) return;
-                const msg = el.getAttribute('data-tip');
+                const msg = el.getAttribute('data-tip') || nativeTitle;
                 if (!msg) {
                     tipWrap.classList.add('hidden');
                     return;
@@ -11338,11 +11407,34 @@
                         formattedMsg = formattedMsg.replace(/[ \t]+(\([^)\n]{10,}\))/g, '\n$1');
                     }
                 }
-                tipBody.textContent = formattedMsg;
-                const maxAllowed = Math.min(formattedMsg.includes('\n') ? 480 : 420, window.innerWidth - 20);
+                let sections = null;
+                if (el.dataset.tipSections) {
+                    try { sections = JSON.parse(el.dataset.tipSections); } catch (_) {}
+                }
+                const structured = Array.isArray(sections?.rows) && sections.rows.length > 0;
+                tipBody.toggleAttribute('data-structured', structured);
+                if (structured) {
+                    const heading = document.createElement('div');
+                    heading.className = 'tik-tooltip-heading';
+                    heading.style.color = sections.color;
+                    heading.textContent = msg;
+                    const list = document.createElement('dl');
+                    list.className = 'tik-tooltip-sections';
+                    for (const [label, detail] of sections.rows) {
+                        const term = document.createElement('dt');
+                        const description = document.createElement('dd');
+                        term.textContent = `• ${label}:`;
+                        description.textContent = detail;
+                        list.append(term, description);
+                    }
+                    tipBody.replaceChildren(heading, list);
+                } else {
+                    tipBody.textContent = formattedMsg;
+                }
+                const maxAllowed = Math.min(structured || formattedMsg.includes('\n') ? 480 : 420, window.innerWidth - 20);
                 tipWrap.style.left = '0px';
                 tipWrap.style.top = '0px';
-                tipBody.style.textWrap = formattedMsg.includes('\n') ? 'wrap' : 'pretty';
+                tipBody.style.textWrap = structured || formattedMsg.includes('\n') ? 'wrap' : 'pretty';
                 tipBody.style.width = 'auto';
                 tipBody.style.maxWidth = `${maxAllowed}px`;
                 tipWrap.classList.remove('hidden');
@@ -11351,7 +11443,7 @@
                 try {
                     const rng = document.createRange();
                     rng.selectNodeContents(tipBody);
-                    let maxLineW = Array.from(rng.getClientRects()).reduce((m, rc) => Math.max(m, rc.width), 0);
+                    const maxLineW = structured ? 0 : Array.from(rng.getClientRects()).reduce((m, rc) => Math.max(m, rc.width), 0);
                     if (maxLineW > 0) {
                         tipBody.style.textWrap = 'wrap';
                         tipBody.style.width = `${Math.min(maxAllowed, Math.ceil(maxLineW + 22))}px`;
@@ -11385,14 +11477,19 @@
             }
 
             document.addEventListener('mouseover', (e) => {
-                const target = e.target.closest ? e.target.closest('[data-tip]') : null;
+                const target = e.target.closest?.('[data-tip], [title]') || null;
+                if (activeEl?.contains(e.target) && (!target || !activeEl.contains(target))) return;
+                if (target === activeEl) return;
+                hideTip();
                 if (target) {
                     activeEl = target;
+                    nativeTitle = target.getAttribute('title');
+                    if (nativeTitle !== null) target.removeAttribute('title');
                     positionTip(target);
-                } else {
-                    hideTip();
                 }
             });
+            document.addEventListener('mouseout', (event) => { if (!event.relatedTarget) hideTip(); });
+            window.addEventListener('resize', hideTip);
             window.addEventListener('scroll', hideTip, true);
             document.addEventListener('mousedown', hideTip, true);
             document.addEventListener('dragstart', hideTip, true);
@@ -11447,6 +11544,6 @@
     <script src="/static/video_comparison.js?v=20261215_channel_labels"></script>
     <script src="/static/channel_groups_board.js?v=20261216_distribution_country"></script>
     <script src="/static/outlook_oauth_tab.js?v=20261214_mail_login_selection"></script>
-    <script src="/static/tiktok_uploader_tab.js?v=20261219_tiktok_login_embedded"></script>
+    <script src="/static/tiktok_uploader_tab.js?v=20261221_orbita146"></script>
 </body>
 </html>

@@ -233,8 +233,27 @@
                 transition: filter .14s, transform .1s;
                 cursor: pointer;
             }
+            #tfModalUploadMonitor button:enabled {
+                cursor: pointer;
+                --tf-monitor-hover: #2563eb;
+                transition: background-color .14s, border-color .14s, box-shadow .14s, color .14s, transform .1s;
+            }
             #tiktokUploaderWorkspace .tf-btn:hover { filter: brightness(1.12); }
-            #tiktokUploaderWorkspace .tf-btn:active { transform: scale(0.97); }
+            #tfModalUploadMonitor :is(#tfMonClearQueueBtn, #tfMonBtnStartAll, [data-tf-mon-play]) {
+                --tf-monitor-hover: #f97316;
+            }
+            #tfModalUploadMonitor :is(#tfMonBtnStopAll, #tfMonCloseBtn, #tfMonTopX, [data-tf-mon-stop], [data-tf-mon-del]) {
+                --tf-monitor-hover: #e11d48;
+            }
+            #tfModalUploadMonitor button:enabled:hover {
+                background-color: var(--tf-monitor-hover) !important;
+                border-color: var(--tf-monitor-hover) !important;
+                color: #fff !important;
+                box-shadow: 0 0 0 1px rgba(255,255,255,.28), 0 0 10px var(--tf-monitor-hover);
+                filter: none;
+            }
+            #tiktokUploaderWorkspace .tf-btn:active,
+            #tfModalUploadMonitor button:enabled:active { transform: scale(0.97); }
             #tfYoutubeToolbar .tf-yt-menu { position: relative; }
             #tfYoutubeToolbar summary { list-style: none; background: #262032; }
             #tfYoutubeToolbar .tf-yt-config-menu > summary { background: linear-gradient(135deg,#6941bc,#51328f); }
@@ -1782,7 +1801,7 @@
 
             <!-- MODAL: ĐĂNG NHẬP TIKTOK (AUTO LOGIN OUTLOOK OAUTH2 + MỞ TAY) -->
             <div id="tfModalAutoLogin" class="hidden fixed inset-0 z-[135] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this)this.classList.add('hidden')">
-                <div class="w-full max-w-3xl rounded-2xl border border-indigo-500/60 bg-[#101528] p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl">
+                <div class="w-full max-w-[580px] rounded-2xl border border-indigo-500/60 bg-[#101528] p-4 space-y-3.5 text-xs text-slate-200 shadow-2xl">
                     <div class="flex items-center justify-between border-b border-slate-700 pb-2.5">
                         <h3 class="text-sm font-extrabold text-indigo-300">🔐 Đăng nhập TikTok</h3>
                         <button type="button" onclick="document.getElementById('tfModalAutoLogin').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold">×</button>
@@ -1802,12 +1821,10 @@
                         <div id="tfAlChannelList" class="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/80"></div>
                     </div>
                     <div id="tfAlResultsBox" class="hidden max-h-36 overflow-y-auto custom-scrollbar rounded-xl border border-slate-800 bg-slate-950 p-2.5 space-y-1 font-mono text-[11px]"></div>
-                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
-                        <button type="button" id="tfAlManualOpenBtn" class="tf-btn bg-sky-700">🌐 Mở Chrome đăng nhập tay</button>
-                        <div class="flex items-center gap-2">
-                            <button type="button" id="tfAlStopBtn" class="hidden tf-btn bg-rose-700">⏹ Dừng Auto Login</button>
-                            <button type="button" id="tfAlStartBtn" class="tf-btn px-4 py-2" style="background:linear-gradient(135deg,#2563eb,#7c3aed);">⚡ Đăng nhập TikTok tự động</button>
-                        </div>
+                    <div class="flex items-stretch gap-1.5 overflow-x-auto pt-2 border-t border-slate-800">
+                        <button type="button" id="tfAlManualOpenBtn" class="tf-btn grow shrink-0 bg-sky-700" style="white-space:nowrap;padding-inline:7px">🌐 Mở Chrome đăng nhập tay</button>
+                        <button type="button" id="tfAlStopBtn" class="hidden tf-btn grow shrink-0 bg-rose-700" style="white-space:nowrap;padding-inline:7px">⏹ Dừng Auto Login</button>
+                        <button type="button" id="tfAlStartBtn" class="tf-btn grow shrink-0" style="white-space:nowrap;padding-inline:7px;background:linear-gradient(135deg,#2563eb,#7c3aed);">⚡ Đăng nhập TikTok tự động</button>
                     </div>
                 </div>
             </div>
@@ -1962,7 +1979,7 @@
         return await res.json();
     }
 
-    async function apiCmd(action, payload = {}, waitSec = undefined, agentId = undefined) {
+    async function apiCmd(action, payload = {}, waitSec = undefined, agentId = undefined, signal = undefined) {
         if (action === 'start_channels' || action === 'start_group_upload') {
             payload = { ...payload, overrides: { open_folder_upload_monitor: folderMonitorEnabled(), ...payload.overrides } };
         }
@@ -1974,7 +1991,7 @@
         }
         if (target) body.agent_id = target;
         const res = await fetch('/api/uploader-agent/command', {
-            method: 'POST', headers: authHeaders(), body: JSON.stringify(body),
+            method: 'POST', headers: authHeaders(), body: JSON.stringify(body), signal,
         });
         const data = await res.json().catch(() => ({ ok: false, error: 'HTTP ' + res.status }));
         if (!res.ok || !data.ok) throw new Error(data.error || ('Lỗi ' + res.status));
@@ -2300,21 +2317,14 @@
         const code = String(cached.code || ch.last_mail_code || '').trim();
         const info = String(cached.info || ch.last_mail_code_info || '').trim();
         const busy = mailCodeLoading.has(ch.id);
-        let actionHtml = '';
-        if (busy) {
-            actionHtml = `<span class="inline-flex items-center gap-1 px-2 h-[18px] rounded-[4px] bg-sky-900/80 border border-sky-400/50 text-sky-200 text-[10px] font-semibold"><i class="fa-solid fa-spinner fa-spin text-[9px]"></i>Đang đọc…</span>`;
-        } else if (code) {
-            actionHtml = `
-                <span class="inline-flex items-center gap-1 px-1.5 h-[18px] rounded-[4px] bg-[#0b3a2c] border border-emerald-400/60 leading-none" title="${esc(info || ('Mã code mới nhất: ' + code))}">
-                    <button type="button" data-tf-mail-code="${esc(ch.id)}" onclick="event.stopPropagation()" title="Bấm để đọc lại mã code mới nhất" class="text-[10px] font-bold text-sky-300 hover:text-white cursor-pointer">Lấy code:</button>
-                    <button type="button" data-tf-copy="${esc(code)}" data-tf-copy-label="Mã code" onclick="event.stopPropagation()" title="Click để copy mã: ${esc(code)}${info ? '\n' + esc(info) : ''}" class="tf-copy-chip text-[11px] font-mono font-extrabold text-[#fde047] hover:text-yellow-200 cursor-pointer">${esc(code)}</button>
-                </span>
-            `;
-        } else {
-            actionHtml = `<button type="button" data-tf-mail-code="${esc(ch.id)}" onclick="event.stopPropagation()" title="${esc(info || 'Bấm để đọc mã code mới nhất từ hòm thư OAuth2')}" class="inline-flex items-center justify-center px-2 h-[18px] rounded-[4px] bg-[#0284c7] hover:bg-[#0ea5e9] text-white text-[10px] font-bold cursor-pointer leading-none transition">Lấy code</button>`;
-        }
-        const inboxBtn = `<button type="button" data-tf-mail-inbox="${esc(ch.id)}" onclick="event.stopPropagation()" title="Xem toàn bộ hòm thư (Inbox &amp; Junk)" class="inline-flex items-center justify-center w-[20px] h-[18px] rounded-[4px] bg-[#1e293b] hover:bg-[#334155] border border-sky-400/45 text-sky-300 text-[10px] cursor-pointer leading-none transition"><i class="fa-solid fa-envelopes-bulk text-[9px]"></i></button>`;
-        return `<div class="inline-flex flex-col items-center max-w-full leading-tight">${emailHtml}<div class="mt-0.5 inline-flex items-center justify-center gap-1 max-w-full">${actionHtml}${inboxBtn}</div></div>`;
+        const actionHtml = busy
+            ? `<span class="inline-flex items-center gap-1 px-2 h-[18px] rounded-[4px] bg-sky-900/80 border border-sky-400/50 text-sky-200 text-[10px] font-semibold"><i class="fa-solid fa-spinner fa-spin text-[9px]"></i>Đang đọc…</span>`
+            : `<button type="button" data-tf-mail-code="${esc(ch.id)}" onclick="event.stopPropagation()" title="${esc(info || 'Bấm để đọc mã code mới nhất từ hòm thư OAuth2')}" class="inline-flex items-center justify-center px-2 h-[18px] rounded-[4px] bg-[#0284c7] hover:bg-[#0ea5e9] text-white text-[10px] font-bold cursor-pointer leading-none transition">Lấy code</button>`;
+        const codeHtml = code
+            ? `<button type="button" data-tf-copy="${esc(code)}" data-tf-copy-label="Mã code" onclick="event.stopPropagation()" title="Bấm để sao chép mã${info ? '\n' + esc(info) : ''}" class="tf-copy-chip relative top-px inline-flex items-center h-[18px] px-1.5 rounded-[4px] border border-emerald-400/60 bg-[#0b3a2c] hover:bg-emerald-900 text-[11px] font-mono font-extrabold text-[#fde047] leading-none cursor-pointer">${esc(code)}</button>`
+            : '';
+        const inboxBtn = `<button type="button" data-tf-mail-inbox="${esc(ch.id)}" onclick="event.stopPropagation()" title="Xem toàn bộ hòm thư (Inbox &amp; Junk)" class="relative top-px inline-flex items-center justify-center w-[20px] h-[18px] rounded-[4px] bg-[#1e293b] hover:bg-[#334155] border border-sky-400/45 text-sky-300 text-[10px] cursor-pointer leading-none transition"><i class="fa-solid fa-envelopes-bulk text-[9px]"></i></button>`;
+        return `<div class="inline-flex flex-col items-center max-w-full leading-tight">${emailHtml}<div class="mt-0.5 inline-flex items-center justify-center gap-1 max-w-full">${actionHtml}${codeHtml}${inboxBtn}</div></div>`;
     }
 
     async function handleFetchMailCode(cid) {
@@ -2605,7 +2615,7 @@
                 const runningIds = new Set([...(snap.active_upload_ids || []), ...(snap.open_browser_ids || []), ...(snap.queued_upload_ids || [])]);
                 const unopened = monitorIds.filter((id) => !runningIds.has(id));
                 if (!unopened.length) return;
-                showMonitorBrowserFeedback('Đang mở HT Browser trong bảng theo dõi…');
+                showMonitorBrowserFeedback('Đang mở Orbita 146 trong bảng theo dõi…');
                 const outcomes = await Promise.allSettled(unopened.map((id) => apiCmd('open_browser', { channel_id: id, monitor_only: true }, 45)));
                 const failed = outcomes.find((result) => result.status === 'rejected');
                 if (failed) showMonitorBrowserFeedback(failed.reason.message, true);
@@ -2628,8 +2638,8 @@
             item('📋', 'Copy user', () => copyValues(targets.map((ch) => ch.username && '@' + ch.username.replace(/^@+/, '')), 'user'), !targets.some((ch) => ch.username)),
             item('✅', 'Copy profile', () => copyValues(targets.map((ch) => ch.email), 'profile'), !targets.some((ch) => ch.email)),
             item('🔄', single ? 'Đổi profile' : `Đổi profile (${ids.length} kênh)`, async () => {
-                if (!window.confirm(`Đổi profile HT Browser cho ${targetLabel}? Profile cũ và phiên đăng nhập của nó sẽ bị xóa.`)) return;
-                await withOverlay('Đang đổi profile HT Browser…', targetLabel, () => updateMany('replace_channel_profile', (ch) => ({ channel_id: ch.id }), 120));
+                if (!window.confirm(`Đổi profile Orbita 146 cho ${targetLabel}? Profile cũ và phiên đăng nhập của nó sẽ bị xóa.`)) return;
+                await withOverlay('Đang đổi profile Orbita 146…', targetLabel, () => updateMany('replace_channel_profile', (ch) => ({ channel_id: ch.id }), 120));
             }, !targets.every((ch) => ch.ht_profile_id)),
             submenu('🔐', 'Privacy tài khoản', [
                 item('⛔', '15. Chuyển sang Riêng tư', () => accountPrivacy(true)),
@@ -2675,7 +2685,7 @@
                 }),
             ]),
             item('🗑️', single ? 'Xóa kênh' : `Xóa ${ids.length} kênh`, async () => {
-                if (!window.confirm(`Xóa ${targetLabel} khỏi TikFlow? Profile HT Browser và file video trên PC sẽ được giữ lại.`)) return;
+                if (!window.confirm(`Xóa ${targetLabel} khỏi TikFlow? Profile Orbita 146 và file video trên PC sẽ được giữ lại.`)) return;
                 await updateMany('delete_channel', (ch) => ({ channel_id: ch.id }));
                 ids.forEach((id) => selectedChannelIds.delete(id));
                 syncSelectedRowsVisual(row.parentElement, row.hasAttribute('data-tf-row') ? 'data-tf-row' : 'data-tf-stats-row');
@@ -2934,9 +2944,12 @@
             let statusPill = ch.login_completed || ch.has_cookie
                 ? `<span class="px-2.5 py-1 rounded-md bg-[#123624] border border-emerald-500/50 text-emerald-300 font-bold text-[10.5px] whitespace-nowrap">Đã đăng nhập</span>`
                 : `<span class="px-2.5 py-1 rounded-md bg-[#2a2217] border border-amber-500/50 text-amber-300 font-bold text-[10.5px] whitespace-nowrap">Chưa đăng nhập</span>`;
-            if (running) {
+            const login = snap.auto_login;
+            const isLoggingIn = login?.running && (login.active_channel_id === ch.id
+                || (!login.active_channel_id && st === 'uploading' && rt.stage === 'Auto Login'));
+            if (isLoggingIn || running) {
                 const label = { uploading: 'Đang upload', queued: 'Chờ upload', rendering: 'Đang render', queued_render: 'Chờ render', stopping: 'Đang dừng' }[st];
-                statusPill = `<span class="px-2.5 py-1 rounded-md bg-cyan-950 border border-cyan-400/70 text-cyan-200 font-bold text-[10.5px] whitespace-nowrap">${label}</span>`;
+                statusPill = `<span class="px-2.5 py-1 rounded-md bg-cyan-950 border border-cyan-400/70 text-cyan-200 font-bold text-[10.5px] whitespace-nowrap">${isLoggingIn ? 'Đang đăng nhập' : label}</span>`;
             } else if (isBrowserOpen) {
                 statusPill = `<span class="px-2.5 py-1 rounded-md bg-[#0f2e3a] border border-cyan-400/60 text-cyan-200 font-bold text-[10.5px] whitespace-nowrap">🌐 Đang mở Chrome</span>`;
             } else if (st === 'error') {
@@ -2986,7 +2999,7 @@
                     <td class="text-center text-slate-200 font-semibold">${s.scanned ? fmtNum(s.total_views) : '—'}</td>
                     <td class="text-center text-slate-200 font-semibold">${s.scanned ? fmtNum(s.total_likes) : '—'}</td>
                     <td class="text-center text-slate-200 font-semibold">${s.scanned ? fmtNum(s.total_videos) : '—'}</td>
-                    <td class="text-center font-extrabold ${ch.pending_videos > 0 ? 'text-amber-300' : 'text-slate-400'}">${ch.pending_videos}</td>
+                    <td title="${esc(ch.resolved_upload_folder || (ch.folder_exists && ch.pending_videos === 0 ? 'Kênh chưa có thư mục video được gán' : ''))}" class="text-center font-extrabold ${ch.pending_videos > 0 ? 'text-amber-300' : 'text-slate-400'}">${ch.pending_videos}</td>
                     <td class="text-center">${todayPill}</td>
                     <td class="text-center whitespace-nowrap" onclick="event.stopPropagation()">
                         <div class="tf-row-actions inline-flex items-center gap-1">
@@ -2994,8 +3007,8 @@
                                 ? `<button type="button" data-tf-stop="${esc(ch.id)}" title="Dừng upload" class="w-7 h-7 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center">⏹</button>`
                                 : `<button type="button" data-tf-play="${esc(ch.id)}" title="Chạy upload kênh này" class="w-7 h-7 rounded-md bg-gradient-to-br from-[#f97316] to-[#ea580c] hover:brightness-110 text-white font-bold text-xs flex items-center justify-center">▶</button>`}
                             ${isBrowserOpen
-                                ? `<button type="button" data-tf-close="${esc(ch.id)}" title="Đóng cửa sổ HT Browser đang mở" class="h-7 px-2 rounded-md bg-gradient-to-br from-[#059669] to-[#047857] hover:brightness-110 text-white font-extrabold text-[11px]">Đóng</button>`
-                                : `<button type="button" data-tf-open="${esc(ch.id)}" title="Mở HT Browser của kênh" class="h-7 px-2 rounded-md bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] hover:brightness-110 text-white font-extrabold text-[11px]">Mở</button>`}
+                                ? `<button type="button" data-tf-close="${esc(ch.id)}" title="Đóng cửa sổ Orbita 146 đang mở" class="h-7 px-2 rounded-md bg-gradient-to-br from-[#059669] to-[#047857] hover:brightness-110 text-white font-extrabold text-[11px]">Đóng</button>`
+                                : `<button type="button" data-tf-open="${esc(ch.id)}" title="Mở Orbita 146 của kênh" class="h-7 px-2 rounded-md bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] hover:brightness-110 text-white font-extrabold text-[11px]">Mở</button>`}
                             <button type="button" data-tf-del="${esc(ch.id)}" title="Xóa kênh" class="w-7 h-7 rounded-md bg-gradient-to-br from-[#e11d48] to-[#be123c] hover:brightness-110 text-white font-bold text-xs flex items-center justify-center">🗑</button>
                         </div>
                     </td>
@@ -3022,9 +3035,9 @@
                 b.disabled = true;
                 b.textContent = 'Mở…';
                 try {
-                    toast('Đang mở cửa sổ HT Browser trên máy chủ…', 'info');
+                    toast('Đang mở cửa sổ Orbita 146 trên máy chủ…', 'info');
                     await apiCmd('open_browser', { channel_id: cid, target_url: 'https://www.tiktok.com/' }, 45);
-                    toast('Đã mở HT Browser!', 'success');
+                    toast('Đã mở Orbita 146!', 'success');
                     await refreshState(false);
                 } catch (e) {
                     b.disabled = false;
@@ -3040,7 +3053,7 @@
                 b.textContent = 'Đóng…';
                 try {
                     await apiCmd('close_browser', { channel_id: cid }, 25);
-                    toast('Đã đóng HT Browser.', 'info');
+                    toast('Đã đóng Orbita 146.', 'info');
                     await refreshState(false);
                 } catch (e) {
                     b.disabled = false;
@@ -3314,9 +3327,9 @@
                 const kind = btn.getAttribute('data-kind');
                 const lbl = kind === 'kyc' ? 'Xác minh danh tính (Payout setup)' : 'Thêm PayPal (Payout setup)';
                 try {
-                    toast(`Đang mở HT Browser tới trang ${lbl}…`, 'info');
+                    toast(`Đang mở Orbita 146 tới trang ${lbl}…`, 'info');
                     await apiCmd('open_browser', { channel_id: cid, target_url: PAYOUT_SETUP_URL }, 45);
-                    toast(`Đã mở trang ${lbl} trên HT Browser!`, 'success');
+                    toast(`Đã mở trang ${lbl} trên Orbita 146!`, 'success');
                     refreshState(false);
                 } catch (err) { toast(err.message, 'error'); }
             };
@@ -5575,6 +5588,8 @@
 
     byId('tfTopPiaBtn')?.addEventListener('click', openProxyModal);
     let autoLoginTargetIds = [];
+    let autoLoginStarting = false;
+
     function renderAutoLoginModalState() {
         const modal = byId('tfModalAutoLogin');
         if (!modal || modal.classList.contains('hidden')) return;
@@ -5590,7 +5605,7 @@
         byId('tfAlStopBtn')?.classList.toggle('hidden', !running);
         const startBtn = byId('tfAlStartBtn');
         if (startBtn) {
-            startBtn.disabled = running || Boolean(manualOnly);
+            startBtn.disabled = autoLoginStarting || running || Boolean(manualOnly);
             startBtn.title = manualOnly
                 ? 'Máy này dùng Fingerprint Chromium. Chọn Mở Chrome đăng nhập tay.'
                 : 'Dùng OAuth2 đã lưu để đọc mã TikTok khi cần.';
@@ -5658,8 +5673,11 @@
         } catch (e) { toast(e.message, 'error'); }
     });
     byId('tfAlStartBtn')?.addEventListener('click', async () => {
+        if (autoLoginStarting) return;
         const ids = Array.from(document.querySelectorAll('.tf-al-chk:checked')).map((x) => x.value);
         if (!ids.length) return toast('Hãy tích chọn ít nhất 1 tài khoản.', 'warn');
+        autoLoginStarting = true;
+        renderAutoLoginModalState();
         try {
             const r = await apiCmd('auto_login', {
                 channel_ids: ids,
@@ -5670,6 +5688,10 @@
             byId('tfModalAutoLogin').classList.add('hidden');
             openUploadMonitorModal(loginIds[0], loginIds);
         } catch (e) { toast(e.message, 'error'); }
+        finally {
+            autoLoginStarting = false;
+            renderAutoLoginModalState();
+        }
     });
     byId('tfAlStopBtn')?.addEventListener('click', () => apiCmd('stop_auto_login').then(() => { toast('Đã gửi lệnh dừng Auto Login.', 'warn'); refreshState(false); }).catch((e) => toast(e.message, 'error')));
     byId('tfTopRunGroupBtn')?.addEventListener('click', async () => {
@@ -5884,11 +5906,15 @@
     const cpState = {
         channelId: '', user: {}, items: [], filter: 'all', search: '',
         selected: new Set(), hasMore: false, nextCursor: 0, loading: false,
-        coverLoads: null,
+        coverLoads: null, loadError: '', slowLoad: false,
         selectCount: 0, selecting: false,
     };
     let cpLayoutFrame = 0;
-    let cpCoverObserver;
+    const displayedPostCovers = new Map();
+
+    function postCoverCacheKey(agentId, channelId, videoId) {
+        return agentId ? JSON.stringify([agentId, channelId, videoId]) : '';
+    }
 
     function checkPostCoverSource(itemId, channelId, covers) {
         if (!covers.requests.has(itemId)) {
@@ -5900,65 +5926,79 @@
         return covers.requests.get(itemId);
     }
 
-    function queueCheckPostCover(image, channelId, covers) {
-        if (!covers || covers !== cpState.coverLoads) return;
-        checkPostCoverSource(image.dataset.tfCpCover, channelId, covers).then((src) => {
-            if (!image.isConnected || covers !== cpState.coverLoads) return;
-            if (src) {
-                image.onerror = () => { image.style.display = 'none'; };
+    async function loadPostCoverImage(image, channelId, covers) {
+        const live = () => image.isConnected && (covers.isCurrent ? covers.isCurrent() : covers === cpState.coverLoads);
+        const id = image.dataset.tfCpCover;
+        const cacheKey = postCoverCacheKey(covers.agentId, channelId, id);
+        const tried = new Set();
+        async function display(src) {
+            if (!src || tried.has(src) || !live()) return false;
+            tried.add(src);
+            const loaded = await new Promise(resolve => {
+                const finish = (ok) => {
+                    clearTimeout(timer);
+                    image.onload = image.onerror = null;
+                    resolve(ok);
+                };
+                const timer = setTimeout(() => finish(false), 7000);
+                image.onload = () => finish(true);
+                image.onerror = () => finish(false);
                 image.src = src;
-            } else if (image.dataset.tfCpFallback) {
-                image.onerror = () => { image.style.display = 'none'; };
-                image.src = image.dataset.tfCpFallback;
-            } else {
-                image.style.display = 'none';
-                image.parentElement.title = 'Không tải được ảnh bìa từ Studio';
+            });
+            if (!loaded || !live()) return false;
+            image.style.visibility = '';
+            image.parentElement.title = 'Mở video trên TikTok';
+            if (cacheKey) {
+                displayedPostCovers.delete(cacheKey);
+                displayedPostCovers.set(cacheKey, src);
+                if (displayedPostCovers.size > 200) displayedPostCovers.delete(displayedPostCovers.keys().next().value);
             }
-        });
+            return true;
+        }
+        if (await display(displayedPostCovers.get(cacheKey))) return;
+        if (image.dataset.tfCpPrimary === 'proxy' && await display(image.dataset.tfCpFallback)) return;
+        if (covers.seedReady) await covers.seedReady;
+        if (!live()) return;
+        if (/^\d{15,24}$/.test(id) && await display(await checkPostCoverSource(id, channelId, covers))) return;
+        if (await display(image.dataset.tfCpFallback)) return;
+        if (live()) image.parentElement.title = 'Không tải được ảnh bìa';
+    }
+
+    async function loadPostCoversInOrder(container, channelId, covers) {
+        const images = [...container.querySelectorAll('img[data-tf-cp-cover]')];
+        let timer;
+        await Promise.race([
+            Promise.all(images.slice(0, 10).map(image => loadPostCoverImage(image, channelId, covers))),
+            new Promise(resolve => { timer = setTimeout(resolve, 10000); }),
+        ]);
+        clearTimeout(timer);
+        for (const image of images.slice(10)) void loadPostCoverImage(image, channelId, covers);
     }
 
     async function flushCheckPostCovers(channelId, state) {
         state.timer = null;
         state.loading = true;
-        while (state.pending.size) {
-            const batch = [...state.pending.entries()].slice(0, 12);
-            for (const [id] of batch) state.pending.delete(id);
-            let covers = {};
-            if (state === cpState.coverLoads && !state.unsupported) {
-                const chunks = [batch.slice(0, 6), batch.slice(6)].filter(chunk => chunk.length);
-                const responses = await Promise.allSettled(chunks.map(chunk => apiCmd('check_post_covers', {
-                    channel_id: channelId, item_ids: chunk.map(([id]) => id),
-                }, 28, state.agentId)));
-                for (const response of responses) {
-                    if (response.status === 'fulfilled') Object.assign(covers, response.value.covers || {});
-                    else if (/không hỗ trợ.*check_post_covers/i.test(response.reason?.message || '')) state.unsupported = true;
+        const loadNext = async () => {
+            while (state.pending.size) {
+                const [id, resolve] = state.pending.entries().next().value;
+                state.pending.delete(id);
+                let src = '';
+                if ((state.isCurrent ? state.isCurrent() : state === cpState.coverLoads) && !state.unsupported) {
+                    try {
+                        const result = await apiCmd('check_post_covers', {
+                            channel_id: channelId, item_ids: [id],
+                        }, 28, state.agentId, AbortSignal.timeout(31000));
+                        if (result.covers?.[id]) src = `data:image/jpeg;base64,${result.covers[id]}`;
+                    } catch (error) {
+                        if (/không hỗ trợ.*check_post_covers/i.test(error.message)) state.unsupported = true;
+                    }
                 }
-            }
-            for (const [id, resolve] of batch) {
-                const src = covers[id] ? `data:image/jpeg;base64,${covers[id]}` : '';
-                state.resolved.set(id, src);
                 resolve(src);
             }
-        }
+        };
+        await Promise.all(Array.from({ length: Math.min(6, state.pending.size) }, loadNext));
         state.loading = false;
-    }
-
-    function warmVideoCover(src) {
-        if (!src) return Promise.resolve();
-        const image = new Image();
-        image.referrerPolicy = 'no-referrer';
-        image.src = src;
-        return image.decode().catch(() => {});
-    }
-
-    function waitForFirstCovers(tasks) {
-        return new Promise(resolve => {
-            const timer = setTimeout(resolve, 2200);
-            Promise.allSettled(tasks).then(() => {
-                clearTimeout(timer);
-                resolve();
-            });
-        });
+        if (state.pending.size) state.timer = setTimeout(() => flushCheckPostCovers(channelId, state), 0);
     }
 
     function fitModalVideoRows(overlay, dialog, viewport, rowSelector) {
@@ -6039,7 +6079,7 @@
             if (cpState.filter === 'public' && v.visibility !== 1) return false;
             if (cpState.filter === 'private' && v.visibility !== 2) return false;
             if (cpState.filter === 'friends' && v.visibility !== 3) return false;
-            if (cpState.filter === 'penalty' && !(v.penalty_flag || v.shadowban || v.is_dup)) return false;
+            if (cpState.filter === 'penalty' && (v.penalty_check || !(v.penalty_flag || v.shadowban || v.is_dup))) return false;
             if (q) {
                 const hay = `${v.desc || ''} ${v.aweme_id || ''}`.toLowerCase();
                 if (!hay.includes(q)) return false;
@@ -6073,7 +6113,6 @@
     }
 
     function renderCheckPostModal() {
-        cpCoverObserver?.disconnect();
         const u = cpState.user || {};
         const chFromSnap = (latestState?.snapshot?.channels || []).find((c) => c.id === cpState.channelId) || {};
         const mergedUser = Object.assign({}, chFromSnap, u, {
@@ -6132,7 +6171,7 @@
         const cntPub = cpState.items.filter((x) => x.visibility === 1).length;
         const cntPriv = cpState.items.filter((x) => x.visibility === 2).length;
         const cntFri = cpState.items.filter((x) => x.visibility === 3).length;
-        const cntPen = cpState.items.filter((x) => x.penalty_flag || x.shadowban || x.is_dup).length;
+        const cntPen = cpState.items.filter((x) => !x.penalty_check && (x.penalty_flag || x.shadowban || x.is_dup)).length;
         byId('tfCpCntAll').textContent = String(cntAll);
         byId('tfCpCntPub').textContent = String(cntPub);
         byId('tfCpCntPriv').textContent = String(cntPriv);
@@ -6146,6 +6185,8 @@
 
         const rows = cpFilteredItems();
         byId('tfCpFooterText').innerHTML = `<span>Hiển thị <span class="font-bold text-white">${rows.length}</span> / <span class="font-bold text-white">${cntAll}</span> video trên kênh.</span>`;
+        const refreshBtn = byId('tfCpRefreshBtn');
+        if (refreshBtn) refreshBtn.disabled = cpState.loading;
         updateCpSelectionButton(rows);
         updateCpBatchBar();
 
@@ -6153,13 +6194,15 @@
         if (lmBtn) {
             lmBtn.disabled = !cpState.hasMore || cpState.loading;
             lmBtn.classList.toggle('opacity-50', !cpState.hasMore);
-            lmBtn.innerHTML = cpState.hasMore
+            lmBtn.innerHTML = cpState.loading && cntAll
+                ? '<i class="fa-solid fa-spinner animate-spin"></i><span>Đang tải thêm…</span>'
+                : cpState.hasMore
                 ? '<i class="fa-solid fa-arrow-down"></i><span>Tải thêm video</span>'
                 : '<i class="fa-solid fa-check"></i><span>Đã tải hết</span>';
         }
 
-        const fypAppealable = cpState.items.filter((x) => Boolean(x.shadowban) && ![1, 2, 3].includes(Number(x.appeal_status || 0)));
-        const anyLostFyp = cpState.items.some((x) => Boolean(x.shadowban));
+        const fypAppealable = cpState.items.filter((x) => !x.penalty_check && x.shadowban && ![1, 2, 3].includes(Number(x.appeal_status || 0)));
+        const anyLostFyp = cpState.items.some((x) => !x.penalty_check && x.shadowban);
         const qaBtn = byId('tfCpQuickAppealBtn');
         if (qaBtn) {
             const canAppeal = fypAppealable.length > 0 && !cpState.loading;
@@ -6177,11 +6220,18 @@
 
         const tbody = byId('tfCpTbody');
         if (cpState.loading && !cpState.items.length) {
-            tbody.innerHTML = `<tr><td colspan="12" class="p-10 text-center text-cyan-300 font-bold"><i class="fa-solid fa-spinner animate-spin mr-2"></i>Đang tải danh sách video Studio &amp; quét Shadowban / Án phạt…</td></tr>`;
+            const status = cpState.slowLoad ? 'TikTok Studio đang phản hồi chậm. Bạn có thể đóng bảng và làm việc tiếp.' : 'Đang tải danh sách video từ TikTok Studio…';
+            tbody.innerHTML = `<tr><td colspan="12" role="status" class="p-10 text-center text-cyan-300 font-bold"><i class="fa-solid fa-spinner animate-spin mr-2"></i>${status}</td></tr>`;
+            return;
+        }
+        if (cpState.loadError && !cpState.items.length) {
+            tbody.innerHTML = `<tr><td colspan="12" role="alert" class="p-10 text-center text-amber-300 font-bold">${esc(cpState.loadError)}</td></tr>`;
             return;
         }
         if (!rows.length) {
-            tbody.innerHTML = `<tr><td colspan="12" class="p-10 text-center text-slate-400">Không có video nào phù hợp với bộ lọc.</td></tr>`;
+            const waitingForPenalties = cpState.filter === 'penalty' && cpState.items.some(item => item.penalty_check === 'pending');
+            const status = waitingForPenalties ? 'Đang kiểm tra án phạt…' : 'Không có video nào phù hợp với bộ lọc.';
+            tbody.innerHTML = `<tr><td colspan="12" role="status" class="p-10 text-center text-slate-400">${status}</td></tr>`;
             return;
         }
 
@@ -6192,16 +6242,17 @@
             const isPriv = v.visibility === 2;
             const isFrd = v.visibility === 3;
             const studioCover = isPriv || isFrd;
-            const readyCover = cpState.coverLoads?.resolved.get(String(v.aweme_id));
             const openUrl = v.share_url || `https://www.tiktok.com/${(mergedUser.username || '').replace(/^@?/, '@')}/video/${v.aweme_id}`;
 
-            const shHtml = v.shadowban
+            const checkLabel = v.penalty_check === 'pending' ? 'Đang kiểm tra' : 'Chưa xác minh';
+            const checkBadge = v.penalty_check ? `<span class="text-amber-300 text-[10px] font-bold">${checkLabel}</span>` : '';
+            const shHtml = checkBadge || (v.shadowban
                 ? `<button type="button" data-tf-cp-pen="${esc(v.aweme_id)}" title="${esc(v.shadow_reason || 'Bị hạn chế đề xuất Xu hướng (FYP) — Bấm để kháng nghị')}" class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-rose-900"><i class="fa-solid fa-ban text-[8px] text-rose-400"></i> Mất FYP</button>`
-                : `<span class="px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800 text-[10px] font-bold inline-flex items-center gap-1"><i class="fa-solid fa-check text-[8px]"></i> Không</span>`;
+                : `<span class="px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800 text-[10px] font-bold inline-flex items-center gap-1"><i class="fa-solid fa-check text-[8px]"></i> Không</span>`);
 
-            const penHtml = (v.penalty_flag || v.is_dup)
+            const penHtml = checkBadge || ((v.penalty_flag || v.is_dup)
                 ? `<button type="button" data-tf-cp-pen="${esc(v.aweme_id)}" title="${esc(v.penalty_details || 'Đang dính án phạt kiểm duyệt TikTok — Bấm để kháng nghị')}" class="px-2 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer hover:bg-rose-900 whitespace-normal leading-tight text-center max-w-[140px]"><i class="fa-solid fa-triangle-exclamation text-[8px] text-amber-300 flex-shrink-0"></i><span>${v.is_dup ? 'Trùng / BQ' : 'Vi phạm'}</span></button>`
-                : `<span class="px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800 text-[10px] font-bold inline-flex items-center gap-1"><i class="fa-solid fa-check text-[8px]"></i> Không</span>`;
+                : `<span class="px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800 text-[10px] font-bold inline-flex items-center gap-1"><i class="fa-solid fa-check text-[8px]"></i> Không</span>`);
 
             const statusHtml = isPriv
                 ? `<span class="text-[11px] font-bold text-rose-400 inline-flex items-center justify-center gap-1"><i class="fa-solid fa-lock text-[10px] text-rose-400"></i><span>Riêng tư</span></span><span class="text-[9px] text-rose-400/80 font-medium">(Ẩn)</span>`
@@ -6226,8 +6277,9 @@
                     <td class="py-1 px-1 text-center text-slate-500 font-mono text-[11px] border-r border-slate-800/80">${idx + 1}</td>
                     <!-- Ảnh bìa -->
                     <td class="py-1 px-1 text-center border-r border-slate-800/80">
-                        <a href="${esc(openUrl)}" target="_blank" class="tf-cp-cover relative rounded-md overflow-hidden bg-slate-950 border border-slate-700/80 group inline-block cursor-pointer shadow-sm">
-                            ${thumb ? `<img ${studioCover && !readyCover ? `data-tf-cp-fallback="${esc(thumb)}"` : `src="${esc(readyCover || thumb)}"`} data-tf-cp-cover="${esc(v.aweme_id)}" loading="${idx < 10 ? 'eager' : 'lazy'}" class="block w-full h-full object-cover group-hover:scale-110 transition duration-300" referrerpolicy="no-referrer" alt="" />` : ''}
+                        <a href="${esc(openUrl)}" target="_blank" title="Đang tải ảnh bìa" class="tf-cp-cover relative rounded-md overflow-hidden bg-slate-950 border border-slate-700/80 group inline-block cursor-pointer shadow-sm">
+                            <span class="absolute inset-0 flex items-center justify-center pb-2 text-slate-500" aria-hidden="true"><i class="fa-solid fa-image text-xs"></i></span>
+                            <img data-tf-cp-cover="${esc(v.aweme_id)}" data-tf-cp-primary="${studioCover ? 'agent' : 'proxy'}" data-tf-cp-fallback="${esc(thumb)}" style="visibility:hidden" class="relative block w-full h-full object-cover group-hover:scale-110 transition duration-300" referrerpolicy="no-referrer" alt="" />
                             ${v.duration_str ? `<span class="absolute bottom-0.5 right-0.5 px-1 py-0 rounded text-[9px] font-bold text-white font-mono bg-black/85 backdrop-blur-sm">${esc(v.duration_str)}</span>` : ''}
                             <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition"><i class="fa-solid fa-play text-[10px]"></i></div>
                         </a>
@@ -6317,23 +6369,7 @@
             `;
         }).join('');
 
-        const channelId = cpState.channelId;
-        const coverLoads = cpState.coverLoads;
-        cpCoverObserver = new IntersectionObserver((entries, observer) => {
-            for (const entry of entries) {
-                if (!entry.isIntersecting) continue;
-                observer.unobserve(entry.target);
-                queueCheckPostCover(entry.target, channelId, coverLoads);
-            }
-        }, { rootMargin: '240px' });
-        tbody.querySelectorAll('img[data-tf-cp-cover]').forEach((image) => {
-            if (image.dataset.tfCpFallback) {
-                cpCoverObserver.observe(image);
-                return;
-            }
-            image.onerror = () => queueCheckPostCover(image, channelId, coverLoads);
-            if (image.complete && !image.naturalWidth) image.onerror();
-        });
+        if (cpState.coverLoads) void loadPostCoversInOrder(tbody, cpState.channelId, cpState.coverLoads);
         tbody.querySelectorAll('.tf-cp-chk').forEach((chk) => {
             chk.onchange = () => {
                 const id = chk.dataset.vid;
@@ -6523,19 +6559,51 @@
         });
     }
 
+    async function updateCheckPostDetails(channelId, covers, detailKey, incoming, append) {
+        const pendingIds = new Set(incoming.filter(item => item.penalty_check === 'pending').map(item => item.aweme_id));
+        let updates = new Map();
+        try {
+            const result = await apiCmd('direct_check', {
+                mode: 'post', channel_ids: [channelId], post_detail_key: detailKey,
+            }, 85, covers.agentId, AbortSignal.timeout(88000));
+            if (covers !== cpState.coverLoads) return;
+            updates = new Map((result.items || []).map(item => [item.aweme_id, item]));
+            if (!append && result.user) cpState.user = result.user;
+        } catch (_) {
+            if (covers !== cpState.coverLoads) return;
+        }
+        const fields = ['penalty_check', 'shadowban', 'shadow_reason', 'penalty_flag', 'penalty_details',
+            'penalty_id', 'issuer', 'appeal_status', 'is_dup', 'is_fyp_restricted', 'is_copyright',
+            'is_crp_punished', 'is_takedown', 'group_id'];
+        for (const item of cpState.items) {
+            if (!pendingIds.has(item.aweme_id) || item.penalty_check !== 'pending') continue;
+            const update = updates.get(item.aweme_id);
+            if (update) {
+                for (const key of fields) item[key] = update[key];
+            } else {
+                item.penalty_check = 'unavailable';
+            }
+        }
+        renderCheckPostModal();
+    }
+
     async function openCheckPostModal(channelId, append = false) {
-        if (append && cpState.loading) return;
+        if (!channelId) return;
+        byId('tfModalCheckPost').classList.remove('hidden');
+        if (cpState.loading && channelId === cpState.channelId) return;
         cpState.channelId = channelId;
         if (!append) {
             cpState.coverLoads = {
-                requests: new Map(), pending: new Map(), resolved: new Map(),
+                requests: new Map(), pending: new Map(),
                 agentId: latestState?.agent_id || latestState?.snapshot?.machine?.agent_id,
             };
             cpState.items = [];
+            cpState.user = {};
             cpState.selected.clear();
             cpState.filter = 'all';
             cpState.search = '';
             cpState.nextCursor = 0;
+            cpState.hasMore = false;
             cpState.selectCount = 0;
             cpState.selecting = false;
             if (byId('tfCpSelectCount')) byId('tfCpSelectCount').value = '';
@@ -6543,28 +6611,26 @@
         }
         const coverLoads = cpState.coverLoads;
         cpState.loading = true;
-        const lbl = channelLabelById(channelId);
+        cpState.loadError = '';
+        cpState.slowLoad = false;
+        renderCheckPostModal();
+        const controller = new AbortController();
+        const slowTimer = setTimeout(() => {
+            if (coverLoads !== cpState.coverLoads || append) return;
+            cpState.slowLoad = true;
+            renderCheckPostModal();
+        }, 12000);
+        const deadline = setTimeout(() => controller.abort(), 88000);
+        let detailKey;
+        let incoming;
         try {
-            const r = await withOverlay(
-                append ? 'Đang tải thêm bài đăng...' : 'Đang kiểm tra bài đăng...',
-                lbl,
-                async () => {
-                    const result = await apiCmd('direct_check', { mode: 'post', channel_ids: [channelId], cursor: append ? cpState.nextCursor : 0, count: 20 }, 60, coverLoads?.agentId);
-                    if (!append && coverLoads === cpState.coverLoads) {
-                        await waitForFirstCovers((result.items || []).slice(0, 10).map(async (video) => {
-                            if (!video.cover_url) return;
-                            const src = video.visibility === 2 || video.visibility === 3
-                                ? await checkPostCoverSource(String(video.aweme_id), channelId, coverLoads)
-                                : '';
-                            await warmVideoCover(src || `/api/proxy/image?strict=true&url=${encodeURIComponent(video.cover_url)}`);
-                        }));
-                    }
-                    return result;
-                },
-            );
+            const r = await apiCmd('direct_check', {
+                mode: 'post', channel_ids: [channelId], cursor: append ? cpState.nextCursor : 0, count: 20, post_list_only: true,
+            }, 85, coverLoads?.agentId, controller.signal);
             if (coverLoads !== cpState.coverLoads) return;
-            cpState.user = r.user || {};
-            const incoming = r.items || [];
+            if (!append) cpState.user = r.user || {};
+            incoming = r.items || [];
+            detailKey = r.post_detail_key;
             if (append) {
                 const seen = new Set(cpState.items.map((x) => x.aweme_id));
                 incoming.forEach((it) => { if (!seen.has(it.aweme_id)) cpState.items.push(it); });
@@ -6573,17 +6639,23 @@
             }
             cpState.hasMore = Boolean(r.has_more);
             cpState.nextCursor = r.next_cursor || 0;
-            if (r.api_error && !cpState.items.length) toast(r.api_error, 'warn');
-            else if (!append) toast(`Hoàn tất Check Post · ${incoming.length} video.`, 'success');
-            byId('tfModalCheckPost').classList.remove('hidden');
+            if (r.api_error && !cpState.items.length) cpState.loadError = `${r.api_error} Bấm Tải lại để thử lại.`;
+            else if (!append) toast(`Đã tải ${incoming.length} video.`, 'success');
         } catch (e) {
-            toast(e.message, 'error');
+            if (coverLoads !== cpState.coverLoads) return;
+            cpState.loadError = controller.signal.aborted || /quá thời gian phản hồi/i.test(e.message)
+                ? 'Check Post quá thời gian chờ. Bấm Tải lại để thử lại.'
+                : e.message;
+            if (append) toast(cpState.loadError, 'error');
         } finally {
+            clearTimeout(slowTimer);
+            clearTimeout(deadline);
             if (coverLoads === cpState.coverLoads) {
                 cpState.loading = false;
                 renderCheckPostModal();
             }
         }
+        if (detailKey) void updateCheckPostDetails(channelId, coverLoads, detailKey, incoming, append);
     }
 
     // Wire Check Post modal controls (Header + Filter + Footer 1:1 Desktop App)
@@ -6687,10 +6759,9 @@
     byId('tfCpQuickAppealBtn')?.addEventListener('click', async () => {
         const qaBtn = byId('tfCpQuickAppealBtn');
         if (qaBtn && qaBtn.disabled) return;
-        const selectedFyp = cpState.items.filter((x) => cpState.selected.has(x.aweme_id) && Boolean(x.shadowban) && ![1, 2, 3].includes(Number(x.appeal_status || 0)));
-        const targets = selectedFyp.length
-            ? selectedFyp
-            : cpState.items.filter((x) => Boolean(x.shadowban) && ![1, 2, 3].includes(Number(x.appeal_status || 0)));
+        const eligible = cpState.items.filter((x) => !x.penalty_check && x.shadowban && ![1, 2, 3].includes(Number(x.appeal_status || 0)));
+        const selectedFyp = eligible.filter((x) => cpState.selected.has(x.aweme_id));
+        const targets = selectedFyp.length ? selectedFyp : eligible;
         if (!targets.length) return toast('Không có video bị mất FYP nào cần gửi kháng nghị nhanh.', 'warn');
         if (!confirm(`Gửi kháng nghị nhanh cho ${targets.length} video bị mất FYP?`)) return;
         try {
@@ -6765,6 +6836,10 @@
         const lbl = channelLabelById(cid);
         const r = await withOverlay('Đang kiểm tra thông tin User...', lbl, () => apiCmd('direct_check', { mode: 'user', channel_ids: [cid] }, 35));
         const s = r.summary || {};
+        const countryCode = regionCodeFromId(s.country);
+        const countryName = countryCode && typeof Intl.DisplayNames === 'function'
+            ? new Intl.DisplayNames(['vi'], { type: 'region', fallback: 'none' }).of(countryCode.toUpperCase()) || s.country_name || s.country
+            : s.country_name || s.country || '—';
         toast(s.status_msg || `Hoàn tất Check User cho ${s.username || lbl}.`, s.status_msg ? 'warn' : 'success');
         const uname = String(s.username || lbl).startsWith('@') ? (s.username || lbl) : `@${s.username || lbl}`;
         const cpBtn = (val) => `<button type="button" data-tf-copy-txt="${esc(val || '')}" title="Sao chép" class="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center shrink-0"><i class="fa-regular fa-copy text-xs"></i></button>`;
@@ -6836,7 +6911,7 @@
                         <div class="w-9 h-9 rounded-lg bg-sky-950/60 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0"><i class="fa-solid fa-globe text-sm"></i></div>
                         <div class="min-w-0">
                             <div class="text-[10px] font-extrabold text-amber-400 uppercase">QUỐC GIA</div>
-                            <div class="text-xs font-extrabold text-white">${esc(s.country_name || s.country || '—')}</div>
+                            <div class="inline-flex items-center gap-1.5 text-xs font-extrabold text-white">${regionFlagImg(countryCode, 'w-4 h-3', '')}<span>${esc(countryName)}</span></div>
                         </div>
                     </div>
                     <!-- UID -->
@@ -7465,21 +7540,41 @@
         return 'unknown';
     }
 
+    function loadVpcsCovers(dialog, channelId, agentId, needsStudioList, checkPostRows) {
+        const images = [...dialog.querySelectorAll('img[data-tf-cp-cover]')];
+        if (!images.length) return;
+        const covers = {
+            agentId, requests: new Map(), pending: new Map(),
+            isCurrent: () => dialog.isConnected && !byId('tfModalCheckResult').classList.contains('hidden'),
+        };
+        const missingStudioRows = images.some(image => {
+            const id = image.dataset.tfCpCover;
+            return id && !checkPostRows.has(id) && !displayedPostCovers.has(postCoverCacheKey(agentId, channelId, id));
+        });
+        if (needsStudioList && missingStudioRows) {
+            covers.seedReady = apiCmd('direct_check', {
+                mode: 'post', channel_ids: [channelId], count: 20,
+                post_list_only: true, post_cover_seed: true,
+            }, 18, agentId, AbortSignal.timeout(20000)).then(source => {
+                const coverUrls = new Map((source.items || []).map(item => [String(item.aweme_id), item.cover_url]));
+                for (const image of images) {
+                    const url = coverUrls.get(image.dataset.tfCpCover);
+                    if (url) image.dataset.tfCpFallback = `/api/proxy/image?strict=true&url=${encodeURIComponent(url)}`;
+                }
+            }).catch(() => {});
+        }
+        void loadPostCoversInOrder(dialog, channelId, covers);
+    }
+
     async function renderVpcs2Modal(cid) {
         const lbl = channelLabelById(cid);
         const agentId = latestState?.agent_id || latestState?.snapshot?.machine?.agent_id;
-        const vpcsCoverSrc = (item) => item.cover_url ? `/api/proxy/image?url=${encodeURIComponent(item.cover_url)}` : '';
         const [r, crp] = await withOverlay('Đang kiểm tra VPCS 2 · Điều kiện thưởng...', lbl, () => Promise.all([
-            apiCmd('utility_action', { kind: 'vpcs2', channel_id: cid }, 45, agentId).then(async (response) => {
-                const firstRows = response.data?.video_list || response.data?.items || response.data?.records || response.data?.videos;
-                if (Array.isArray(firstRows)) await waitForFirstCovers(firstRows.slice(0, 10).map(item => warmVideoCover(vpcsCoverSrc(item))));
-                return response;
-            }),
+            apiCmd('utility_action', { kind: 'vpcs2', channel_id: cid }, 45, agentId),
             apiCmd('utility_action', { kind: 'apply_crp', channel_id: cid, submit: false }, 25, agentId).catch(() => null),
         ]));
         const d = r.data || {};
-        const list = Array.isArray(d.video_list) ? d.video_list
-            : (Array.isArray(d.items) ? d.items : (Array.isArray(d.records) ? d.records : (Array.isArray(d.videos) ? d.videos : [])));
+        const list = [d.video_list, d.items, d.records, d.videos].find(Array.isArray)?.slice(0, 20) || [];
         const uname = String(r.channel || lbl).startsWith('@') ? (r.channel || lbl) : `@${r.channel || lbl}`;
         const reg = String(r.region || 'US').toUpperCase();
         const crpStatus = vpcsCrpStatus(crp);
@@ -7487,6 +7582,8 @@
             'not-joined': 'Chưa tham gia CRP', unknown: 'Chưa xác minh CRP' }[crpStatus];
         const isEligible = (it) => it.eligibility !== false && !it.has_penalty && !it.is_fyp_restricted && !vpcsReasons(it).length;
         const vpcsCount = list.filter((it) => !isEligible(it)).length;
+        const checkPostRows = cpState.channelId === cid && (cpState.coverLoads?.agentId || '') === (agentId || '')
+            ? new Map(cpState.items.map(item => [String(item.aweme_id), item])) : new Map();
 
         const fmtDur = (sec) => {
             const s = Math.max(0, Math.round(Number(sec || 0)));
@@ -7510,10 +7607,19 @@
         };
 
         const rowsHtml = list.length ? list.map((it, i) => {
-            const vid = String(it.vid || it.aweme_id || it.id || '');
+            const vid = String(it.vid || it.aweme_id || it.id || it.video_id || '');
             const eligible = isEligible(it);
             const apSt = Number(it.appeal_status ?? 0);
-            const cover = vpcsCoverSrc(it);
+            const cpItem = checkPostRows.get(vid);
+            const coverUrl = cpItem?.cover_url || it.cover_url;
+            const cover = coverUrl ? `/api/proxy/image?strict=true&url=${encodeURIComponent(coverUrl)}` : '';
+            const validId = /^\d{15,24}$/.test(vid);
+            const visibility = Number(cpItem?.visibility || it.visibility);
+            const [visibilityLabel, visibilityClass] = {
+                1: ['Công khai', 'bg-emerald-950/90 border-emerald-500/60 text-emerald-300'],
+                2: ['Riêng tư', 'bg-rose-950/90 border-rose-500/60 text-rose-300'],
+                3: ['Bạn bè', 'bg-amber-950/90 border-amber-500/60 text-amber-300'],
+            }[visibility] || ['Chưa rõ', 'bg-slate-800 border-slate-600 text-slate-300'];
             const openUrl = it.share_url || `https://www.tiktok.com/${uname}/video/${vid}`;
             const durStr = it.durationSec ? fmtDur(it.durationSec) : (it.duration_str || '');
             const errHtml = eligible
@@ -7544,8 +7650,9 @@
                 <tr class="tf-vpcs-row hover:bg-slate-800/50 transition">
                     <td class="py-2.5 px-2 text-center font-extrabold text-white border-r border-slate-700/70">${i + 1}</td>
                     <td class="py-2 px-2 text-center border-r border-slate-700/70">
-                        <a href="${esc(openUrl)}" target="_blank" rel="noopener" class="tf-vpcs-cover relative inline-block rounded-md overflow-hidden bg-slate-950 border border-slate-700 shadow">
-                            ${cover ? `<img src="${esc(cover)}" loading="${i < 10 ? 'eager' : 'lazy'}" class="w-full h-full object-cover" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+                        <a href="${esc(openUrl)}" target="_blank" rel="noopener" title="${validId || cover ? 'Đang tải ảnh bìa' : 'Chưa có ảnh bìa'}" class="tf-vpcs-cover relative inline-block rounded-md overflow-hidden bg-slate-950 border border-slate-700 shadow">
+                            <span class="absolute inset-0 flex items-center justify-center pb-2 text-slate-500" aria-hidden="true"><i class="fa-solid fa-image text-xs"></i></span>
+                            <img data-tf-cp-cover="${esc(vid)}" data-tf-cp-primary="${visibility === 1 ? 'proxy' : 'agent'}" data-tf-cp-fallback="${esc(cover)}" style="visibility:hidden" class="relative block w-full h-full object-cover" referrerpolicy="no-referrer" alt="" />
                             ${durStr ? `<span class="absolute bottom-0.5 inset-x-0.5 rounded bg-black/80 text-[9px] font-mono font-bold text-white text-center whitespace-nowrap">${esc(durStr)}</span>` : ''}
                         </a>
                     </td>
@@ -7561,7 +7668,7 @@
                     <td class="py-2 px-2 text-center border-r border-slate-700/70">
                         <div class="flex flex-col items-center gap-1">
                             ${topStBadge}
-                            <span class="px-2.5 py-0.5 rounded-md bg-emerald-950/90 border border-emerald-500/60 text-emerald-300 font-bold text-[10.5px]">Công khai</span>
+                            <span class="px-2.5 py-0.5 rounded-md border ${visibilityClass} font-bold text-[10.5px]">${visibilityLabel}</span>
                         </div>
                     </td>
                     <td class="py-2 px-2 text-center">
@@ -7619,6 +7726,9 @@
             </div>
         `);
         fitCheckPostRows();
+
+        const needsStudioList = !r.post_cover_cache_ready || list.some(item => !item.cover_url);
+        loadVpcsCovers(byId('tfVpcsDialog'), cid, agentId, needsStudioList, checkPostRows);
 
         byId('tfVpcsRescanBtn')?.addEventListener('click', () => renderVpcs2Modal(cid).catch((e) => toast(e.message, 'error')));
         document.querySelectorAll('[data-tf-vpcs-copy]').forEach((b) => {
@@ -9107,7 +9217,7 @@
             }
             const grant = await apiCmd('local_preview_ticket', { channel_id: channelId }, 3);
             if (!isCurrent()) return;
-            if (!grant?.ticket) return reportFallback('HT Browser chưa sẵn sàng phát trực tiếp. Vẫn đang xem qua web.');
+            if (!grant?.ticket) return reportFallback('Orbita 146 chưa sẵn sàng phát trực tiếp. Vẫn đang xem qua web.');
             const query = new URLSearchParams({ channel: channelId, ticket: grant.ticket, expires: grant.expires });
             const localUrl = `${agentUrl}/api/preview?${query}`;
             const cleanup = () => {
@@ -9126,7 +9236,7 @@
                 if (!isCurrent() || img.src !== localUrl) return;
                 cleanup();
                 if (directButton) directButton.textContent = 'Trực tiếp từ máy';
-                showMonitorBrowserFeedback('Đang xem trực tiếp từ HT Browser trên máy này.');
+                showMonitorBrowserFeedback('Đang xem trực tiếp từ Orbita 146 trên máy này.');
             };
             const timer = setTimeout(fallback, 3500);
             img.addEventListener('load', connected);
@@ -9235,7 +9345,7 @@
                                     <div id="tfMonBrowserFeedback" role="status" class="hidden absolute top-2 right-2 z-10 max-w-[320px] pointer-events-none rounded-md border border-sky-600 bg-slate-950/95 px-3 py-2 text-xs shadow-lg"></div>
                                     <div id="tfMonPlaceholder" class="text-center space-y-1.5 px-4">
                                         <div id="tfMonPlaceholderText" class="text-xs font-semibold text-slate-200">Đang chờ trình duyệt...</div>
-                                        <div id="tfMonPlaceholderSub" class="text-[11px] text-slate-300/80">HT Browser sẽ hiện ở đây khi chạy upload từ folder.</div>
+                                        <div id="tfMonPlaceholderSub" class="text-[11px] text-slate-300/80">Orbita 146 sẽ hiện ở đây khi chạy upload từ folder.</div>
                                     </div>
                                     <img id="tfMonLiveImg" class="hidden w-full h-full object-contain cursor-pointer" draggable="false" alt="Live HT Browser" />
                                 </div>
@@ -9356,11 +9466,11 @@
             const channelId = monitorSelectedChannelId;
             if (!channelId) return showMonitorBrowserFeedback('Chưa chọn kênh.', true);
             button.disabled = true;
-            showMonitorBrowserFeedback('Đang đưa cửa sổ HT Browser ra màn hình PC chạy agent…');
+            showMonitorBrowserFeedback('Đang đưa cửa sổ Orbita 146 ra màn hình PC chạy agent…');
             try {
                 const result = await apiCmd('show_browser', { channel_id: channelId });
-                if (!result?.changed) throw new Error('Chưa tìm thấy cửa sổ HT Browser đang mở.');
-                if (monitorSelectedChannelId === channelId) showMonitorBrowserFeedback('Đã hiện HT Browser trên màn hình PC chạy agent.');
+                if (!result?.changed) throw new Error('Chưa tìm thấy cửa sổ Orbita 146 đang mở.');
+                if (monitorSelectedChannelId === channelId) showMonitorBrowserFeedback('Đã hiện Orbita 146 trên màn hình PC chạy agent.');
             } catch (e) {
                 if (monitorSelectedChannelId === channelId) showMonitorBrowserFeedback(e.message, true);
             } finally {
@@ -9403,6 +9513,7 @@
             liveImg.classList.remove('hidden');
             byId('tfMonPlaceholder')?.classList.add('hidden');
             byId('tfMonLiveBadge')?.classList.remove('hidden');
+            if (monitorLoginIds.length) return;
             if (!box || !vp) return;
             const ratio = nw / nh;
             if (Math.abs(ratio - lastFittedRatio) < 0.015) return;
@@ -9776,24 +9887,27 @@
                 && selRt.finalizing_upload === undefined && monitorUploadConfirmed(selRt)));
             const done = selRt.status === 'done';
             const hidePreview = finalizing || done;
-            const hasBinaryStream = !hidePreview && Boolean(frame?.has_stream);
+            const loginStreamKey = `mjpeg:${monitorSelectedChannelId}:login`;
+            const keepLoginStream = loginMonitor && activeSet.has(monitorSelectedChannelId)
+                && monitorLastFrameKey === loginStreamKey;
+            const hasBinaryStream = !hidePreview && (Boolean(frame?.has_stream) || keepLoginStream);
             const hasB64 = !hidePreview && Boolean(frame?.image_b64);
             byId('tfMonShowNativeBtn')?.classList.toggle('hidden', hidePreview);
             const directButton = byId('tfMonLocalPreviewBtn');
             directButton?.classList.toggle('hidden', !hasBinaryStream);
             const placeholderSub = byId('tfMonPlaceholderSub');
             if (placeholderSub) placeholderSub.textContent = finalizing
-                ? (rs.cleanup_cache_after_finish ?? true ? 'Đang đóng HT Browser và dọn cache…' : 'Đang đóng HT Browser…')
-                : done ? '' : loginMonitor ? 'Khung hình đăng nhập sẽ hiện khi HT Browser mở.' : 'HT Browser sẽ hiện ở đây khi chạy upload từ folder.';
+                ? (rs.cleanup_cache_after_finish ?? true ? 'Đang đóng Orbita 146 và dọn cache…' : 'Đang đóng Orbita 146…')
+                : done ? '' : loginMonitor ? 'Khung hình đăng nhập sẽ hiện khi Orbita 146 mở.' : 'Orbita 146 sẽ hiện ở đây khi chạy upload từ folder.';
             if (hasBinaryStream) {
                 const tok = typeof getVipToken === 'function' ? getVipToken() : (localStorage.getItem('tikflow_vip_token') || '');
-                const streamKey = `mjpeg:${monitorSelectedChannelId}:${selRt.pid || 0}`;
+                const streamKey = loginMonitor ? loginStreamKey : `mjpeg:${monitorSelectedChannelId}:${selRt.pid || 0}`;
                 if (monitorLastFrameKey !== streamKey) {
                     monitorLastFrameKey = streamKey;
                     imgEl.classList.add('hidden');
                     phEl.classList.remove('hidden');
                     byId('tfMonLiveBadge')?.classList.add('hidden');
-                    byId('tfMonPlaceholderText').textContent = 'Đang nhận khung hình HT Browser…';
+                    byId('tfMonPlaceholderText').textContent = 'Đang nhận khung hình Orbita 146…';
                     const relayUrl = `/api/uploader-agent/stream/${encodeURIComponent(monitorSelectedChannelId)}?token=${encodeURIComponent(tok)}&p=${encodeURIComponent(selRt.pid || 0)}&t=${Date.now()}`;
                     imgEl.removeAttribute('crossorigin');
                     imgEl.src = relayUrl;
@@ -9823,7 +9937,7 @@
                     byId('tfMonPlaceholderText').textContent = loginMonitor
                         ? (selRt.message || 'Đang chờ mở trình duyệt đăng nhập…')
                         : hidePreview ? '✓ Đã đăng thành công' : isBusy
-                        ? (selRt.message || selRt.stage || 'Đang mở HT Browser & nạp TikTok Studio...')
+                        ? (selRt.message || selRt.stage || 'Đang mở Orbita 146 & nạp TikTok Studio...')
                         : 'Đang chờ trình duyệt...';
                 }
             }

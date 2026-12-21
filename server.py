@@ -377,8 +377,44 @@ _PEER_SYNC_TIMER_LOCK = threading.Lock()
 _PEER_SYNC_TIMER: Optional[threading.Timer] = None
 _PEER_SYNC_RUN_LOCK = threading.Lock()
 _APPLYING_REMOTE_SYNC = False
-RENDER_SYNC_BASE = (os.environ.get("RENDER_SYNC_BASE") or "https://tiktok-dedup-web-8o59.onrender.com").rstrip("/")
+def _load_env_value_early(name: str, default: str = "") -> str:
+    val = (os.environ.get(name) or "").strip()
+    if val:
+        return val
+    try:
+        env_p = BASE_DIR / ".env"
+        if env_p.is_file():
+            for raw_l in env_p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw_l.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                if k.strip() == name:
+                    return v.strip().strip('"').strip("'")
+    except Exception:
+        pass
+    return default
+
+
+RENDER_SYNC_BASE = _load_env_value_early("RENDER_SYNC_BASE", "https://tiktok-dedup-web-8o59.onrender.com").rstrip("/")
+HF_SPACE_TOKEN = _load_env_value_early("HF_SPACE_TOKEN", "")
 PRIMARY_SYNC_BASE = (os.environ.get("PRIMARY_SYNC_BASE") or "https://checktiktok.site").rstrip("/")
+
+
+def _cloud_origin_headers(base_headers: Optional[Dict[str, str]] = None, target_base: str = "") -> Dict[str, str]:
+    """Attach Hugging Face Private Space gateway auth without colliding with TikFlow VIP JWT."""
+    hdrs = dict(base_headers or {})
+    origin = (target_base or RENDER_SYNC_BASE).lower()
+    hf_tok = (os.environ.get("HF_SPACE_TOKEN") or HF_SPACE_TOKEN or "").strip()
+    if hf_tok and ".hf.space" in origin:
+        existing_auth = ""
+        for k in list(hdrs.keys()):
+            if k.lower() == "authorization":
+                existing_auth = str(hdrs.pop(k) or "").strip()
+        if existing_auth and not existing_auth.lower().startswith("bearer hf_"):
+            hdrs["X-TikFlow-Auth"] = existing_auth
+        hdrs["Authorization"] = f"Bearer {hf_tok}"
+    return hdrs
 SUPABASE_SYNC_BUCKET = "tikflow-vip-vault"
 SUPABASE_SYNC_OBJECT = "sync_snapshot.json"
 
@@ -2034,10 +2070,16 @@ def _sync_two_way_with_peer_sync(push_after_pull: bool = True) -> Dict[str, Any]
         peer_changed = False
         pulled_remote = None
         pull_err = ''
-        if peer_base:
+        # When Supabase durable storage is healthy, both PC and Cloud already sync
+        # through Supabase — skip direct peer HTTP transfers to preserve cloud bandwidth.
+        skip_direct_peer = sb_ok and os.environ.get("DIRECT_PEER_SYNC", "0").strip() != "1"
+        if peer_base and not skip_direct_peer:
             url = f'{peer_base}/api/internal/sync-state'
-            hdrs = {'X-Sync-Token':_get_sync_token(),
-                    'X-Sync-Origin':'render' if is_cloud else 'pc', 'X-Sync-Protocol':'2'}
+            hdrs = _cloud_origin_headers({
+                'X-Sync-Token': _get_sync_token(),
+                'X-Sync-Origin': 'render' if is_cloud else 'pc',
+                'X-Sync-Protocol': '2',
+            }, target_base=peer_base)
             with _VIP_LOCK:
                 local_before = _export_sync_snapshot_unlocked()
             peer = pull_peer(requests, url, hdrs, local_before, sb_ok)
@@ -2195,9 +2237,12 @@ def _has_vip_privilege(u: Optional[Dict[str, Any]]) -> bool:
 
 def _extract_vip_user(req: Request, body: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     tok = ""
-    auth_hdr = req.headers.get("authorization") or req.headers.get("Authorization") or ""
+    tf_hdr = req.headers.get("x-tikflow-auth") or req.headers.get("X-TikFlow-Auth") or ""
+    auth_hdr = tf_hdr or req.headers.get("authorization") or req.headers.get("Authorization") or ""
     if auth_hdr.lower().startswith("bearer "):
-        tok = auth_hdr[7:].strip()
+        cand = auth_hdr[7:].strip()
+        if not cand.startswith("hf_"):
+            tok = cand
     if not tok and isinstance(body, dict):
         tok = str(body.get("vip_token") or "").strip()
     return _verify_vip_token(tok)
@@ -2345,9 +2390,10 @@ async def client_mail_cloud_owner(req: Request, call_next):
         body = await req.body()
         if len(body) > 2_000_000:
             return JSONResponse(status_code=413, content={'success':False,'error':'Dữ liệu quá lớn.'})
-        headers = {key:req.headers[key] for key in ('authorization','content-type','x-mail-worker-token','x-mail-worker-id','x-mail-scope') if key in req.headers}
+        headers = {key:req.headers[key] for key in ('authorization','x-tikflow-auth','content-type','x-mail-worker-token','x-mail-worker-id','x-mail-scope') if key in req.headers}
+        cloud_headers = _cloud_origin_headers(headers)
         is_owner = False
-        if 'authorization' in headers:
+        if 'authorization' in headers or 'x-tikflow-auth' in headers:
             local_vault = _mail_vault_for_user(_extract_vip_user(req))
             is_owner = local_vault == _OWNER_MAIL_VAULT and headers.get('x-mail-scope', local_vault) == local_vault
         def _inject_dev_fields(snapshot_obj):
@@ -2382,7 +2428,7 @@ async def client_mail_cloud_owner(req: Request, call_next):
                     def stop_local():
                         LOCAL_RECOVERY_RUNNER.stop()
                         try:
-                            st = requests.get(RENDER_SYNC_BASE + '/api/outlook-oauth/state', headers=headers, timeout=30)
+                            st = requests.get(RENDER_SYNC_BASE + '/api/outlook-oauth/state', headers=cloud_headers, timeout=30)
                             snap = st.json() if st.status_code == 200 else _mail_readonly_snapshot('')
                         except Exception:
                             snap = _mail_readonly_snapshot('')
@@ -2402,7 +2448,7 @@ async def client_mail_cloud_owner(req: Request, call_next):
                     local_origin = f"http://127.0.0.1:{req.url.port or 8000}"
                     def start_local_recovery():
                         try:
-                            st = requests.get(RENDER_SYNC_BASE + '/api/outlook-oauth/state', headers=headers, timeout=30)
+                            st = requests.get(RENDER_SYNC_BASE + '/api/outlook-oauth/state', headers=cloud_headers, timeout=30)
                             if st.status_code != 200:
                                 return JSONResponse(status_code=st.status_code, content={'success':False,'error':'Không đọc được danh sách mail từ Render để chạy trên PC dev.'})
                             snap = st.json()
@@ -2425,7 +2471,7 @@ async def client_mail_cloud_owner(req: Request, call_next):
         def forward():
             try:
                 target=RENDER_SYNC_BASE + req.url.path + ('?'+req.url.query if req.url.query else '')
-                response=requests.request(req.method,target,headers=headers,data=body,timeout=85,allow_redirects=False)
+                response=requests.request(req.method,target,headers=cloud_headers,data=body,timeout=85,allow_redirects=False)
                 if (response.status_code in (502, 503, 504) and req.method == 'GET'
                         and req.url.path == '/api/outlook-oauth/state'
                         and is_owner):
@@ -2454,7 +2500,7 @@ async def client_mail_cloud_owner(req: Request, call_next):
                             )
                             if queued_old:
                                 try:
-                                    requests.post(RENDER_SYNC_BASE + '/api/outlook-oauth/stop', headers=headers, data=b'{}', timeout=15)
+                                    requests.post(RENDER_SYNC_BASE + '/api/outlook-oauth/stop', headers=cloud_headers, data=b'{}', timeout=15)
                                 except Exception:
                                     pass
                                 return JSONResponse(
@@ -2815,7 +2861,7 @@ async def api_youtube_monitor(req: Request, action: str):
         def forward():
             try:
                 response = requests.request(req.method, RENDER_SYNC_BASE + '/api/youtube-monitor/' + action,
-                    headers={'X-Sync-Token': _get_sync_token(), 'X-YouTube-Admin': user['username']},
+                    headers=_cloud_origin_headers({'X-Sync-Token': _get_sync_token(), 'X-YouTube-Admin': user['username']}),
                     json=body if req.method == 'POST' else None, timeout=65)
                 return JSONResponse(status_code=response.status_code, content=response.json())
             except (requests.RequestException, ValueError):
@@ -6135,6 +6181,13 @@ async def api_studio_browser_login_start(req: Request):
         mode = str(body.get("mode") or "qr").strip().lower()
     except Exception:
         pass
+    if mode == "window":
+        from desktop_login_guard import allow_desktop_login, audit_desktop_login
+        allowed = allow_desktop_login(req)
+        audit_desktop_login(req, allowed)
+        if not allowed:
+            return JSONResponse(status_code=403, content={"success":False,
+                "error":"Không cho phép web từ xa mở Chrome trên máy chủ. Hãy dùng đăng nhập QR hoặc mở tool tại localhost trên máy này."})
     res = studio_engine.start_interactive_browser_login(proxy=proxy, force=force, mode=mode)
     return JSONResponse(content=res)
 
