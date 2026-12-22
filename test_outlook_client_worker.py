@@ -4,6 +4,7 @@ import json
 import tempfile
 import threading
 import unittest
+import base64
 from pathlib import Path
 from unittest.mock import patch
 
@@ -259,21 +260,25 @@ class ClientWorkerTests(unittest.TestCase):
         bat = launcher('https://checktiktok.site', self.wid, self.key, Path(__file__).parent)
         self.assertIn(self.key, bat)
         self.assertNotIn('fixture-password', bat)
-        self.assertIn('ProtectedData', bat)
-        self.assertIn('Get-FileHash', bat)
+        script = base64.b64decode(bat.split('-EncodedCommand ', 1)[1].splitlines()[0]).decode('utf-16le')
+        self.assertIn('ProtectedData', script)
+        self.assertIn('Get-FileHash', script)
 
     def test_package_uses_same_cloud_origin_as_its_hashes(self):
         bat=launcher('https://checktiktok.site',self.wid,self.key,Path(__file__).parent,
                      asset_origin='https://tiktok-dedup-web.onrender.com')
         self.assertIn('TF_MAIL_ORIGIN=https://checktiktok.site',bat)
         self.assertIn('TF_MAIL_ASSETS=https://tiktok-dedup-web.onrender.com',bat)
-        self.assertIn("$env:TF_MAIL_ASSETS+'/static/'",bat)
+        script = base64.b64decode(bat.split('-EncodedCommand ', 1)[1].splitlines()[0]).decode('utf-16le')
+        self.assertIn("$env:TF_MAIL_ASSETS+'/static/'",script)
 
     def test_launcher_detaches_hidden_setup_without_console_pause(self):
         bat=launcher('https://checktiktok.site',self.wid,self.key,Path(__file__).parent)
         self.assertIn('start "" powershell.exe -WindowStyle Hidden',bat)
         self.assertNotIn('pause',bat.lower())
-        self.assertIn('setup-error.log',bat)
+        self.assertIn('setup-started.log',bat)
+        script = base64.b64decode(bat.split('-EncodedCommand ', 1)[1].splitlines()[0]).decode('utf-16le')
+        self.assertIn('setup-error.log',script)
 
     def test_api_worker_key_and_owner_boundary(self):
         import server

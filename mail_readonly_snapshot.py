@@ -1,4 +1,4 @@
-"""Read saved Mail rows during a Render outage, with no queue or persistence writes."""
+"""Read saved Mail rows during an upstream outage, with no queue or persistence writes."""
 import copy
 import threading
 import time
@@ -29,7 +29,7 @@ class MailReadonlySnapshot:
                 current = next(iter(folders))
             rows = [dict(row, active_running=False) for row in folders[current] if isinstance(row, dict)]
             return {'success':True, 'read_only':True, 'connection_warning':
-                'Render đang lỗi kết nối. Đang hiển thị Mail đã lưu; tạm thời chỉ xem. Hệ thống sẽ tự kết nối lại.',
+                'Máy chủ Quản lý Mail đang mất kết nối. Đang hiển thị dữ liệu đã lưu ở chế độ chỉ xem.',
                 'folders':list(folders), 'current_folder':current,
                 'rows':rows, 'settings':dict(data.get('settings') or {}),
                 'job':{'running':False,'done':0,'total':0,'ok_count':0,'err_count':0},

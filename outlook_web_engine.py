@@ -1597,6 +1597,9 @@ def fetch_recent_messages_oauth2(
     client_id: str = CLIENT_ID,
     raw_proxy: str = "",
     top_n: int = 15,
+    *,
+    imap_reader: Callable[[str], list[dict[str, Any]]] | None = None,
+    timeout: float = 20,
 ) -> tuple[list[dict[str, Any]], str]:
     """Exchange OAuth2 refresh_token and read recent Inbox + Junk messages via Microsoft Graph.
 
@@ -1612,27 +1615,46 @@ def fetch_recent_messages_oauth2(
         with requests.Session() as session:
             if use_proxies:
                 session.proxies.update(use_proxies)
-            res = session.post(
-                TOKEN_URL,
-                data={
-                    "client_id": client_id.strip() or CLIENT_ID,
-                    "grant_type": "refresh_token",
-                    "refresh_token": refresh_token.strip(),
-                },
-                timeout=20,
-            )
-            try:
-                payload = res.json()
-            except ValueError:
-                payload = {}
-            if not res.ok or not payload.get("access_token"):
-                err = payload.get("error") or f"HTTP {res.status_code}"
-                raise RuntimeError(f"OAuth2 lỗi ({err})")
+            def exchange(token: str, scope: str = "") -> dict[str, Any]:
+                res = session.post(
+                    TOKEN_URL,
+                    data={
+                        "client_id": client_id.strip() or CLIENT_ID,
+                        "grant_type": "refresh_token",
+                        "refresh_token": token,
+                        **({"scope": scope} if scope else {}),
+                    },
+                    timeout=timeout,
+                )
+                try:
+                    payload = res.json()
+                except ValueError:
+                    payload = {}
+                if not res.ok or not payload.get("access_token"):
+                    err = payload.get("error") or f"HTTP {res.status_code}"
+                    raise RuntimeError(f"OAuth2 lỗi ({err})")
+                return payload
 
+            payload = exchange(refresh_token.strip())
             access_token = str(payload["access_token"])
             rotated_rt = str(payload.get("refresh_token") or refresh_token.strip())
+            scopes = str(payload.get("scope") or "").casefold().split()
+            if imap_reader is not None and any(scope.rsplit("/", 1)[-1] == "imap.accessasuser.all" for scope in scopes):
+                try:
+                    return imap_reader(access_token), rotated_rt
+                except (RuntimeError, OSError):
+                    try:
+                        graph_payload = exchange(rotated_rt, "https://graph.microsoft.com/Mail.Read offline_access")
+                    except RuntimeError as graph_error:
+                        raise RuntimeError(
+                            "Outlook không mở được hộp thư qua IMAP và không cấp token Graph. "
+                            "Hãy cấp lại OAuth2 cho kênh với quyền Mail.Read."
+                        ) from graph_error
+                    access_token = str(graph_payload["access_token"])
+                    rotated_rt = str(graph_payload.get("refresh_token") or rotated_rt)
 
             collected: dict[str, dict[str, Any]] = {}
+            folder_errors: list[int] = []
             endpoints = (
                 ("Inbox", "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages"),
                 ("Junk", "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail/messages"),
@@ -1646,9 +1668,12 @@ def fetch_recent_messages_oauth2(
                         "$orderby": "receivedDateTime desc",
                         "$select": "id,subject,bodyPreview,body,from,receivedDateTime",
                     },
-                    timeout=20,
+                    timeout=timeout,
                 )
                 if not r_msg.ok:
+                    folder_errors.append(r_msg.status_code)
+                    if imap_reader is not None and r_msg.status_code in (401, 403):
+                        raise RuntimeError(f"Microsoft Graph từ chối quyền đọc thư (HTTP {r_msg.status_code}). Hãy cấp lại OAuth2 với quyền Mail.Read.")
                     continue
                 for item in r_msg.json().get("value") or []:
                     if not isinstance(item, dict):
@@ -1659,6 +1684,8 @@ def fetch_recent_messages_oauth2(
                         item["_ts"] = _parse_iso_timestamp(item.get("receivedDateTime"))
                         collected[mid] = item
 
+            if imap_reader is not None and not collected and folder_errors:
+                raise RuntimeError(f"Microsoft Graph không đọc được hộp thư (HTTP {folder_errors[0]}).")
             ordered = sorted(collected.values(), key=lambda x: float(x.get("_ts") or 0.0), reverse=True)
             return ordered, rotated_rt
 

@@ -1,9 +1,6 @@
-// Danh sách server dự phòng theo thứ tự ưu tiên (hỗ trợ cả Hugging Face Private Space *.hf.space lẫn Render)
-// Khi dùng Hugging Face Private Space: thêm biến bí mật HF_SPACE_TOKEN (hf_...) trong Cloudflare Worker -> Settings -> Variables and Secrets
+// Danh sách server dự phòng theo thứ tự ưu tiên (Railway / Render / HF Space)
 const BACKUP_ORIGINS = [
-  // Thay hoặc thêm link Hugging Face Private Space của bạn lên đầu, ví dụ:
-  // "https://tuandzvc-checktiktok.hf.space",
-  "https://tiktok-dedup-web-8o59.onrender.com",
+  "https://checktiktok-production-ab7d269b.up.railway.app",
 ];
 
 function isUnavailableStatus(status) {
@@ -72,7 +69,14 @@ export default {
 
         if (!isUnavailableStatus(backupRes.status) || i === BACKUP_ORIGINS.length - 1) {
           const resHeaders = new Headers(backupRes.headers);
-          resHeaders.set("X-Served-By", origin.includes(".hf.space") ? `HF-Backup-${i + 1}` : `Render-Backup-${i + 1}`);
+          resHeaders.set(
+            "X-Served-By",
+            origin.includes(".up.railway.app")
+              ? `Railway-Backup-${i + 1}`
+              : origin.includes(".hf.space")
+                ? `HF-Backup-${i + 1}`
+                : `Render-Backup-${i + 1}`,
+          );
           return new Response(backupRes.body, {
             status: backupRes.status,
             statusText: backupRes.statusText,

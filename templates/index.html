@@ -2162,6 +2162,24 @@
     <!-- ============================================================================== -->
     <!-- 1. POPUP THÔNG BÁO KHI MỞ WEB (KHÔNG CHỨA Ô ĐĂNG NHẬP - BLUR KÍNH MỜ MẠNH - TẮT TRONG NGÀY) -->
     <!-- ============================================================================== -->
+    <dialog id="vipAccountLockNotice" aria-labelledby="vipAccountLockTitle" aria-describedby="vipAccountLockMessage" class="m-auto w-[calc(100%-2rem)] max-w-[440px] rounded-3xl border border-amber-500/40 bg-slate-900 p-0 text-slate-200 shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm" oncancel="event.preventDefault(); closeVipAccountLockNotice()">
+        <div class="relative flex items-center justify-center gap-2.5 border-b border-slate-800 bg-slate-950/80 px-12 py-4 text-center">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-400/50 bg-amber-500/20 text-amber-300" aria-hidden="true"><i class="fa-solid fa-lock"></i></span>
+            <h3 id="vipAccountLockTitle" class="text-lg font-black text-white">Tài khoản đang bị khóa</h3>
+            <button type="button" aria-label="Đóng thông báo và đăng xuất" onclick="closeVipAccountLockNotice()" class="absolute right-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white">✕</button>
+        </div>
+        <div class="space-y-3 bg-gradient-to-br from-slate-900 via-slate-900 to-cyan-950/40 p-4">
+            <div id="vipAccountLockMessage" class="space-y-2 rounded-2xl border border-slate-700 bg-slate-950/70 p-4 text-sm">
+                <p>Tài khoản đang bị khóa do dùng chung trên quá nhiều thiết bị.</p>
+                <p>Vui lòng liên hệ <strong class="text-amber-300">admin</strong> để kiểm tra.</p>
+            </div>
+            <div class="flex gap-2.5">
+                <a href="https://zalo.me/0963282278" target="_blank" rel="noopener noreferrer" class="flex-1 rounded-xl border border-sky-300/50 bg-[#0068ff] px-4 py-2.5 text-center font-extrabold text-white hover:brightness-110">Zalo</a>
+                <a href="https://www.facebook.com/levantuan.dzvc" target="_blank" rel="noopener noreferrer" class="flex-1 rounded-xl border border-sky-300/50 bg-[#1877f2] px-4 py-2.5 text-center font-extrabold text-white hover:brightness-110">Facebook</a>
+            </div>
+        </div>
+    </dialog>
+
     <div id="vipWelcomeModal" onclick="if(event.target===this) closeNoticeModal()" class="fixed inset-0 z-[94] bg-black/60 backdrop-blur-lg flex items-center justify-center p-2.5 sm:p-4 transition-all duration-200 hidden">
         <div class="relative max-w-[1140px] w-[96vw] max-h-[92vh] flex flex-col bg-dark-900/95 border border-amber-500/40 rounded-3xl shadow-2xl overflow-hidden">
             <div class="absolute -top-16 -right-16 w-44 h-44 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
@@ -2260,12 +2278,13 @@
                             Dùng cho <b class="text-sky-300">Check Tài Khoản</b> — Soi nhanh cảnh báo đỏ ⚠️ Tài khoản không được đề xuất, ngày tạo, quốc gia và lượt follower hàng loạt.
                         </p>
                         <p class="text-emerald-300 font-extrabold mt-2 pt-2.5 border-t border-amber-400/20">
-                            👉 VẬY NẾU ĐỂ CHECK TRÙNG THÌ CHỈ CẦN ĐĂNG KÝ GÓI 50K/THÁNG LÀ ĐỦ (KHÔNG CẦN NẠP VÀO SỐ DƯ).
+                            👉 VẬY NẾU ĐỂ CHECK TRÙNG THÌ CHỈ CẦN ĐĂNG KÝ GÓI <span class="font-black text-amber-300">50K/THÁNG</span> LÀ ĐỦ <strong class="text-rose-300">(KHÔNG CẦN NẠP VÀO SỐ DƯ).</strong>
                         </p>
                     </div>
                     <div id="dedupUsageWarning" class="mt-2 border-t border-rose-500/25 pt-2 space-y-1.5 leading-relaxed">
                         <p class="text-slate-200">TÍNH NĂNG CHECK TRÙNG CHỈ PHÁT HIỆN VIDEO TRÙNG LẶP, KHÔNG KẾT LUẬN VIDEO CÓ BỊ GẬY “KHÔNG NGUYÊN TÁC” HAY KHÔNG.</p>
                         <p class="text-amber-300 font-bold">⚠️ NẾU THẤY BÁO TRÙNG, HÃY XÓA VIDEO NGAY ĐỂ HẠN CHẾ NGUY CƠ BỊ ĂN GẬY.</p>
+                        <p class="text-amber-200 font-bold">⚠️ VIDEO BỊ ĂN GẬY SAU ĐÚNG 4 GIỜ KỂ TỪ KHI ĐĂNG THÌ CHỊU WEB KHÔNG CHECK RA ĐƯỢC =))</p>
                         <p class="text-rose-300 font-bold">KHÔNG BẢO ĐẢM ĐỘ CHÍNH XÁC 100% KHI QUÉT TRÙNG LẶP. VUI LÒNG CÂN NHẮC TRƯỚC KHI SỬ DỤNG.</p>
                     </div>
                 </div>
@@ -3914,6 +3933,10 @@
                     body: JSON.stringify({ username: u, password: p, device_id: getHardwareDeviceId(), device_label: getDeviceLabel() })
                 });
                 const data = await resp.json();
+                if (data.lock_reason === 'shared_devices') {
+                    openVipAccountLockNotice();
+                    return;
+                }
                 if (!data.success) {
                     if (errBox) {
                         errBox.innerText = data.error || 'Đăng nhập thất bại!';
@@ -3954,6 +3977,43 @@
             }
         }
 
+        function openVipAccountLockNotice() {
+            const notice = document.getElementById('vipAccountLockNotice');
+            if (notice?.open) return;
+            _pendingAuthAction = null;
+            closeVipModal();
+            closeNoticeModal();
+            closeVipAdminModal();
+            document.getElementById('vipPasswordInput').value = '';
+            notice?.showModal();
+        }
+
+        function closeVipAccountLockNotice() {
+            document.getElementById('vipAccountLockNotice')?.close();
+            vipLogout();
+        }
+
+        let vipSessionLockCheckRunning = false;
+        async function checkVipSessionLock() {
+            const token = getVipToken();
+            if (!token || currentVipUser?.username !== 'admin' || vipSessionLockCheckRunning) return;
+            vipSessionLockCheckRunning = true;
+            try {
+                const response = await fetch('/api/vip/session-lock', { headers: getDeviceHeaders(true), cache: 'no-store' });
+                if (!response.ok || getVipToken() !== token) return;
+                const data = await response.json();
+                if (data.lock_reason === 'shared_devices' && getVipToken() === token) openVipAccountLockNotice();
+            } catch (_) {
+                // The next foreground check or heartbeat retries the request.
+            } finally {
+                vipSessionLockCheckRunning = false;
+            }
+        }
+        setInterval(checkVipSessionLock, 15000);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) void checkVipSessionLock();
+        });
+
         function vipLogout() {
             if (adminBalanceRetryTimer) { clearTimeout(adminBalanceRetryTimer); adminBalanceRetryTimer = null; }
             localStorage.removeItem('tikflow_vip_token');
@@ -3978,6 +4038,10 @@
                     headers: getDeviceHeaders(Boolean(tok))
                 });
                 const data = await resp.json();
+                if (tok && data.lock_reason === 'shared_devices') {
+                    openVipAccountLockNotice();
+                    return;
+                }
                 if (data && data.free_quota) {
                     updateFreeQuotaBannerUI(data.free_quota);
                 }
@@ -11543,7 +11607,7 @@
     </template>
     <script src="/static/video_comparison.js?v=20261215_channel_labels"></script>
     <script src="/static/channel_groups_board.js?v=20261216_distribution_country"></script>
-    <script src="/static/outlook_oauth_tab.js?v=20261214_mail_login_selection"></script>
-    <script src="/static/tiktok_uploader_tab.js?v=20261221_orbita146"></script>
+    <script src="/static/outlook_oauth_tab.js?v=20261222_mail_row_code_only"></script>
+    <script src="/static/tiktok_uploader_tab.js?v=20261222_check_post_retry_rows"></script>
 </body>
 </html>

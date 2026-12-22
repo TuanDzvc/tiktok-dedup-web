@@ -3,6 +3,7 @@
 Render is the single queue/state owner. Worker keys are stored as hashes and can
 be revoked; account passwords and OAuth tokens never appear in worker logs.
 """
+import base64
 import copy
 from mail_worker_messages import localize_mail_message
 import hashlib
@@ -399,9 +400,18 @@ def launcher(origin, wid, token, root, asset_origin=None):
     script = r'''$ErrorActionPreference='Stop';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;Add-Type -AssemblyName System.Security;$r=Join-Path $env:LOCALAPPDATA ('TikFlow\MailWorker\'+$env:TF_MAIL_ID);New-Item -ItemType Directory -Force -Path $r|Out-Null;$j=@{origin=$env:TF_MAIL_ORIGIN;id=$env:TF_MAIL_ID;token=$env:TF_MAIL_TOKEN}|ConvertTo-Json -Compress;$b=[Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($j),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);[IO.File]::WriteAllBytes((Join-Path $r 'config.bin'),$b);$files=@{'mail_worker.ps1'='PSHASH';'mail_cdp_worker.cs'='CSHASH'};foreach($n in $files.Keys){$p=Join-Path $r $n;Invoke-WebRequest -UseBasicParsing -Uri ($env:TF_MAIL_ORIGIN+'/static/'+$n) -OutFile ($p+'.tmp');if((Get-FileHash -LiteralPath ($p+'.tmp') -Algorithm SHA256).Hash.ToLower() -ne $files[$n]){throw 'Worker hash mismatch'};Move-Item -LiteralPath ($p+'.tmp') -Destination $p -Force};Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',('"'+(Join-Path $r 'mail_worker.ps1')+'"'),'-ConfigPath',('"'+(Join-Path $r 'config.bin')+'"'))'''
     script=script.replace('PSHASH',hashes['mail_worker.ps1']).replace('CSHASH',hashes['mail_cdp_worker.cs'])
     script=script.replace("$env:TF_MAIL_ORIGIN+'/static/'", "$env:TF_MAIL_ASSETS+'/static/'")
+    script=script.replace("+'/static/'+$n)", "+'/static/'+$n+'?v='+$files[$n])")
     # Detach setup as well as the long-running worker. A BAT can briefly flash
     # when Explorer opens cmd.exe, but it must not hold that window open.
-    script="try{"+script+"}catch{$r=Join-Path $env:LOCALAPPDATA ('TikFlow\\MailWorker\\'+$env:TF_MAIL_ID);New-Item -ItemType Directory -Force -Path $r|Out-Null;[IO.File]::WriteAllText((Join-Path $r 'setup-error.log'),'Worker setup failed. Check network access and download a fresh worker from the website.');exit 1}"
+    script = script.replace('Add-Type -AssemblyName System.Security', "$stage='protect config';Add-Type -AssemblyName System.Security")
+    script = script.replace('foreach($n in $files.Keys){', 'foreach($n in $files.Keys){$stage="download $n";')
+    script = script.replace('if((Get-FileHash', '$stage="verify $n";if((Get-FileHash')
+    script = script.replace('Start-Process powershell.exe', "$stage='start worker';Start-Process powershell.exe")
+    script = "$stage='initialize';try{" + script + "}catch{$r=Join-Path $env:LOCALAPPDATA ('TikFlow\\MailWorker\\'+$env:TF_MAIL_ID);New-Item -ItemType Directory -Force -Path $r|Out-Null;$detail=$_.Exception.GetType().Name;if($_.Exception.Response){$detail+=' HTTP '+[int]$_.Exception.Response.StatusCode};[IO.File]::WriteAllText((Join-Path $r 'setup-error.log'),('Worker setup failed at '+$stage+' ('+$detail+').'));exit 1}"
+    encoded = base64.b64encode(script.encode('utf-16le')).decode('ascii')
     return ('@echo off\r\nsetlocal\r\nset "TF_MAIL_ORIGIN='+origin+'"\r\nset "TF_MAIL_ASSETS='+(asset_origin or origin)+'"\r\nset "TF_MAIL_ID='+wid+'"\r\nset "TF_MAIL_TOKEN='+token+'"\r\n'
-            'start "" powershell.exe -WindowStyle Hidden -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "'+script.replace('"','\\"')+'"\r\n'
+            'set "TF_MAIL_ROOT=%LOCALAPPDATA%\\TikFlow\\MailWorker\\%TF_MAIL_ID%"\r\n'
+            'if not exist "%TF_MAIL_ROOT%" mkdir "%TF_MAIL_ROOT%"\r\n'
+            '> "%TF_MAIL_ROOT%\\setup-started.log" echo BAT launched\r\n'
+            'start "" powershell.exe -WindowStyle Hidden -NoLogo -NoProfile -ExecutionPolicy Bypass -EncodedCommand '+encoded+'\r\n'
             'exit /b 0\r\n')

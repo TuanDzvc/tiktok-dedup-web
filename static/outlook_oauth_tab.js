@@ -9,6 +9,7 @@
     let recoverySuffix = '';
     let newPasswordSetting = '';
     let activeMailScope = '';
+    let followNewestMailLog = true;
     try { localStorage.removeItem('tikflow_mail_new_password'); } catch (_) {}
 
     function previewRecoveryAddress(email, suffix) {
@@ -193,7 +194,6 @@
                             <button type="button" id="omBtnChangeRecovery" disabled class="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-sky-400/50 text-xs font-extrabold text-white shadow transition">Đổi mail khôi phục</button>
                             <button type="button" id="omBtnChangePassword" disabled class="px-2.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-amber-400/50 text-xs font-extrabold text-white shadow transition">Đổi mật khẩu</button>
                             <button type="button" id="omBtnChangeBoth" disabled class="px-2.5 py-1.5 rounded-lg bg-violet-700 hover:bg-violet-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-violet-400/50 text-xs font-extrabold text-white shadow transition">Đổi KP + Pass</button>
-                            <button type="button" id="omBtnBatchGetCode" disabled class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-extrabold transition" data-tip="Đọc mã OTP mới nhất từ hộp thư cho các dòng đã tích chọn">📩 Lấy Code dòng chọn</button>
                             <button type="button" id="omBtnVerifyTokens" disabled class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-emerald-400/50 text-xs font-extrabold text-white shadow transition" data-tip="Kiểm tra OAuth2 Token của các dòng đã tích chọn còn đọc được Inbox không">🔍 Check Token</button>
                             <button type="button" id="omBtnDeleteSelected" disabled class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-rose-400/50 text-xs font-extrabold text-white shadow transition" data-tip="Xóa các dòng đang tích chọn khỏi bảng">🗑 Xóa chọn</button>
                         </div>
@@ -396,7 +396,6 @@
         if (byId('omBtnManualLogin')) byId('omBtnManualLogin').disabled = running || startPending || checkedRows.length !== 1;
         if (byId('omBtnRetryFailed')) byId('omBtnRetryFailed').disabled = running || startPending || !hasFailed;
 
-        if (byId('omBtnBatchGetCode')) byId('omBtnBatchGetCode').disabled = !hasCheckedWithToken;
         if (byId('omBtnVerifyTokens')) byId('omBtnVerifyTokens').disabled = !hasCheckedWithToken;
         if (byId('omBtnDeleteSelected')) byId('omBtnDeleteSelected').disabled = running || !hasChecked;
 
@@ -593,7 +592,7 @@
                 const fmtTxt = String(l.text || '').replace(/^([•✓✗]\s*[^:]+:\s*)(\S)/u, (_, p1, ch) => p1 + ch.toUpperCase());
                 return `<div><span class="text-white">[${esc(l.timestamp ? new Date(l.timestamp * 1000).toLocaleTimeString("vi-VN", {timeZone:"Asia/Ho_Chi_Minh",hour12:false}) : l.time)}]</span> <span class="${col}">${esc(fmtTxt)}</span></div>`;
             }).join('');
-            logBox.scrollTop = logBox.scrollHeight;
+            if (followNewestMailLog && logBox.clientHeight) logBox.scrollTop = logBox.scrollHeight;
         }
     }
 
@@ -1056,12 +1055,6 @@
         finally { startPending = false; syncActionButtons(); }
     });
 
-    byId('omBtnBatchGetCode')?.addEventListener('click', () => {
-        const ids = visibleRows().filter((r) => r.checked && r.oauth2_token).map((r) => r.row_id);
-        if (!ids.length) return toast('Hãy tích chọn các dòng đã có OAuth2Token để đọc Code.');
-        triggerGetCode(ids, ids.length === 1);
-    });
-
     byId('omBtnVerifyTokens')?.addEventListener('click', async () => {
         const targetIds = visibleRows().filter((r) => r.checked && r.oauth2_token).map((r) => r.row_id);
         if (!targetIds.length) return toast('Hãy tích chọn dòng có OAuth2Token để kiểm tra.');
@@ -1133,6 +1126,7 @@
         loadingCodeIds.clear();
         loadingInboxIds = new Set();
         lastLogSeq = null;
+        followNewestMailLog = true;
         for (const id of ['omMailInput', 'omSearchInput', 'omRecoveryPreviewSuffix', 'omSettingsNewPassword', 'omWorkerSelect']) {
             if (byId(id)) byId(id).value = '';
         }
@@ -1148,8 +1142,19 @@
         } catch (_) {}
     }
 
+    byId('omLogConsole')?.addEventListener('scroll', (event) => {
+        const box = event.currentTarget;
+        if (box.clientHeight) {
+            followNewestMailLog = box.scrollHeight - box.scrollTop - box.clientHeight <= 24;
+        }
+    });
+
     window.loadOutlookMailWorkspace = () => {
         if (!isMailAllowed()) return;
+        requestAnimationFrame(() => {
+            const box = byId('omLogConsole');
+            if (followNewestMailLog && box?.clientHeight) box.scrollTop = box.scrollHeight;
+        });
         refreshState(false);
     };
 

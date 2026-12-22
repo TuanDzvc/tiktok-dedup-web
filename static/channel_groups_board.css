@@ -843,9 +843,9 @@
   .tt-cg-notice-card .tt-cg-notice-content { padding: 24px 0; }
 }
 
-/* Floating Detail Modal — Fit exact 2 grid rows and exact 7 table rows without bottom clipping */
+/* Floating channel detail */
 .tt-cg-modal-scroll {
-  container-type: size;
+  overscroll-behavior: contain;
 }
 
 .tt-cg-blur-underlay {
@@ -859,6 +859,9 @@
 }
 
 .tt-cg-scan-overlay-box {
+  zoom: .7;
+  width: min(100%, 590px);
+  min-width: 0;
   background: linear-gradient(155deg, #162652 0%, #0d1736 55%, #091026 100%) !important;
   border: 2px solid #22d3ee !important;
   box-shadow: 0 26px 70px rgba(0, 0, 0, 0.92), 0 0 32px rgba(34, 211, 238, 0.22) !important;
@@ -913,12 +916,7 @@
 
 @media (min-width: 1024px) {
   .tt-cg-modal-table tbody > tr {
-    height: calc((96vh - 165px) / 7);
-  }
-  @supports (height: 100cqh) {
-    .tt-cg-modal-table tbody > tr {
-      height: calc((100cqh - 45px) / 7);
-    }
+    height: clamp(64px, calc((95dvh - 165px) / 7), 86px);
   }
   .tt-cg-modal-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -927,14 +925,19 @@
     height: calc((96vh - 156px) / 2);
     min-height: 220px;
   }
-  @supports (height: 100cqh) {
-    .tt-cg-modal-card {
-      height: calc((100cqh - 32px) / 2);
-    }
-  }
   .tt-cg-modal-thumb {
     aspect-ratio: auto;
     flex: 1 1 0%;
     min-height: 0;
+  }
+}
+
+@media (max-height: 825px) {
+  .tt-cg-modal-table tbody td {
+    padding-block: 3px !important;
+  }
+
+  .tt-cg-modal-table tbody td:nth-child(2) :is(div, img) {
+    max-height: clamp(36px, calc((95dvh - 215px) / 7), 64px);
   }
 }

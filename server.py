@@ -396,7 +396,7 @@ def _load_env_value_early(name: str, default: str = "") -> str:
     return default
 
 
-RENDER_SYNC_BASE = _load_env_value_early("RENDER_SYNC_BASE", "https://tiktok-dedup-web-8o59.onrender.com").rstrip("/")
+RENDER_SYNC_BASE = _load_env_value_early("RENDER_SYNC_BASE", "https://checktiktok-production-ab7d269b.up.railway.app").rstrip("/")
 HF_SPACE_TOKEN = _load_env_value_early("HF_SPACE_TOKEN", "")
 PRIMARY_SYNC_BASE = (os.environ.get("PRIMARY_SYNC_BASE") or "https://checktiktok.site").rstrip("/")
 
@@ -2187,7 +2187,7 @@ def _create_vip_token(username: str, token_ver: int = 1, ttl_days: int = 30) -> 
     return f"{b64}.{sig}"
 
 
-def _verify_vip_token(token: str) -> Optional[Dict[str, Any]]:
+def _verify_vip_token(token: str, *, lock_notice: bool = False) -> Optional[Dict[str, Any]]:
     if not token or "." not in token:
         return None
     try:
@@ -2205,6 +2205,10 @@ def _verify_vip_token(token: str) -> Optional[Dict[str, Any]]:
             users = _load_vip_users_unlocked()
             u_obj = users.get(uname)
             if not isinstance(u_obj, dict):
+                return None
+            if lock_notice:
+                if not u_obj.get("active", True) and u_obj.get("lock_reason") == "shared_devices":
+                    return {"username": uname, "lock_reason": "shared_devices"}
                 return None
             if not u_obj.get("active", True):
                 return None
@@ -2235,7 +2239,7 @@ def _has_vip_privilege(u: Optional[Dict[str, Any]]) -> bool:
     return False
 
 
-def _extract_vip_user(req: Request, body: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+def _extract_vip_user(req: Request, body: Optional[Dict[str, Any]] = None, *, lock_notice: bool = False) -> Optional[Dict[str, Any]]:
     tok = ""
     tf_hdr = req.headers.get("x-tikflow-auth") or req.headers.get("X-TikFlow-Auth") or ""
     auth_hdr = tf_hdr or req.headers.get("authorization") or req.headers.get("Authorization") or ""
@@ -2245,7 +2249,7 @@ def _extract_vip_user(req: Request, body: Optional[Dict[str, Any]] = None) -> Op
             tok = cand
     if not tok and isinstance(body, dict):
         tok = str(body.get("vip_token") or "").strip()
-    return _verify_vip_token(tok)
+    return _verify_vip_token(tok, lock_notice=lock_notice)
 
 
 _OWNER_MAIL_VAULT = "owner"
@@ -2472,7 +2476,7 @@ async def client_mail_cloud_owner(req: Request, call_next):
             try:
                 target=RENDER_SYNC_BASE + req.url.path + ('?'+req.url.query if req.url.query else '')
                 response=requests.request(req.method,target,headers=cloud_headers,data=body,timeout=85,allow_redirects=False)
-                if (response.status_code in (502, 503, 504) and req.method == 'GET'
+                if (response.status_code in (404, 502, 503, 504) and req.method == 'GET'
                         and req.url.path == '/api/outlook-oauth/state'
                         and is_owner):
                     try:
@@ -2480,9 +2484,20 @@ async def client_mail_cloud_owner(req: Request, call_next):
                             headers={'Cache-Control':'no-store'})
                     except Exception:
                         return JSONResponse(status_code=503, content={'success':False,
-                            'error':'Quản Lý Mail đang mất kết nối với Render. Dữ liệu chưa tải được; không có thao tác xóa mail.'})
+                            'error':'Máy chủ Quản lý Mail đang mất kết nối. Chưa tải được bản dữ liệu đã lưu.'})
                 safe_headers={key:response.headers[key] for key in ('content-type','content-disposition','x-mail-worker-id') if key in response.headers}
                 content = response.content
+                if (response.status_code == 200 and req.method == 'POST'
+                        and req.url.path == '/api/outlook-oauth/worker/download'
+                        and response.headers.get('x-mail-worker-id')):
+                    from outlook_client_worker import launcher
+                    worker_id = response.headers['x-mail-worker-id']
+                    pairing = re.search(rb'(?m)^set "TF_MAIL_TOKEN=([a-zA-Z0-9_.-]+)"\r?$', content)
+                    if not pairing or not re.fullmatch(r'[a-f0-9]{24}', worker_id):
+                        return JSONResponse(status_code=502, content={'error': 'Máy chủ Mail trả file worker không hợp lệ.'})
+                    content = launcher(
+                        'https://checktiktok.site', worker_id, pairing[1].decode('ascii'), BASE_DIR,
+                    ).encode('ascii')
                 if response.status_code == 200 and is_owner and 'application/json' in response.headers.get('content-type',''):
                     snapshot = response.json()
                     if req.method == 'POST' and req.url.path == '/api/outlook-oauth/start' and body:
@@ -2553,7 +2568,9 @@ def api_download_mail_worker(req: Request):
     from outlook_client_worker import launcher
     vault_id = req.state.mail_vault
     worker_id, token = req.state.mail_service._client_worker.pair(None if vault_id == _OWNER_MAIL_VAULT else vault_id)
-    return Response(launcher('https://checktiktok.site',worker_id,token,BASE_DIR,asset_origin=RENDER_SYNC_BASE).encode('ascii'),
+    railway_domain = (os.environ.get("RAILWAY_PUBLIC_DOMAIN") or "").strip()
+    asset_origin = f"https://{railway_domain}" if re.fullmatch(r"[a-z0-9.-]+", railway_domain) else RENDER_SYNC_BASE
+    return Response(launcher('https://checktiktok.site',worker_id,token,BASE_DIR,asset_origin=asset_origin).encode('ascii'),
         media_type='application/octet-stream',headers={'Content-Disposition':'attachment; filename="tikflow_mail_worker.bat"','Cache-Control':'no-store','X-Mail-Worker-Id':worker_id})
 
 
@@ -3305,6 +3322,8 @@ async def api_vip_login(req: Request):
         if not u_obj or not _verify_password(pwd, str(u_obj.get("password_hash") or "")):
             return JSONResponse(status_code=401, content={"success": False, "error": "Sai tên tài khoản hoặc mật khẩu!"})
         if not u_obj.get("active", True):
+            if u_obj.get("lock_reason") == "shared_devices":
+                return JSONResponse(status_code=403, content={"success": False, "lock_reason": "shared_devices"})
             return JSONResponse(status_code=403, content={"success": False, "error": "Tài khoản này đã bị tạm khóa."})
         u_obj["password_plain"] = pwd
         dev_err = _record_and_check_device_unlocked(u_obj, dev_id, dev_label, client_ip, bmap)
@@ -3386,11 +3405,20 @@ async def api_vip_register(req: Request):
     return JSONResponse(content={"success": True, "token": tok, "user": pub})
 
 
+@app.get("/api/vip/session-lock")
+async def api_vip_session_lock(req: Request):
+    locked = _extract_vip_user(req, lock_notice=True)
+    return JSONResponse(content=locked or {}, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/vip/me")
 async def api_vip_me(req: Request):
     dev_id, dev_label, client_ip = _extract_device_info(req)
     u_obj = _extract_vip_user(req)
     if not u_obj:
+        locked = _extract_vip_user(req, lock_notice=True)
+        if locked:
+            return JSONResponse(content={"success": True, "authenticated": False, "user": None, **locked})
         return JSONResponse(content={
             "success": True,
             "authenticated": False,

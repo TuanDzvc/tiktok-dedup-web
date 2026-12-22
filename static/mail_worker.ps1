@@ -322,6 +322,9 @@ function Find-FullRecoveryAddress($Rows,[string]$PrimaryAddress) {
 function Is-MicrosoftAccountNotice($Url) {
     return $Url.Scheme -eq 'https' -and $Url.Host -eq 'privacynotice.account.microsoft.com' -and $Url.AbsolutePath -match '^/notice/?$'
 }
+function Is-MicrosoftTermsNotice($Url) {
+    return $Url.Scheme -eq 'https' -and $Url.Host -eq 'account.live.com' -and $Url.AbsolutePath -match '^/tou/accrue/?$'
+}
 function Advance-MicrosoftAccountNotice($Session,$Probe,$State) {
     if($State.clicks -ge 2 -or [DateTime]::UtcNow -lt $State.nextClick){return}
     if(-not (Is-MicrosoftAccountNotice ([Uri]$Probe.url))){return}
@@ -564,7 +567,8 @@ $browser=$null;$proxy=$null;$session=$null;$recoverySession=$null
 $manualOAuth=([string]$job.mode -eq 'manual_oauth')
 $manualRecoveryCode=([string]$job.mode -in @('manual_recovery_code','progressive_oauth'))
 $verifyOAuthAccount=$manualOAuth -or $manualRecoveryCode
-$visibleLogin=[bool]$job.show_browser -or $verifyOAuthAccount
+$noSavedRecovery=-not ([string]$job.account.recovery_email).Trim()
+$visibleLogin=[bool]$job.show_browser -or $verifyOAuthAccount -or $noSavedRecovery
 $authorizedEmail=''
 $discoveredRecovery=''
 $acctEmailClean=([string]$job.account.email).Trim().ToLowerInvariant()
@@ -670,6 +674,8 @@ try {
     $pwState=@{submitted=$false;submittedAt=[DateTime]::MinValue}
     $loginNotice=@{clicks=0;nextClick=[DateTime]::MinValue}
     $loginNoticeSeen=$false
+    $termsNoticeSeen=$false
+    $termsNoticeClicked=$false
     while([DateTime]::UtcNow -lt $deadline){
         Heartbeat
         foreach($event in ($session.DrainEventsJson()|ConvertFrom-Json)){
@@ -717,6 +723,28 @@ try {
         if($verifyOAuthAccount -and $browser.HasExited){$failureCode='browser_closed';throw 'Microsoft login window closed'}
         try{$p=Probe $session}catch{Start-Sleep -Milliseconds 400;continue}
         $url=[Uri]$p.url
+        if(Is-MicrosoftTermsNotice $url){
+            if(-not $termsNoticeSeen){
+                $termsNoticeSeen=$true
+                $termsDeadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
+                if($termsDeadline -gt $deadline){$deadline=$termsDeadline}
+                $null=Cdp $session 'Page.bringToFront'
+                Raise-LoginWindow $browser $visibleLogin
+                Stage 'Đang xử lý trang cập nhật điều khoản Microsoft.'
+            }
+            if(-not $termsNoticeClicked){
+                $termsNext=Button $p '^(next|tiếp theo)$'
+                if($termsNext){
+                    Click $session $termsNext
+                    $termsNoticeClicked=$true
+                    Stage 'Đã bấm Next trên trang cập nhật điều khoản Microsoft.'
+                }
+            }
+            Start-Sleep -Milliseconds 500
+            continue
+        }
+        $termsNoticeSeen=$false
+        $termsNoticeClicked=$false
         if(Is-MicrosoftAccountNotice $url){
             if(-not $loginNoticeSeen){
                 $loginNoticeSeen=$true
@@ -753,6 +781,20 @@ try {
         $next=Button $p '^(next|sign in|continue|ti.p t.c|ti.p theo|dang nh.p|yes|accept|ch.p nh.n|c.)$'
         $codeBoxes=@(Code-Inputs $p)
         $codeInput=@($codeBoxes|Select-Object -First 1)[0]
+        $identityProof=$url.AbsolutePath -match '^/identity/confirm(?:/|$)'
+        $recoveryPrompt=$identityProof -or $codeInput -or $body -match 'help us protect your account|verify that this is your email address|confirm your email|recovery email|ways to prove'
+        if($noSavedRecovery -and -not $doChangeRecovery -and -not $doChangePassword -and $recoveryPrompt){
+            if(-not $submitted.waiting_for_unsupplied_recovery){
+                $submitted.waiting_for_unsupplied_recovery=$true
+                $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
+                $null=Cdp $session 'Page.bringToFront'
+                Raise-LoginWindow $browser $visibleLogin
+                Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n t\u1ef1 nh\u1eadp mail kh\u00f4i ph\u1ee5c ho\u1eb7c m\u00e3 x\u00e1c minh trong c\u1eeda s\u1ed5 Microsoft'))
+            }
+            Start-Sleep -Milliseconds 500
+            continue
+        }
+        $submitted.waiting_for_unsupplied_recovery=$false
         if($manualRecoveryCode -and $codeInput -and $codeInput.id -notmatch 'proof-confirmation'){
             if(-not $submitted.waiting_for_manual_code){
                 $submitted.waiting_for_manual_code=$true
@@ -815,7 +857,7 @@ try {
                 Start-Sleep -Milliseconds 500;continue
             }
         }
-        if($emailInput -and $url.AbsolutePath -notmatch '/proofs/|/password/' -and $body -notmatch 'security info|verify.*identity|recovery|add.*email|send.*code|ways to prove|what email' -and -not $submitted.email){
+        if($emailInput -and -not $recoveryPrompt -and $url.AbsolutePath -notmatch '/proofs/|/password/' -and $body -notmatch 'security info|verify.*identity|recovery|add.*email|send.*code|ways to prove|what email' -and -not $submitted.email){
             Stage ([regex]::Unescape('\u0110ang nh\u1eadp \u0111\u1ecba ch\u1ec9 mail \u0111\u00e3 ch\u1ecdn'))
             Fill $session $emailInput ([string]$job.account.email)
             Start-Sleep -Milliseconds 150
@@ -825,7 +867,6 @@ try {
             Start-Sleep -Milliseconds 400
             continue
         }
-        if(-not $recovery -and -not $manualRecoveryCode){$recovery=([string]$job.account.email).Split('@')[0]+'@fviainboxes.com'}
         if($manualRecoveryCode -and $passwordInput -and -not $activePassword){
             if(-not $submitted.waiting_for_manual_password){
                 $submitted.waiting_for_manual_password=$true
@@ -929,8 +970,7 @@ try {
             Stage ([regex]::Unescape('\u0110\u00e3 y\u00eau c\u1ea7u Microsoft g\u1eedi m\u00e3 v\u00e0o mail kh\u00f4i ph\u1ee5c'))
             Start-Sleep -Milliseconds 500;continue
         }
-        if(-not $manualRecoveryCode -and ($sendCode -or $codeInput -or $body -match 'security info|recovery|verify.*identity') -and -not $recoverySession){
-            if(-not $recovery){$recovery=([string]$job.account.email).Split('@')[0]+'@fviainboxes.com'}
+        if(-not $manualRecoveryCode -and $recovery -and ($sendCode -or $codeInput -or $body -match 'security info|recovery|verify.*identity') -and -not $recoverySession){
             if($recovery -notmatch '@fviainboxes\.com$'){Stage ([regex]::Unescape('C\u1ea7n x\u00e1c minh b\u1eb1ng ph\u01b0\u01a1ng th\u1ee9c kh\u00f4i ph\u1ee5c \u0111\u00e3 c\u1ea5u h\u00ecnh trong tr\u00ecnh duy\u1ec7t'));Start-Sleep -Milliseconds 700;continue}
             Stage ([regex]::Unescape('\u0110ang m\u1edf h\u1ed9p th\u01b0 kh\u00f4i ph\u1ee5c tr\u00ean m\u00e1y kh\u00e1ch'))
             $recoverySession=New-Tab $cdpBase 'https://fviainboxes.com/'

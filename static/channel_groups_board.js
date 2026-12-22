@@ -285,15 +285,20 @@
     let dup = 0;
     let fyp = 0;
     let clean = 0;
+    let unverified = 0;
     for (const v of list) {
       const isDup = Boolean(!dedupLocked && v && (v.is_dup || v.is_crp_punished || v.is_copyright || Number(v.status_code || 0) === 141));
       const isFyp = Boolean(v && (v.is_fyp_restricted || v.shadow || (v.has_penalty && !v.is_crp_punished) || v.is_copyright || Number(v.status_code || 0) === 141));
       if (isDup) dup += 1;
       if (isFyp) fyp += 1;
-      if (!dedupLocked && !isDup && !isFyp) clean += 1;
+      if (!dedupLocked && !isDup && !isFyp) {
+        if (v?._dup_unverified) unverified += 1;
+        else clean += 1;
+      }
     }
-    return { total: list.length, dup, fyp, clean, dedupLocked };
+    return { total: list.length, dup, fyp, clean, unverified, dedupLocked };
   }
+  window.computeChannelGroupScanStats = computeStatsFromVideos;
 
   function findFullResultEntry(handle) {
     const h = String(handle || '').toLowerCase();
@@ -980,10 +985,10 @@
   // ==================== FLOATING CHANNEL DETAIL MODAL (CHECK-POST STYLE) ====================
   const mediaRefreshes = new Set();
   window.cgVideoCoverPlaceholder = () => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160"><rect width="120" height="160" fill="#111827"/><text x="60" y="68" text-anchor="middle" fill="#94a3b8" font-family="Arial" font-size="12">Chưa tải</text><text x="60" y="88" text-anchor="middle" fill="#94a3b8" font-family="Arial" font-size="12">được ảnh</text></svg>');
-  window.cgVideoCoverImage = function (video) {
+  window.cgVideoCoverImage = function (video, uploaderDetail = false) {
     if (needsAvatarRefresh({avatarUrl: video.cover_url})) return window.cgVideoCoverPlaceholder();
-    const url = typeof getProxiedImage === 'function' ? getProxiedImage(video.cover_url, 'Video', '') : video.cover_url;
-    return url.startsWith('/api/proxy/image?') ? url + '&strict=true' : url;
+    const url = typeof getProxiedImage === 'function' ? getProxiedImage(video.cover_url, 'Video', uploaderDetail ? null : '') : video.cover_url;
+    return url?.startsWith('/api/proxy/image?') ? url + '&strict=true' : (url || window.cgVideoCoverPlaceholder());
   };
   window.refreshCgChannelMedia = handle => { void refreshSavedChannelMedia(handle); };
   async function refreshSavedChannelMedia(handle) {
@@ -1027,7 +1032,7 @@
     return allList;
   }
 
-  function buildGridCardHtmlForModal(v, allVideos, handle) {
+  function buildGridCardHtmlForModal(v, allVideos, handle, uploaderDetail = false) {
     const isThisDup = Boolean(v.is_dup || v.is_crp_punished || (v.group_id && String(v.group_id) !== String(v.aweme_id) && String(v.group_id) !== '0' && String(v.group_id) !== 'null'));
     const isCopyright = Boolean(v.is_copyright || v.status_code === 141 || (v.penalty_details && v.penalty_details.toLowerCase().includes('bản quyền')));
     const isFyp = Boolean(v.is_fyp_restricted || v.shadow || (v.has_penalty && !v.is_crp_punished) || isCopyright);
@@ -1054,9 +1059,11 @@
       centerBadge = `<span class="${bigBadgeCls} bg-amber-500/95 border-amber-200">🚨 MẤT FYP</span>`;
     } else if (isThisDup) {
       centerBadge = `<span class="${isSameChDup ? comboBadgeCls : bigBadgeCls} bg-rose-600/95 border-rose-200">${isSameChDup ? '🔴 TRÙNG CHÍNH KÊNH' : '🔴 TRÙNG'}</span>`;
+    } else if (v._dup_unverified) {
+      centerBadge = `<span class="${comboBadgeCls} bg-slate-800/95 border-slate-500">CHƯA ĐỦ DỮ LIỆU</span>`;
     }
 
-    const coverProxied = window.cgVideoCoverImage(v);
+    const coverProxied = window.cgVideoCoverImage(v, uploaderDetail);
     const flagHtml = (typeof getCountryFlag === 'function') ? getCountryFlag(v.region) : '';
     const regCode = (typeof formatCountryCode === 'function') ? formatCountryCode(v.region) : (v.region || '');
     const descTxt = (v.desc && v.desc.trim()) ? v.desc.trim() : '(không có mô tả)';
@@ -1064,9 +1071,9 @@
 
     return `
       <div class="tt-cg-modal-card glass-card rounded-2xl overflow-hidden flex flex-col justify-between group transition-all duration-200 ${borderClass}">
-        <div class="tt-cg-modal-thumb relative bg-black overflow-hidden cursor-pointer" onclick="openModal('${esc(v.aweme_id)}', '${esc(handle)}')">
+        <div class="tt-cg-modal-thumb relative bg-black overflow-hidden cursor-pointer" onclick="openModal('${esc(v.aweme_id)}', '${esc(handle)}', ${uploaderDetail})">
           <img src="${coverProxied}" alt="Cover" loading="lazy" referrerpolicy="no-referrer" class="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-               onerror="this.onerror=null;this.src=cgVideoCoverPlaceholder();refreshCgChannelMedia('${esc(handle)}')" />
+               onerror="this.onerror=null;this.src=cgVideoCoverPlaceholder();${uploaderDetail ? '' : `refreshCgChannelMedia('${esc(handle)}')`}" />
           <span class="absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-black/80 flex items-center gap-1 text-[10px] text-white font-bold border border-slate-700/60">
             ${flagHtml}<span>${esc(regCode)}</span>
           </span>
@@ -1132,36 +1139,45 @@
   }, true);
   window.addEventListener('resize', closeCgChannelSwitcher);
 
+  let uploaderDetail = null;
+  let detailTableObserver;
+  window.getUploaderGroupDetailVideos = () => uploaderDetail?.adapter.entry(uploaderDetail.detailHandle)?.videos || [];
+
   function renderCgChannelDetailModal() {
     closeCgChannelSwitcher();
     const modal = document.getElementById('cgChannelDetailModal');
     const content = document.getElementById('cgChannelDetailContent');
-    if (!modal || !content || !state.detailHandle) return;
+    const view = uploaderDetail || state;
+    if (!modal || !content || !view.detailHandle) return;
 
-    const h = state.detailHandle;
-    const navList = getNavigationChannelList(h);
-    const curNavIdx = navList.findIndex(x => x.handle === h);
+    const target = view.detailHandle;
+    const navList = uploaderDetail ? view.adapter.navigation : getNavigationChannelList(target);
+    const curNavIdx = navList.findIndex(x => x.handle === target);
     const prevHandle = curNavIdx > 0 ? navList[curNavIdx - 1].handle : (navList.length > 1 ? navList[navList.length - 1].handle : '');
     const nextHandle = (curNavIdx >= 0 && curNavIdx < navList.length - 1) ? navList[curNavIdx + 1].handle : (navList.length > 1 ? navList[0].handle : '');
     const grpInfo = navList[curNavIdx] || null;
+    const h = grpInfo?.username || target;
+    const openHandler = (id, force) => `openCgChannelModal(${esc(JSON.stringify(id))}, ${force})`;
 
-    const entry = findFullResultEntry(h);
-    const errEntry = state.sessionResults.get(h);
+    const entry = uploaderDetail ? view.adapter.entry(target) : findFullResultEntry(h);
+    const errEntry = uploaderDetail ? { error: view.error } : state.sessionResults.get(h);
     const hasErr = !entry && errEntry && !errEntry.success;
 
     let savedCard = null;
-    for (const g of state.groups) {
+    for (const g of uploaderDetail ? [] : state.groups) {
       const c = (g.channels || []).find(item => String(item.username).toLowerCase() === h);
       if (c) { savedCard = c; break; }
     }
 
-    const dispName = (entry && entry.nickname) || (savedCard && savedCard.name) || h;
-    const toolAccounts = typeof getSavedStudioAccounts === 'function' ? getSavedStudioAccounts() : [];
-    const inTool = Boolean(entry?.user_info?.is_self) || toolAccounts.some(account =>
+    const dispName = entry?.nickname || grpInfo?.name || savedCard?.name || h;
+    const toolAccounts = !uploaderDetail && typeof getSavedStudioAccounts === 'function' ? getSavedStudioAccounts() : [];
+    const inTool = Boolean(uploaderDetail || entry?.user_info?.is_self) || toolAccounts.some(account =>
       String(account.uniqueId || account.username || '').replace(/^@+/, '').toLowerCase() === h);
     const rawAv = (savedCard && savedCard.avatarUrl) || (entry && entry.avatar) || '';
-    const avSrc = rawAv && typeof getProxiedImage === 'function'
-      ? getProxiedImage(rawAv, dispName, '')
+    const avSrc = uploaderDetail && entry?.avatar_b64 && /^[A-Za-z0-9+/=]+$/.test(entry.avatar_b64)
+      ? `data:image/jpeg;base64,${entry.avatar_b64}`
+      : rawAv && typeof getProxiedImage === 'function'
+      ? getProxiedImage(rawAv, dispName, uploaderDetail ? null : '')
       : `https://ui-avatars.com/api/?name=${encodeURIComponent(dispName)}&background=0d111a&color=38bdf8&size=96`;
     const regCode = (typeof formatCountryCode === 'function') ? formatCountryCode((entry && entry.region) || 'US') : ((entry && entry.region) || 'US');
     const flagHtml = (typeof getCountryFlag === 'function') ? getCountryFlag(regCode) : '';
@@ -1174,39 +1190,39 @@
     }
     const switcherOpts = Array.from(navigationGroups.values()).map(group => `
       <div class="tt-cg-switcher-group">${esc(group.name)} (${group.items.length} kênh)</div>
-        ${group.items.map((item, i) => `<button type="button" role="option" aria-selected="${item.handle === h}" class="tt-cg-switcher-option" onclick="openCgChannelModal('${esc(item.handle)}', false)">${i + 1}. ${esc(item.name)} (@${esc(item.handle)})</button>`).join('')}`).join('');
+        ${group.items.map((item, i) => `<button type="button" role="option" aria-selected="${item.handle === target}" class="tt-cg-switcher-option" onclick="${openHandler(item.handle, false)}">${i + 1}. ${esc(item.name)} (@${esc(item.username || item.handle)})</button>`).join('')}`).join('');
     const currentGroupItems = navigationGroups.get(grpInfo?.groupId || grpInfo?.groupName)?.items || [];
-    const localChannelIndex = currentGroupItems.findIndex(item => item.handle === h);
+    const localChannelIndex = currentGroupItems.findIndex(item => item.handle === target);
     const switcherLabel = grpInfo ? `${grpInfo.groupName} · ${localChannelIndex + 1}. ${grpInfo.name} (@${h})` : `@${h}`;
 
     const st = (entry && entry.stats) ? entry.stats : { total: 0, dup: 0, fyp: 0, clean: 0 };
-    const fBtn = (mode, label, activeCls) => state.detailFilter === mode
+    const fBtn = (mode, label, activeCls) => view.detailFilter === mode
       ? `px-3.5 py-1.5 rounded-xl ${activeCls} text-white text-xs sm:text-[13px] font-extrabold shadow transition whitespace-nowrap`
       : 'px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs sm:text-[13px] font-bold transition whitespace-nowrap';
 
     let bodyAreaHtml = '';
     if (entry) {
-      syncEntryIntoHistoryMemory(entry);
+      if (!uploaderDetail) syncEntryIntoHistoryMemory(entry);
       const allVids = entry.videos || [];
       const shownVids = allVids.filter(v => {
         const dFlag = Boolean(v.is_dup || v.is_crp_punished || v.is_copyright || Number(v.status_code || 0) === 141);
         const fFlag = Boolean(v.is_fyp_restricted || v.shadow || (v.has_penalty && !v.is_crp_punished) || v.is_copyright || Number(v.status_code || 0) === 141);
-        if (state.detailFilter === 'dup') return dFlag;
-        if (state.detailFilter === 'fyp') return fFlag;
-        if (state.detailFilter === 'clean') return !dFlag && !fFlag;
+        if (view.detailFilter === 'dup') return dFlag;
+        if (view.detailFilter === 'fyp') return fFlag;
+        if (view.detailFilter === 'clean') return !dFlag && !fFlag && !v._dup_unverified;
         return true;
       });
 
       if (!shownVids.length) {
         bodyAreaHtml = `<div class="p-12 text-center text-slate-400 text-sm font-semibold">Không có video nào khớp bộ lọc đang chọn.</div>`;
-      } else if (state.detailViewMode === 'grid') {
+      } else if (view.detailViewMode === 'grid') {
         bodyAreaHtml = `
           <div class="tt-cg-modal-grid">
-            ${shownVids.map(v => buildGridCardHtmlForModal(v, allVids, h)).join('')}
+            ${shownVids.map(v => buildGridCardHtmlForModal(v, allVids, uploaderDetail ? '' : h, Boolean(uploaderDetail))).join('')}
           </div>`;
       } else {
         const tableRows = (typeof buildVideoTableRowHtml === 'function')
-          ? shownVids.map((v, idx) => `<tr class="hover:bg-slate-800/45 transition ${v.is_dup ? 'bg-rose-950/15' : ''}">${buildVideoTableRowHtml(v, idx, allVids, '', h)}</tr>`).join('')
+          ? shownVids.map((v, idx) => `<tr class="hover:bg-slate-800/45 transition ${v.is_dup ? 'bg-rose-950/15' : ''}">${buildVideoTableRowHtml(v, idx, allVids, '', uploaderDetail ? '' : h, Boolean(uploaderDetail))}</tr>`).join('')
           : '';
         bodyAreaHtml = `
           <div class="min-w-full">
@@ -1219,6 +1235,7 @@
                   <th class="p-3 text-center w-24">Lượt xem</th>
                   <th class="p-3 text-center w-36">Tương tác</th>
                   <th class="p-3 text-center w-20">Quốc gia<br><span class="whitespace-nowrap">phân phối view</span></th>
+                  ${uploaderDetail ? '<th class="p-3 text-center whitespace-nowrap">Trạng thái video</th>' : ''}
                   <th class="p-3 text-center px-4">Shadowban</th>
                   <th class="p-3 text-center px-3">TRÙNG LẶP &amp;<br>ÁN PHẠT</th>
                   <th class="p-3 text-center px-4">Aweme ID</th>
@@ -1228,7 +1245,7 @@
             </table>
           </div>`;
       }
-    } else if (state.detailLoading) {
+    } else if (view.detailLoading) {
       // Kênh chưa từng quét: dựng khung nền mờ 7 hàng để giữ bố cục bảng đầy đặn bên dưới lớp blur
       const ghostRows = Array.from({ length: 7 }, (_, i) => `
         <tr class="border-b border-slate-800/70">
@@ -1266,7 +1283,7 @@
         <div class="flex-1 flex flex-col items-center justify-center py-16 gap-3 text-center px-4">
           <i class="fa-solid fa-triangle-exclamation text-4xl text-rose-400"></i>
           <div class="text-base font-extrabold text-rose-200">${esc(errEntry.error || 'Không đọc được dữ liệu kênh này.')}</div>
-          <button type="button" onclick="openCgChannelModal('${esc(h)}', true)" class="tt-cg-btn tt-cg-btn-selected mt-1">
+          <button type="button" onclick="${openHandler(target, true)}" class="tt-cg-btn tt-cg-btn-selected mt-1">
             <i class="fa-solid fa-rotate text-yellow-200"></i><span>Quét thử lại ngay</span>
           </button>
         </div>`;
@@ -1275,7 +1292,8 @@
     const fullScanTargetLabel = (dispName && dispName.toLowerCase() !== h && dispName.toLowerCase() !== '@' + h)
       ? `${dispName} (@${h})`
       : `@${h}`;
-    const scanningOverlayHtml = state.detailLoading ? `
+    const showOverlay = view.detailLoading;
+    const scanningOverlayHtml = showOverlay ? `
       <div role="status" class="tt-cg-scan-overlay-card col-start-1 row-start-1 z-30 flex min-h-0 overflow-y-auto p-4 sm:p-6 bg-slate-950/35">
         <div class="tt-cg-scan-overlay-box m-auto shrink-0 px-9 py-6 rounded-3xl flex flex-col items-center text-center gap-3 max-w-3xl">
           <div class="relative w-14 h-14 flex items-center justify-center">
@@ -1287,7 +1305,7 @@
             <span class="tt-cg-scan-overlay-handle text-[17px] sm:text-[23px] text-amber-300 font-extrabold break-words">${esc(fullScanTargetLabel)}</span>
           </div>
           <div class="text-sm sm:text-[15px] font-medium text-slate-200">
-            Dữ liệu mới sẽ cập nhật ngay trên bảng nổi này, không chuyển khỏi <span class="text-emerald-300 font-extrabold">Check Nhóm Kênh</span>.
+            Dữ liệu mới sẽ cập nhật ngay trên bảng nổi này.
           </div>
         </div>
       </div>` : '';
@@ -1297,7 +1315,7 @@
       <div class="px-4 py-2.5 border-b border-slate-800 bg-[#0b1329] flex flex-col gap-2 flex-shrink-0">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="tt-cg-detail-identity flex items-center gap-3 min-w-0">
-            <img src="${avSrc}" alt="@${esc(h)}" class="w-11 h-11 rounded-2xl object-cover border-2 border-amber-400/75 flex-shrink-0"
+            <img src="${esc(avSrc)}" alt="@${esc(h)}" class="w-11 h-11 rounded-2xl object-cover border-2 border-amber-400/75 flex-shrink-0"
                  onerror="this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(h)}&background=0d111a&color=38bdf8&size=96'" />
             <div class="tt-cg-detail-info min-w-0 space-y-0.5">
               <div class="flex flex-wrap items-center gap-2">
@@ -1307,12 +1325,12 @@
                 ${grpInfo ? `<span class="px-2 py-0.5 rounded-md bg-indigo-950 text-indigo-200 border border-indigo-500/50 text-[10px] font-extrabold">${esc(grpInfo.groupName)}</span>` : ''}
                 ${navList.length > 1 ? `
                   <div class="tt-cg-channel-nav">
-                    <button type="button" onclick="openCgChannelModal('${esc(prevHandle)}', false)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-300 text-xs font-bold" data-tip="Kênh trước trong danh sách">◀</button>
+                    <button type="button" onclick="${openHandler(prevHandle, false)}" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-300 text-xs font-bold" data-tip="Kênh trước trong danh sách">◀</button>
                     <button type="button" id="cgChannelSwitcherButton" class="tt-cg-channel-switcher" onclick="toggleCgChannelSwitcher(event)" aria-haspopup="listbox" aria-expanded="false" aria-label="Chọn kênh trong danh sách">
                       <span class="tt-cg-channel-switcher-label">${esc(switcherLabel)}</span>
                     </button>
                     <template id="cgChannelSwitcherOptions">${switcherOpts}</template>
-                    <button type="button" onclick="openCgChannelModal('${esc(nextHandle)}', false)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-300 text-xs font-bold" data-tip="Kênh tiếp theo trong danh sách">▶</button>
+                    <button type="button" onclick="${openHandler(nextHandle, false)}" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-300 text-xs font-bold" data-tip="Kênh tiếp theo trong danh sách">▶</button>
                   </div>` : ''}
               </div>
               <div class="flex flex-wrap items-center gap-2 text-xs text-slate-300">
@@ -1323,13 +1341,17 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
+            ${entry?.timings ? `<span class="text-xs text-slate-300 tabular-nums"
+              title="Studio ${(entry.timings.studioMs / 1000).toFixed(1)} giây${entry.timings.studioSteps ? ` · Danh sách và trạng thái ${(entry.timings.studioSteps.list_ms / 1000).toFixed(1)} giây · Án phạt Studio ${(entry.timings.studioSteps.penalty_ms / 1000).toFixed(1)} giây` : ''}${entry.timings.referenceMs === undefined ? '' : ` · Đối chiếu ${(entry.timings.referenceMs / 1000).toFixed(1)} giây`}">
+              <i class="fa-regular fa-clock"></i> ${(entry.timings.totalMs / 1000).toFixed(1)}s
+            </span>` : ''}
             ${entry ? `
               <div class="inline-flex rounded-xl bg-slate-900 border border-slate-700 p-0.5">
-                <button type="button" onclick="setCgDetailViewMode('table')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${state.detailViewMode === 'table' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}" data-tip="Xem dạng bảng chi tiết"><i class="fa-solid fa-table-list text-cyan-200 mr-1"></i>Bảng</button>
-                <button type="button" onclick="setCgDetailViewMode('grid')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${state.detailViewMode === 'grid' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}" data-tip="Xem dạng lưới ảnh bìa như Check Post"><i class="fa-solid fa-grip text-amber-300 mr-1"></i>Lưới</button>
+                <button type="button" onclick="setCgDetailViewMode('table')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${view.detailViewMode === 'table' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}" data-tip="Xem dạng bảng chi tiết"><i class="fa-solid fa-table-list text-cyan-200 mr-1"></i>Bảng</button>
+                <button type="button" onclick="setCgDetailViewMode('grid')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${view.detailViewMode === 'grid' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}" data-tip="Xem dạng lưới ảnh bìa như Check Post"><i class="fa-solid fa-grip text-amber-300 mr-1"></i>Lưới</button>
               </div>` : ''}
-            <button type="button" onclick="openCgChannelModal('${esc(h)}', true)" ${state.detailLoading ? 'disabled' : ''} class="tt-cg-btn !h-8 !px-3 !text-xs" data-tip="Quét mới lại kênh @${esc(h)}">
-              <i class="fa-solid fa-arrows-rotate text-emerald-300 ${state.detailLoading ? 'fa-spin' : ''}"></i><span>Quét lại</span>
+            <button type="button" onclick="${openHandler(target, true)}" ${view.detailLoading ? 'disabled' : ''} class="tt-cg-btn !h-8 !px-3 !text-xs" data-tip="Quét mới lại kênh @${esc(h)}">
+              <i class="fa-solid fa-arrows-rotate text-emerald-300 ${view.detailLoading ? 'fa-spin' : ''}"></i><span>Quét lại</span>
             </button>
             <button type="button" onclick="closeCgChannelModal()" class="w-9 h-9 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xl leading-none flex items-center justify-center shadow" data-tip="Đóng bảng (ESC)">×</button>
           </div>
@@ -1346,11 +1368,32 @@
 
       <!-- Nội dung cuộn độc lập (giữ nguyên bảng bên dưới và làm mờ khi đang Quét lại) -->
       <div class="relative flex-1 min-h-0 grid [grid-template-rows:minmax(0,auto)] bg-dark-950/60 overflow-hidden">
-        <div class="tt-cg-modal-scroll col-start-1 row-start-1 min-h-0 ${state.detailLoading ? 'overflow-hidden pointer-events-none select-none tt-cg-blur-underlay' : 'overflow-auto'} custom-scrollbar">
+        <div class="tt-cg-modal-scroll col-start-1 row-start-1 min-h-0 ${showOverlay ? 'overflow-hidden pointer-events-none select-none tt-cg-blur-underlay' : 'overflow-auto'} custom-scrollbar">
           ${bodyAreaHtml}
+          ${uploaderDetail && entry?.hasMore ? `<div class="flex justify-center p-3">
+            <button type="button" class="tt-cg-btn" onclick="loadMoreUploaderGroupDetail()"
+                ${view.loadingMore ? 'disabled' : ''}>${view.loadingMore ? 'Đang tải…' : 'Tải thêm video Studio'}</button>
+          </div>` : ''}
         </div>
         ${scanningOverlayHtml}
       </div>`;
+    detailTableObserver?.disconnect();
+    const scroll = content.querySelector('.tt-cg-modal-scroll');
+    const table = scroll?.querySelector('.tt-cg-modal-table');
+    if (table) {
+      const fit = () => {
+        const rows = table.tBodies[0]?.rows;
+        const lastVisible = rows?.[6];
+        scroll.style.maxHeight = rows?.length > 7 && lastVisible
+          ? `${Math.ceil(lastVisible.getBoundingClientRect().bottom - table.getBoundingClientRect().top)}px`
+          : '';
+      };
+      fit();
+      if (typeof ResizeObserver !== 'undefined') {
+        detailTableObserver = new ResizeObserver(fit);
+        detailTableObserver.observe(table);
+      }
+    }
   }
 
   window.openCgChannelModal = async function (username, forceRescan, ev) {
@@ -1358,6 +1401,7 @@
       ev.preventDefault();
       ev.stopPropagation();
     }
+    if (uploaderDetail) return openUploaderDetailChannel(username, forceRescan);
     const h = String(username || '').replace(/^@+/, '').trim().toLowerCase();
     if (!h) return;
     state.detailHandle = h;
@@ -1397,20 +1441,77 @@
   };
   window.onCgStatusPillClick = window.openCgChannelModal;
 
+  async function openUploaderDetailChannel(id, forceRescan) {
+    if (!uploaderDetail.adapter.navigation.some(item => item.handle === id)) return;
+    const view = uploaderDetail = {
+      adapter: uploaderDetail.adapter,
+      detailHandle: id, detailFilter: 'all', detailViewMode: uploaderDetail.detailViewMode,
+    };
+    view.detailLoading = Boolean(forceRescan || !view.adapter.entry(id));
+    renderCgChannelDetailModal();
+    if (!view.detailLoading) return;
+    try {
+      await view.adapter.scan(id);
+    } catch (error) {
+      view.error = error.message;
+    } finally {
+      if (view === uploaderDetail) {
+        view.detailLoading = false;
+        renderCgChannelDetailModal();
+      }
+    }
+  }
+
+  window.openUploaderGroupDetail = (adapter, id, forceRescan) => {
+    uploaderDetail = { adapter, detailViewMode: uploaderDetail?.detailViewMode || 'table' };
+    document.getElementById('cgChannelDetailModal')?.classList.remove('hidden');
+    void openUploaderDetailChannel(id, forceRescan);
+  };
+
+  window.closeUploaderGroupDetail = () => {
+    if (uploaderDetail) window.closeCgChannelModal();
+  };
+
+  window.loadMoreUploaderGroupDetail = async () => {
+    const view = uploaderDetail;
+    if (!view || view.detailLoading || view.loadingMore) return;
+    view.loadingMore = true;
+    const scroll = document.querySelector('#cgChannelDetailContent .tt-cg-modal-scroll')?.scrollTop || 0;
+    renderCgChannelDetailModal();
+    try {
+      await view.adapter.loadMore(view.detailHandle);
+    } catch (error) {
+      if (view === uploaderDetail) notify(error.message);
+    } finally {
+      if (view === uploaderDetail) {
+        view.loadingMore = false;
+        renderCgChannelDetailModal();
+        document.querySelector('#cgChannelDetailContent .tt-cg-modal-scroll').scrollTop = scroll;
+      }
+    }
+  };
+
   window.closeCgChannelModal = function () {
+    detailTableObserver?.disconnect();
     closeCgChannelSwitcher();
-    state.detailHandle = '';
-    state.detailLoading = false;
+    if (uploaderDetail) {
+      const { adapter, detailHandle } = uploaderDetail;
+      uploaderDetail = null;
+      adapter.close?.(detailHandle);
+    } else {
+      state.detailHandle = '';
+      state.detailLoading = false;
+    }
     document.getElementById('cgChannelDetailModal')?.classList.add('hidden');
   };
 
   window.setCgDetailFilter = function (f) {
-    state.detailFilter = f;
+    (uploaderDetail || state).detailFilter = f;
     renderCgChannelDetailModal();
   };
 
   window.setCgDetailViewMode = function (m) {
-    state.detailViewMode = m;
+    (uploaderDetail || state).detailViewMode = m;
     renderCgChannelDetailModal();
   };
 
@@ -1984,7 +2085,7 @@
     if (!widget) return;
     const curTab = (typeof activeMainWorkspaceTab !== 'undefined') ? activeMainWorkspaceTab : '';
     const onCgTab = curTab === 'channel_groups';
-    const hideWidget = curTab === 'outlook_mail' || Boolean(onCgTab && canUseChannelGroupsBoard() && Number(state.currentBoardCols || 0) >= 4);
+    const hideWidget = curTab === 'outlook_mail' || curTab === 'tiktok_uploader' || Boolean(onCgTab && canUseChannelGroupsBoard() && Number(state.currentBoardCols || 0) >= 4);
     widget.classList.toggle('hidden', hideWidget);
   }
   window.syncCgSupportWidgetVisibility = syncCgSupportWidgetVisibility;
