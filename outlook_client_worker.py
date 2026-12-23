@@ -143,14 +143,26 @@ class ClientMailWorker:
         with self.service._lock:
             row=self.state.get('client_workers',{}).get(wid)
             if not row:raise ValueError('Không tìm thấy worker.')
-            row['revoked']=True
-            for job in self.state.get('client_jobs',{}).values():
-                if job['worker_id']==wid and job['status'] in ('queued','running'):
-                    job['status']='cancelled'
-                    self._cancel_job_row_unlocked(job)
-            self.refresh_status()
-            self.service._save_unlocked()
+            self._revoke_workers_unlocked({wid})
         return self.service.get_snapshot()
+
+    def revoke_offline(self):
+        with self.service._lock:
+            offline = {worker['id'] for worker in self.public_workers()
+                       if not worker['online'] and not worker['revoked']}
+            if offline:
+                self._revoke_workers_unlocked(offline)
+        return {**self.service.get_snapshot(), 'revoked_count': len(offline)}
+
+    def _revoke_workers_unlocked(self, worker_ids):
+        for worker_id in worker_ids:
+            self.state['client_workers'][worker_id]['revoked'] = True
+        for job in self.state.get('client_jobs', {}).values():
+            if job['worker_id'] in worker_ids and job['status'] in ('queued', 'running'):
+                job['status'] = 'cancelled'
+                self._cancel_job_row_unlocked(job)
+        self.refresh_status()
+        self.service._save_unlocked()
 
     def refresh_status(self):
         batch = self.state.get('client_batch') or {}

@@ -2615,6 +2615,12 @@ async def api_mail_worker_request(req: Request, action: str):
 async def api_mail_migrate_local(req: Request):
     raw=await req.body()
     if len(raw)>2_000_000:return JSONResponse(status_code=413,content={'success':False})
+@app.post('/api/outlook-oauth/worker/revoke-offline')
+async def api_revoke_offline_mail_workers(req: Request):
+    worker = req.state.mail_service._client_worker
+    return JSONResponse(content=await run_in_threadpool(worker.revoke_offline))
+
+
     data=json.loads(raw)
     service=req.state.mail_service
     with service._lock:

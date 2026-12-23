@@ -75,7 +75,7 @@
                 <div class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-sky-700/50 bg-sky-950/20 p-3">
                     <button type="button" id="omDownloadWorker" class="rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3 py-2 text-xs font-bold text-white">⬇ Tải worker máy khách (.bat)</button>
                     <select id="omWorkerSelect" aria-label="Máy chạy trình duyệt Mail" class="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-xs text-slate-200"><option value="">Chọn máy chạy</option></select>
-                    <button type="button" id="omRevokeWorker" title="Xóa phiên khỏi danh sách và dừng công việc trên phiên đó" class="rounded-lg border border-rose-500/50 bg-rose-950 px-3 py-2 text-xs text-rose-200">🗑 Xóa phiên worker</button>
+                    <button type="button" id="omRevokeWorker" title="Xóa tất cả phiên worker Offline" class="rounded-lg border border-rose-500/50 bg-rose-950 px-3 py-2 text-xs text-rose-200">🗑 Xóa phiên Offline</button>
                     <button type="button" id="omRecoverySettingsOpen" class="ml-auto order-last rounded-lg border border-sky-500/50 bg-sky-900/70 px-3 py-2 text-xs font-bold text-sky-100 hover:bg-sky-800">
                         <i class="fa-solid fa-gear" aria-hidden="true"></i> Cài đặt
                     </button>
@@ -298,6 +298,7 @@
         logs: [],
     });
     let omState = emptyMailState();
+    let revokingOfflineWorkers = false;
     let pollTimer = null;
     let startPending = false;
     let startWarning = '';
@@ -369,7 +370,8 @@
 
         const devSelected = byId('omWorkerSelect')?.value === '__dev__' && omState.dev_available;
         const workerOnline = devSelected || (omState.workers || []).some(worker => worker.id === byId('omWorkerSelect')?.value && worker.online && !worker.revoked);
-        if (byId('omRevokeWorker')) byId('omRevokeWorker').disabled = devSelected || !byId('omWorkerSelect')?.value;
+        if (byId('omRevokeWorker')) byId('omRevokeWorker').disabled = revokingOfflineWorkers ||
+            !(omState.workers || []).some(worker => !worker.online && !worker.revoked && worker.id !== omState.dev_worker_id);
         if (byId('omBtnStart')) {
             const reason = running ? 'Lượt trước đang chạy. Bấm Dừng Lại để kết thúc.'
                 : !hasChecked ? 'Tích chọn ít nhất một mail để chạy.'
@@ -416,13 +418,12 @@
             const latestOnlineByName = new Map();
             for (const worker of workers) if (worker.online && !latestOnlineByName.has(worker.name)) latestOnlineByName.set(worker.name, worker.id);
             workerSelect.innerHTML = '<option value="">Chọn máy chạy</option>' + (snap.dev_available ? '<option value="__dev__">🖥 PC dev (máy chủ) — Không cần BAT</option>' : '') + workers.map(worker => `<option value="${esc(worker.id)}">${esc(worker.name)} · #${esc(worker.id.slice(0,6))} · ${worker.online ? (latestOnlineByName.get(worker.name) === worker.id ? '🟢 Online — Mới nhất' : '🟢 Online — Phiên cũ') : '⚪ Offline'}</option>`).join('');
-            workerSelect.title = 'Mỗi dòng là một phiên BAT. Chọn phiên không dùng rồi bấm Xóa phiên worker để gỡ khỏi danh sách và dừng phiên đó.';
+            workerSelect.title = 'Mỗi dòng là một phiên BAT. Bấm Xóa phiên Offline để dọn các phiên đã mất kết nối.';
             if (previous === '__dev__' && snap.dev_available) workerSelect.value = '__dev__';
             else if (workers.some(worker => worker.id === previous)) workerSelect.value = previous;
             else if (snap.dev_available) workerSelect.value = '__dev__';
-            else if (!previous && workers.some(worker => worker.online)) workerSelect.value = workers.find(worker => worker.online).id;
+            else if (workers.some(worker => worker.online)) workerSelect.value = workers.find(worker => worker.online).id;
             if (Array.isArray(snap.workers)) rememberWorker(workerSelect.value);
-            byId('omRevokeWorker').disabled = !workerSelect.value || workerSelect.value === '__dev__';
             byId('omWorkerStatus').textContent = workerSelect.value === '__dev__'
                 ? 'Bấm Bắt Đầu hoặc Đăng nhập tay để mở trình duyệt trên PC dev.'
                 : workers.some(worker => worker.id === workerSelect.value && worker.online)
@@ -1020,17 +1021,22 @@
         } catch (error) { toast(error.message); }
         finally { button.disabled = false; }
     });
-    byId('omRevokeWorker')?.addEventListener('click', async () => {
-        const id = byId('omWorkerSelect').value;
-        if (id === '__dev__') { toast('PC dev được quản lý tự động; dùng Dừng Lại để dừng lượt chạy.'); return; }
-        if (!id) { toast('Chọn phiên worker cần xóa.'); return; }
+    byId('omRevokeWorker')?.addEventListener('click', async event => {
+        if (revokingOfflineWorkers) return;
+        revokingOfflineWorkers = true;
+        event.currentTarget.disabled = true;
         try {
-            const snap = await omApi('worker/revoke', {worker_id:id});
-            rememberWorker('');
+            const snap = await omApi('worker/revoke-offline', {});
             applySnapshot(snap, false);
-            toast('Đã xóa phiên worker khỏi danh sách và gửi lệnh dừng phiên đó.');
+            toast(snap.revoked_count ? `Đã xóa ${snap.revoked_count} phiên Offline.` : 'Không có phiên Offline để xóa.');
         }
         catch (error) { toast(error.message); }
+        finally {
+            revokingOfflineWorkers = false;
+            const button = byId('omRevokeWorker');
+            if (button) button.disabled = !(omState.workers || []).some(worker =>
+                !worker.online && !worker.revoked && worker.id !== omState.dev_worker_id);
+        }
     });
 
     byId('omBtnStop')?.addEventListener('click', async () => {
