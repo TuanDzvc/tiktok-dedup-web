@@ -6095,11 +6095,17 @@
 
     window.addEventListener('resize', fitCheckPostRows);
 
-    function fmtTsUtc(ts) {
-        if (!ts || Number(ts) < 100000) return '—';
-        const d = new Date(Number(ts) * 1000);
-        const pad = (n) => String(n).padStart(2, '0');
-        return `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} (UTC)`;
+    const postTimeFormatter = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    });
+
+    function fmtPostTime(ts) {
+        const seconds = Number(ts);
+        const date = new Date(seconds * 1000);
+        if (seconds < 100000 || Number.isNaN(date.getTime())) return '—';
+        return `${postTimeFormatter.format(date).replace(',', '')} (giờ VN)`;
     }
 
     function flagImgHtml(code) {
@@ -6360,7 +6366,7 @@
                             <p class="text-xs text-slate-100 font-medium line-clamp-2 break-words leading-relaxed text-center" title="${esc(v.desc)}">${esc(v.desc)}</p>
                             <div class="flex items-center justify-center gap-1.5 text-[11px] text-slate-100 font-semibold font-mono tracking-tight">
                                 <i class="fa-regular fa-clock text-cyan-400 text-[10px]"></i>
-                                <span>${fmtTsUtc(v.create_time)}</span>
+                                <span>${fmtPostTime(v.create_time)}</span>
                             </div>
                         </div>
                     </td>

@@ -967,7 +967,8 @@ def get_studio_post_list(cookie_str: str, proxy: str = "", count: int = 50, max_
 
             # Thời gian tạo
             c_ts = int(it.get("post_time") or it.get("create_time") or 0)
-            date_str = datetime.datetime.fromtimestamp(c_ts).strftime("%d/%m/%Y %H:%M") if c_ts > 0 else "-"
+            vn_timezone = datetime.timezone(datetime.timedelta(hours=7))
+            date_str = datetime.datetime.fromtimestamp(c_ts, tz=vn_timezone).strftime("%d/%m/%Y %H:%M") if c_ts > 0 else "-"
 
             # Thời lượng
             dur_ms = int(it.get("duration") or (it.get("video", {}).get("duration") if isinstance(it.get("video"), dict) else 0) or 0)
