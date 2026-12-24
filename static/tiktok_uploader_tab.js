@@ -3718,7 +3718,7 @@
                 </div>
                 <div id="tfChLogSummaryCard" class="rounded-xl border border-[#6c4f83] bg-[#37274a] p-3"></div>
                 <div id="tfChLogPresetCard" class="rounded-xl border border-[#3e749c] bg-[#102033] p-3"></div>
-                <div id="tfChLogBox" class="h-64 overflow-y-auto custom-scrollbar rounded-xl border border-[#4f86b8] p-3" style="overflow-anchor:none;background:linear-gradient(180deg,#091221 0%,#172238 100%);"><div id="tfChLogContent" class="space-y-1 font-sans text-[10.5px]"></div></div>
+                <div id="tfChLogBox" class="h-64 overflow-y-auto custom-scrollbar rounded-xl border border-[#4f86b8] p-3" style="overflow-anchor:none;background:linear-gradient(180deg,#091221 0%,#172238 100%);"><div id="tfChLogContent" class="space-y-1 font-sans text-[11px]"></div></div>
                 <div class="flex items-center justify-between pt-1">
                     <button type="button" id="tfChLogClear" class="px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-600 border border-rose-400/50 text-white font-semibold text-xs">🗑️ Xóa log</button>
                     <div class="flex items-center gap-2">
