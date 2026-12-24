@@ -3777,7 +3777,8 @@
         const activeWatchIds = new Set(snap.youtube_watch_active_ids || []);
         byId('tfYtCount').textContent = `(${rows.length} kênh · ${activeWatchIds.size} đang theo dõi 3s)`;
         const presets = snap.presets || [];
-        const allPresetNames = ['Mặc định'].concat(presets.map((p) => p.name).filter((n) => n.toLowerCase() !== 'mặc định'));
+        const allPresetNames = presets.map((p) => String(p.name || '').trim())
+            .filter((name) => name && name.toLowerCase() !== 'mặc định');
         if (!window.__tfYtPending) window.__tfYtPending = {};
         const ytPending = window.__tfYtPending;
         const nowMs = Date.now();
@@ -3836,7 +3837,8 @@
                 statusTxt = 'Sẵn sàng 3 Giây';
                 pillCls = 'bg-[#0f3629] border-emerald-500/70 text-emerald-300';
             }
-            const curPreset = ytVal(ch, 'youtube_render_preset') || 'Mặc định';
+            const savedPreset = String(ytVal(ch, 'youtube_render_preset') || '').trim();
+            const curPreset = savedPreset.toLowerCase() === 'mặc định' ? '' : savedPreset;
             return `
                 <tr data-tf-yt-row="${esc(ch.id)}" class="cursor-pointer ${selectedChannelIds.has(ch.id) ? 'tf-row-selected' : ''}">
                     <td class="text-center font-bold text-slate-300">${i + 1}</td>
@@ -3869,8 +3871,8 @@
                         <label class="inline-flex items-center gap-1.5 text-[11px] cursor-pointer whitespace-nowrap"><input type="checkbox" data-tf-yt-chk="${esc(ch.id)}" data-field="telegram_notify_enabled" ${tgOn ? 'checked' : ''} class="accent-sky-500" /><span>Báo Telegram</span></label>
                     </td>
                     <td class="text-center">
-                        <button type="button" data-tf-yt-preset-btn="${esc(ch.id)}" data-preset="${esc(curPreset)}" class="relative inline-flex items-center justify-center rounded-lg bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 px-7 py-1 text-[11px] font-semibold text-sky-100 transition cursor-pointer max-w-[185px] min-w-[125px]">
-                            <span data-tf-yt-preset-lbl="${esc(ch.id)}" class="truncate text-center">${esc(curPreset)}</span>
+                        <button type="button" data-tf-yt-preset-btn="${esc(ch.id)}" data-preset="${esc(curPreset)}" ${autoRender ? '' : 'disabled'} class="relative inline-flex items-center justify-center rounded-lg bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 px-7 py-1 text-[11px] font-semibold text-sky-100 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed max-w-[185px] min-w-[125px]">
+                            <span data-tf-yt-preset-lbl="${esc(ch.id)}" class="truncate text-center">${autoRender ? esc(curPreset || 'Chọn cấu hình') : '—'}</span>
                             <i class="fa-solid fa-chevron-down absolute right-2.5 text-[9px] text-sky-300"></i>
                         </button>
                     </td>
@@ -3922,22 +3924,31 @@
             btn.onclick = (e) => {
                 e.stopPropagation();
                 const cid = btn.getAttribute('data-tf-yt-preset-btn');
-                const cur = btn.getAttribute('data-preset') || 'Mặc định';
+                const cur = btn.dataset.preset;
                 const html = allPresetNames.map((nm) => `<button type="button" data-tf-ytp-pk="${esc(nm)}" class="tf-util-item ${nm === cur ? 'active' : ''}"><span>${esc(nm)}</span></button>`).join('');
                 openCustomDropdown(btn, html, { align: 'center', minWidth: 160, key: 'ytp:' + cid });
                 byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-ytp-pk]').forEach((opt) => {
                     opt.onclick = async (ev) => {
                         ev.stopPropagation();
-                        const val = opt.getAttribute('data-tf-ytp-pk') || 'Mặc định';
+                        const val = opt.getAttribute('data-tf-ytp-pk');
                         closeFloatingMenus();
                         btn.setAttribute('data-preset', val);
                         const lblEl = tbody.querySelector(`[data-tf-yt-preset-lbl="${CSS.escape(cid)}"]`);
                         if (lblEl) lblEl.textContent = val;
                         try {
-                            await apiCmd('update_youtube_row', { channel_id: cid, youtube_render_preset: val, youtube_auto_render_enabled: val !== 'Mặc định' });
+                            await apiCmd('update_youtube_row', { channel_id: cid, youtube_render_preset: val });
                             toast(`Đã đổi cấu hình: ${val}`, 'success');
                         } catch (err) { toast(err.message, 'error'); }
                     };
+                if (field === 'youtube_auto_render_enabled') {
+                    const presetBtn = chk.closest('tr')?.querySelector('[data-tf-yt-preset-btn]');
+                    if (presetBtn) {
+                        presetBtn.disabled = !val;
+                        presetBtn.querySelector('[data-tf-yt-preset-lbl]').textContent =
+                            val ? presetBtn.dataset.preset || 'Chọn cấu hình' : '—';
+                    }
+                    if (!val) closeFloatingMenus();
+                }
                 });
             };
         });
@@ -3958,6 +3969,8 @@
         tbody.querySelectorAll('[data-tf-yt-log]').forEach((b) => {
             b.onclick = () => openChannelLogModal(b.getAttribute('data-tf-yt-log'));
         });
+                if (btn.disabled) return;
+                if (!allPresetNames.length) return toast('Chưa có cấu hình render trên máy chạy Agent.', 'warn');
     }
 
     let uploaderDupBoard;
