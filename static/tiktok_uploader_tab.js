@@ -1410,6 +1410,10 @@
                                 <button type="button" data-tf-tmode="file" class="tf-tmode-card text-left p-3 rounded-xl border border-indigo-400/35 bg-[#202658]/70 hover:bg-[#272f6a] transition">
                                     <div class="flex items-start gap-2">
                                         <span class="tf-tmode-dot mt-0.5 w-4 h-4 rounded-full border-2 border-slate-400 bg-slate-200 shrink-0"></span>
+                            <label class="sm:col-span-3 flex items-center gap-2 rounded-xl bg-[#1a2146] border border-slate-600 px-3 py-2">
+                                <input id="tfAccUploadFolderAll" type="checkbox" />
+                                <span class="text-white">Đăng hết video trong folder kênh <span class="text-sky-300">· Bao gồm các part trong thư mục con</span></span>
+                            </label>
                                         <div>
                                             <div class="font-extrabold text-white text-xs">Lấy tiêu đề từ file</div>
                                             <div class="text-[10.5px] text-slate-300 mt-0.5 leading-snug">Lấy tên video; bỏ [@user], (ID YouTube) và đuôi file; giữ nguyên #hashtag.</div>
@@ -2684,13 +2688,14 @@
             submenu('✏️', 'Chế độ tiêu đề', [['none', 'Không tiêu đề'], ['txt', 'Lấy từ TXT'], ['file', 'Lấy tiêu đề từ file']].map(([value, label]) =>
                 item(shared('title_mode', value) ? '✓' : '', label, () => saveSettings({ title_mode: value })))),
             submenu('🔢', 'Số video đăng', [
-                ...[1, 2, 3].map((n) => item(shared('daily_upload_limit', n) ? '✓' : '', `${n} video/ngày`, () => saveSettings({ daily_upload_limit: n }))),
+                ...[1, 2, 3].map((n) => item(shared('daily_upload_limit', n) && !channel.upload_folder_all ? '✓' : '', `${n} video/ngày`, () => saveSettings({ daily_upload_limit: n, upload_folder_all: false }))),
+                item(shared('upload_folder_all', true) ? '✓' : '', 'Đăng hết video trong folder kênh', () => saveSettings({ upload_folder_all: true })),
                 item('➕', 'Nhập số video riêng', () => {
                     const raw = window.prompt('Nhập số video mỗi ngày (1–100)', String(channel.daily_upload_limit || 3));
                     if (raw === null) return;
                     const n = Number(raw);
                     if (!Number.isInteger(n) || n < 1 || n > 100) throw new Error('Số video phải từ 1 đến 100.');
-                    return saveSettings({ daily_upload_limit: n });
+                    return saveSettings({ daily_upload_limit: n, upload_folder_all: false });
                 }),
             ]),
             item('🗑️', single ? 'Xóa kênh' : `Xóa ${ids.length} kênh`, async () => {
@@ -2973,7 +2978,9 @@
             const route = routeEdit?.region || ch.pia_region || 'none';
             const routeFlag = regionFlagImg(route, 'w-4 h-3');
             const routeLbl = routeEdit?.saving ? 'Đang lưu…' : (REGION_LABELS[route] || regions.find((r) => r.id === route)?.label || route);
-            const todayPill = doneToday
+            const todayPill = ch.upload_folder_all
+                ? `<span class="px-2.5 py-1 rounded-md bg-[#1a274d] border border-blue-400/50 text-blue-200 text-[11px] whitespace-nowrap">Đã đăng ${upToday} · Hết folder</span>`
+                : doneToday
                 ? `<span class="px-2.5 py-1 rounded-md bg-[#123624] border border-emerald-500/50 text-emerald-300 font-semibold text-[11px] whitespace-nowrap">Đã đăng ${upToday > limit ? `${upToday} · mức ${limit}` : `${upToday}/${limit}`}</span>`
                 : `<span class="px-2.5 py-1 rounded-md bg-[#1a274d] border border-blue-400/50 text-blue-200 font-semibold text-[11px] whitespace-nowrap">${upToday > 0 ? 'Đã đăng' : 'Chưa đăng'} ${upToday}/${limit}</span>`;
 
@@ -4642,9 +4649,9 @@
                     </div>
                     <div class="flex items-center justify-between text-[11px]">
                         <span class="text-slate-400">Chờ up: <b class="text-white">${ch.pending_videos}</b> video</span>
-                        <span class="font-bold ${up >= lim ? 'text-emerald-300' : 'text-sky-300'}">${up}/${lim} hôm nay</span>
+                        <span class="font-bold ${!ch.upload_folder_all && up >= lim ? 'text-emerald-300' : 'text-sky-300'}">${ch.upload_folder_all ? `${up} hôm nay · Hết folder` : `${up}/${lim} hôm nay`}</span>
                     </div>
-                    <div class="w-full h-1.5 rounded bg-slate-800 overflow-hidden"><div class="h-full ${up >= lim ? 'bg-emerald-500' : 'bg-orange-500'}" style="width:${pct}%"></div></div>
+                    ${ch.upload_folder_all ? '' : `<div class="w-full h-1.5 rounded bg-slate-800 overflow-hidden"><div class="h-full ${up >= lim ? 'bg-emerald-500' : 'bg-orange-500'}" style="width:${pct}%"></div></div>`}
                 </div>
             `;
         }).join('');
@@ -5251,6 +5258,10 @@
             box.innerHTML = groups.map((g) => {
                 const sel = g.id === pickedId;
                 const fl = regionFlagImg(g.country_region, 'w-5 h-3.5', '<span class="inline-flex items-center justify-center w-4 h-4 rounded bg-emerald-500 text-white text-[10px] font-black shrink-0">✓</span>');
+        const uploadFolderAll = byId('tfAccUploadFolderAll');
+        uploadFolderAll.checked = Boolean(ch?.upload_folder_all);
+        uploadFolderAll.onchange = () => { byId('tfAccLimit').disabled = uploadFolderAll.checked; };
+        uploadFolderAll.onchange();
                 const piaLbl = REGION_LABELS[g.default_pia_region || g.country_region || 'none'] || 'Không chọn';
                 return `
                     <button type="button" data-tf-ag-pick="${esc(g.id)}" class="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition border-b border-sky-300/25 ${sel ? 'bg-[#1778c8] outline outline-2 outline-amber-300 -outline-offset-2' : 'bg-[#1c3470] hover:bg-[#23438f]'}">
@@ -5530,7 +5541,7 @@
             if (forceRender !== undefined) overrides.render_before_upload = forceRender;
             const state = await apiState(false);
             const selected = new Set(ids);
-            const capped = (state.snapshot?.channels || []).filter((ch) => selected.has(ch.id)
+            const capped = (state.snapshot?.channels || []).filter((ch) => selected.has(ch.id) && !ch.upload_folder_all
                 && Number(ch.uploaded_today || 0) >= Number(ch.daily_upload_limit || 3)).map((ch) => ({
                 channel_id: ch.id, username: ch.username,
                 uploaded: ch.uploaded_today, limit: ch.daily_upload_limit || 3,
@@ -8444,6 +8455,7 @@
                                 <div class="text-xs font-extrabold text-amber-300">Chọn lớp Text</div>
                                 <div class="grid grid-cols-2 gap-2">
                                     ${TEXT_LAYERS.map((n) => `<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" class="qp-txt-chk accent-cyan-400" value="${esc(n)}" /><span>${esc(n)}</span></label>`).join('')}
+                upload_folder_all: Boolean(byId('tfAccUploadFolderAll')?.checked),
                                 </div>
                                 <div class="flex items-center gap-3 pt-1">
                                     <span class="text-amber-300 font-bold shrink-0">Ngôn ngữ lớp Text:</span>
@@ -9195,7 +9207,8 @@
         } catch (e) { toast(e.message, 'error'); }
     });
     byId('tfCalRunRemaining')?.addEventListener('click', () => {
-        const rem = (latestState?.snapshot?.channels || []).filter((c) => Number(c.uploaded_today || 0) < Number(c.daily_upload_limit || 3) && c.pending_videos > 0).map((c) => c.id);
+        const rem = (latestState?.snapshot?.channels || []).filter((c) => c.pending_videos > 0
+            && (c.upload_folder_all || Number(c.uploaded_today || 0) < Number(c.daily_upload_limit || 3))).map((c) => c.id);
         runStartChannels(rem);
     });
     byId('tfCalStopAll')?.addEventListener('click', () => apiCmd('stop_all').then(() => { toast('Đã dừng tất cả.', 'warn'); refreshState(false); }));
