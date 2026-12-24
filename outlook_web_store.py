@@ -14,6 +14,10 @@ from mail_worker_messages import localize_mail_message
 from pathlib import Path
 from typing import Any
 
+def _vn_today_str() -> str:
+    return datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+
+
 from outlook_web_engine import (
     CLIENT_ID,
     RECOVERY_DOMAIN,
@@ -249,9 +253,13 @@ class OutlookWebService:
             if cur not in folders_map:
                 cur = next(iter(folders_map.keys()))
             self._state["current_folder"] = cur
+            today_vn = _vn_today_str()
             rows_out = []
             for r in folders_map.get(cur, []):
                 rc = dict(r)
+                if rc.get("last_code") and str(rc.get("last_code_date") or "") != today_vn:
+                    rc["last_code"] = ""
+                    rc["last_code_info"] = ""
                 rc["ip_display"] = proxy_display_ip(rc.get("proxy", ""))
                 rows_out.append(rc)
             return {
@@ -607,6 +615,7 @@ class OutlookWebService:
                     code_val = outcome.get("code", "")
                     if code_val:
                         r["last_code"] = code_val
+                        r["last_code_date"] = _vn_today_str()
                         single_code = code_val
                         self._add_log(f"📩 {r['email']} → Code: [{code_val}] ({r['last_code_info']})", "code")
                     else:

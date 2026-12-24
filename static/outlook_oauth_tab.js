@@ -199,8 +199,8 @@
                             <button type="button" id="omBtnDeleteSelected" disabled class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-rose-400/50 text-xs font-extrabold text-white shadow transition" data-tip="Xóa các dòng đang tích chọn khỏi bảng">🗑 Xóa chọn</button>
                         </div>
 
-                        <!-- Main Table -->
-                        <div class="rounded-xl border border-slate-700/90 bg-[#111317] overflow-auto max-h-[540px] min-h-[420px]">
+                        <!-- Main Table (cố định đúng 10 dòng email, vượt quá thì cuộn trong bảng) -->
+                        <div class="rounded-xl border border-slate-700/90 bg-[#111317] overflow-auto h-[416px] custom-scrollbar">
                             <table class="w-full table-fixed border-collapse text-center text-xs">
                                 <colgroup>
                                     <col style="width: 44px">
@@ -543,6 +543,10 @@
             const codeLoading = loadingCodeIds.has(r.row_id);
             const hasToken = Boolean(r.oauth2_token);
 
+            const nowLocal = new Date();
+            const todayKey = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+            const displayCode = (r.last_code && String(r.last_code_date || '') === todayKey) ? r.last_code : '';
+            const displayCodeInfo = displayCode ? (r.last_code_info || '') : '';
             return `
                 <tr class="${rowBg} hover:brightness-110 transition" data-rid="${esc(r.row_id)}">
                     <td class="px-2 py-2 text-center border-r border-slate-800/60">
@@ -556,8 +560,8 @@
                     </td>
                     <td class="px-2.5 py-2 text-center text-slate-300 border-r border-slate-800/60 ${r.ip_display ? 'cursor-pointer' : ''} truncate" ${r.ip_display ? `data-tip="Bấm để copy Proxy/IP: ${esc(r.ip_display)}" data-copy="${esc(r.proxy || r.ip_display)}" data-label="Proxy"` : ''}>${esc(r.ip_display || '—')}</td>
                     <td class="px-2.5 py-2 text-center text-cyan-200 border-r border-slate-800/60 ${hasToken ? 'cursor-pointer' : ''} truncate" ${hasToken ? `data-tip="Bấm để copy OAuth2Token" data-copy="${esc(r.oauth2_token)}" data-label="OAuth2Token"` : ''}>${esc(tokShort)}</td>
-                    <td class="px-2 py-2 text-center border-r border-slate-800/60 ${r.last_code ? 'cursor-pointer text-yellow-300' : 'text-slate-500'} font-extrabold"
-                        ${r.last_code ? `data-tip="${esc(r.last_code_info ? r.last_code_info + ' (Bấm để Copy)' : 'Bấm để Copy Code')}" data-copy="${esc(r.last_code)}" data-label="Code ${esc(r.last_code)}"` : ''}>${esc(r.last_code || '—')}</td>
+                    <td class="px-2 py-2 text-center border-r border-slate-800/60 ${displayCode ? 'cursor-pointer text-yellow-300' : 'text-slate-500'} font-extrabold"
+                        ${displayCode ? `data-tip="${esc(displayCodeInfo ? displayCodeInfo + ' (Bấm để Copy)' : 'Bấm để Copy Code')}" data-copy="${esc(displayCode)}" data-label="Code ${esc(displayCode)}"` : ''}>${esc(displayCode || '—')}</td>
                     <td class="px-2 py-1.5 text-center border-r border-slate-800/60 whitespace-nowrap">
                         <div class="inline-flex items-center justify-center gap-1">
                             <button type="button" class="om-btn-code px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-sans font-bold text-[11px] transition"
