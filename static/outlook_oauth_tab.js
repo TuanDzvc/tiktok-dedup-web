@@ -157,7 +157,7 @@
                     </div>
 
                     <!-- RIGHT MAIN WORKSPACE -->
-                    <div class="flex flex-col gap-2.5 min-w-0">
+                    <div class="flex flex-col gap-2.5 min-w-0 min-h-0">
                         <!-- Top Toolbar -->
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div class="flex flex-wrap items-center gap-1.5">
@@ -199,8 +199,8 @@
                             <button type="button" id="omBtnDeleteSelected" disabled class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-rose-400/50 text-xs font-extrabold text-white shadow transition" data-tip="Xóa các dòng đang tích chọn khỏi bảng">🗑 Xóa chọn</button>
                         </div>
 
-                        <!-- Main Table (cố định đúng 10 dòng email, vượt quá thì cuộn trong bảng) -->
-                        <div class="rounded-xl border border-slate-700/90 bg-[#111317] overflow-auto h-[416px] custom-scrollbar">
+                        <!-- Main Table (cố định đúng 12 dòng email, vượt quá thì cuộn trong bảng) -->
+                        <div class="rounded-xl border border-slate-700/90 bg-[#111317] overflow-auto h-[492px] custom-scrollbar">
                             <table class="w-full table-fixed border-collapse text-center text-xs">
                                 <colgroup>
                                     <col style="width: 44px">
@@ -236,15 +236,15 @@
 
                         <!-- Progress Bar -->
                         <div class="flex items-center gap-3">
-                            <div class="relative flex-1 h-5 rounded-md bg-[#0e1014] border border-slate-700 overflow-hidden">
+                            <div class="relative flex-1 h-3.5 rounded-md bg-[#0e1014] border border-slate-700 overflow-hidden">
                                 <div id="omProgressBar" class="h-full bg-blue-600 transition-all duration-300" style="width: 0%"></div>
-                                <span id="omProgressText" class="absolute inset-0 flex items-center justify-center text-[11px] font-extrabold text-white drop-shadow">0%</span>
+                                <span id="omProgressText" class="absolute inset-0 flex items-center justify-center text-[9.5px] font-extrabold text-white leading-none drop-shadow">0%</span>
                             </div>
-                            <span id="omSummaryLabel" class="text-xs font-extrabold text-slate-200 whitespace-nowrap">Tổng: 0 — OK: 0 | Lỗi: 0</span>
+                            <span id="omSummaryLabel" class="text-[11px] font-extrabold text-slate-200 whitespace-nowrap">Tổng: 0 — OK: 0 | Lỗi: 0</span>
                         </div>
 
                         <!-- Realtime Log Console -->
-                        <div id="omLogConsole" class="h-36 rounded-xl border border-slate-700/90 bg-[#0d0f13] p-2.5 overflow-y-auto font-mono text-[11.5px] leading-relaxed space-y-0.5"></div>
+                        <div id="omLogConsole" class="flex-1 min-h-[74px] rounded-xl border border-slate-700/90 bg-[#0d0f13] px-2.5 py-1.5 overflow-y-auto font-mono text-[11px] leading-snug space-y-0.5 custom-scrollbar"></div>
                     </div>
                 </div>
             </div>

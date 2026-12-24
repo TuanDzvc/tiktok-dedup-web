@@ -183,7 +183,12 @@ JSON.stringify((()=>{const visible=e=>{const r=e.getBoundingClientRect(),s=getCo
 }
 function Click($Session,$Element) {if($Element){$null=$Session.ClickPointAsync([double]$Element.x,[double]$Element.y).GetAwaiter().GetResult();Start-Sleep -Milliseconds 250}}
 function Fill($Session,$Element,[string]$Value) {
+    if(-not $Element){return}
     Click $Session $Element
+    $elId=([string]$Element.id)|ConvertTo-Json -Compress
+    $elPt=(@{x=[double]$Element.x;y=[double]$Element.y})|ConvertTo-Json -Compress
+    try{$null=Evaluate $Session ('JSON.stringify((()=>{const p='+$elPt+';const e=('+$elId+'&&document.getElementById('+$elId+'))||document.elementFromPoint(p.x,p.y);const t=e&&(e.matches("input,textarea")?e:e.closest("input,textarea")||e.querySelector("input,textarea"));if(t){t.focus();if(t.select)try{t.select()}catch(_){}return true}return false})())')}catch{}
+    Start-Sleep -Milliseconds 60
     $null=Cdp $Session 'Input.dispatchKeyEvent' @{type='keyDown';key='a';code='KeyA';windowsVirtualKeyCode=65;modifiers=2}
     $null=Cdp $Session 'Input.dispatchKeyEvent' @{type='keyUp';key='a';code='KeyA';windowsVirtualKeyCode=65;modifiers=2}
     $null=Cdp $Session 'Input.insertText' @{text=$Value}
@@ -900,10 +905,14 @@ try {
                 Start-Sleep -Milliseconds 500;continue
             }
         }
+        if($emailInput -and $submitted.email -and $body -match 'enter a valid email address|nh\u1eadp \u0111\u1ecba ch\u1ec9 email h\u1ee3p l\u1ec7' -and ([int]$submitted.emailRetries -lt 3)){
+            $submitted.email=$false
+            $submitted.emailRetries=([int]$submitted.emailRetries)+1
+        }
         if($emailInput -and -not $recoveryPrompt -and $url.AbsolutePath -notmatch '/proofs/|/password/' -and $body -notmatch 'security info|verify.*identity|recovery|add.*email|send.*code|ways to prove|what email' -and -not $submitted.email){
             Stage ([regex]::Unescape('\u0110ang nh\u1eadp \u0111\u1ecba ch\u1ec9 mail \u0111\u00e3 ch\u1ecdn'))
             Fill $session $emailInput ([string]$job.account.email)
-            Start-Sleep -Milliseconds 150
+            Start-Sleep -Milliseconds 220
             $freshEmail=Probe $session
             $readyNext=Button $freshEmail '^(next|sign in|continue|ti.p t.c|ti.p theo|dang nh.p)$'
             if($readyNext){Click $session $readyNext;$submitted.email=$true}
