@@ -3102,19 +3102,33 @@
                             toast('Đã chuyển máy. Hãy chọn lại proxy trên bảng hiện tại.', 'warn');
                             return;
                         }
-                        const edit = { region: newReg, saving: true };
-                        channelRouteEdits.set(cid, edit);
+                        if (targetIds.some((id) => channelRouteEdits.get(id)?.saving)) {
+                            toast('Đang lưu server PIA cho các kênh đã chọn.', 'warn');
+                            return;
+                        }
+                        const edits = targetIds.map((id) => {
+                            const edit = { region: newReg, saving: true };
+                            channelRouteEdits.set(id, edit);
+                            return [id, edit];
+                        });
                         renderAll();
-                        try {
-                            await apiCmd('set_channel_route', { channel_id: cid, pia_region: newReg }, undefined, tableAgentId);
-                            if (channelRouteEdits.get(cid) !== edit) return;
-                            edit.saving = false;
-                            edit.expires = Date.now() + 15000;
-                            toast('Đã cập nhật server PIA/Proxy.', 'success');
-                        } catch (err) {
-                            if (channelRouteEdits.get(cid) !== edit) return;
-                            channelRouteEdits.delete(cid);
-                            toast(err.message, 'error');
+                        const results = await Promise.allSettled(edits.map(async ([id, edit]) => {
+                            try {
+                                await apiCmd('set_channel_route', { channel_id: id, pia_region: newReg }, undefined, tableAgentId);
+                                edit.saving = false;
+                                edit.expires = Date.now() + 15000;
+                            } catch (err) {
+                                if (channelRouteEdits.get(id) === edit) channelRouteEdits.delete(id);
+                                throw err;
+                            }
+                        }));
+                        if (tableAgentId !== selectedAgentId) return;
+                        const updated = results.filter((result) => result.status === 'fulfilled').length;
+                        const failure = results.find((result) => result.status === 'rejected');
+                        if (failure) {
+                            toast(`Đã cập nhật ${updated}/${targetIds.length} kênh. ${failure.reason?.message || 'Lỗi khi lưu server PIA.'}`, 'error');
+                        } else {
+                            toast(`Đã cập nhật server PIA/Proxy cho ${updated} kênh.`, 'success');
                         }
                         renderAll();
                         refreshState();
@@ -3122,6 +3136,8 @@
                 });
             };
         });
+                const selectedRoutes = rows.filter((ch) => selectedChannelIds.has(ch.id)).map((ch) => ch.id);
+                const targetIds = selectedRoutes.length > 1 ? selectedRoutes : [cid];
         tbody.querySelectorAll('[data-tf-folder-input]').forEach((inp) => {
             const cid = inp.getAttribute('data-tf-folder-input');
             const ch = rows.find((x) => x.id === cid);
