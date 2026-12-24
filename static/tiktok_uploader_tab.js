@@ -3718,7 +3718,7 @@
                 </div>
                 <div id="tfChLogSummaryCard" class="rounded-xl border border-[#6c4f83] bg-[#37274a] p-3"></div>
                 <div id="tfChLogPresetCard" class="rounded-xl border border-[#3e749c] bg-[#102033] p-3"></div>
-                <div id="tfChLogBox" class="h-64 overflow-y-auto custom-scrollbar rounded-xl border border-[#4f86b8] p-3" style="overflow-anchor:none;background:linear-gradient(180deg,#091221 0%,#172238 100%);"><div id="tfChLogContent" class="space-y-1 font-mono text-[11.5px]"></div></div>
+                <div id="tfChLogBox" class="h-64 overflow-y-auto custom-scrollbar rounded-xl border border-[#4f86b8] p-3" style="overflow-anchor:none;background:linear-gradient(180deg,#091221 0%,#172238 100%);"><div id="tfChLogContent" class="space-y-1 font-sans text-[11.5px]"></div></div>
                 <div class="flex items-center justify-between pt-1">
                     <button type="button" id="tfChLogClear" class="px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-600 border border-rose-400/50 text-white font-semibold text-xs">🗑️ Xóa log</button>
                     <div class="flex items-center gap-2">
@@ -3865,7 +3865,7 @@
                     <td class="text-center text-[11px] whitespace-nowrap">
                         <label class="inline-flex items-center gap-1 mr-1.5 cursor-pointer"><input type="checkbox" data-tf-yt-chk="${esc(ch.id)}" data-field="youtube_auto_download_enabled" ${autoDl ? 'checked' : ''} class="accent-sky-500" /> Tải</label>
                         <label class="inline-flex items-center gap-1 mr-1.5 cursor-pointer"><input type="checkbox" data-tf-yt-chk="${esc(ch.id)}" data-field="youtube_auto_render_enabled" ${autoRender ? 'checked' : ''} class="accent-amber-500" /> Render</label>
-                        <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" data-tf-yt-chk="${esc(ch.id)}" data-field="youtube_auto_upload_enabled" ${autoUp ? 'checked' : ''} class="accent-emerald-500" /> Đăng</label>
+                        <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" data-tf-yt-chk="${esc(ch.id)}" data-field="youtube_auto_upload_enabled" ${autoUp ? 'checked' : ''} class="accent-emerald-500" /> Upload</label>
                     </td>
                     <td class="text-center whitespace-nowrap">
                         <label class="inline-flex items-center gap-1.5 text-[11px] cursor-pointer whitespace-nowrap"><input type="checkbox" data-tf-yt-chk="${esc(ch.id)}" data-field="telegram_notify_enabled" ${tgOn ? 'checked' : ''} class="accent-sky-500" /><span>Báo Telegram</span></label>
