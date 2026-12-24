@@ -1825,7 +1825,7 @@
                     <div id="tfAlResultsBox" class="hidden max-h-36 overflow-y-auto custom-scrollbar rounded-xl border border-slate-800 bg-slate-950 p-2.5 space-y-1 font-mono text-[11px]"></div>
                     <div class="flex items-stretch gap-1.5 overflow-x-auto pt-2 border-t border-slate-800">
                         <button type="button" id="tfAlManualOpenBtn" class="tf-btn grow shrink-0 bg-sky-700" style="white-space:nowrap;padding-inline:7px">🌐 Mở Chrome đăng nhập tay</button>
-                        <button type="button" id="tfAlStopBtn" class="hidden tf-btn grow shrink-0 bg-rose-700" style="white-space:nowrap;padding-inline:7px">⏹ Dừng Auto Login</button>
+                        <button type="button" id="tfAlStopBtn" disabled class="tf-btn grow shrink-0 bg-rose-700" style="display:none;white-space:nowrap;padding-inline:7px">⏹ Dừng Auto Login</button>
                         <button type="button" id="tfAlStartBtn" class="tf-btn grow shrink-0" style="white-space:nowrap;padding-inline:7px;background:linear-gradient(135deg,#2563eb,#7c3aed);">⚡ Đăng nhập TikTok tự động</button>
                     </div>
                 </div>
@@ -5592,7 +5592,11 @@
         if (methodHint) methodHint.textContent = manualOnly
             ? 'Máy này dùng Fingerprint Chromium. Bấm Mở Chrome đăng nhập tay để tiếp tục.'
             : 'Tự động đăng nhập TikTok bằng thông tin đã lưu. OAuth2 chỉ dùng để đọc mã xác minh TikTok khi cần.';
-        byId('tfAlStopBtn')?.classList.toggle('hidden', !running);
+        const stopBtn = byId('tfAlStopBtn');
+        if (stopBtn) {
+            stopBtn.style.display = running ? '' : 'none';
+            stopBtn.disabled = !running;
+        }
         const startBtn = byId('tfAlStartBtn');
         if (startBtn) {
             startBtn.disabled = autoLoginStarting || running || Boolean(manualOnly);
@@ -5685,7 +5689,13 @@
             renderAutoLoginModalState();
         }
     });
-    byId('tfAlStopBtn')?.addEventListener('click', () => apiCmd('stop_auto_login').then(() => { toast('Đã gửi lệnh dừng Auto Login.', 'warn'); refreshState(false); }).catch((e) => toast(e.message, 'error')));
+    byId('tfAlStopBtn')?.addEventListener('click', () => {
+        if (!latestState?.snapshot?.auto_login?.running) return;
+        apiCmd('stop_auto_login').then(() => {
+            toast('Đã gửi lệnh dừng Auto Login.', 'warn');
+            refreshState(false);
+        }).catch((e) => toast(e.message, 'error'));
+    });
     byId('tfTopRunGroupBtn')?.addEventListener('click', async () => {
         const activeRun = (latestState?.snapshot?.active_upload_ids || []).length;
         if (activeRun > 0) {
