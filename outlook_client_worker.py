@@ -239,8 +239,9 @@ class ClientMailWorker:
                     if plan['new_recovery_email']:job_entry['new_recovery_email']=plan['new_recovery_email']
                     if plan['new_password']:job_entry['new_password']=plan['new_password']
                 else:
-                    auto_suffix=str(payload.get('recovery_suffix') or '').strip().lower()
-                    if auto_suffix:
+                    auto_suffix=str(payload.get('recovery_suffix') or settings.get('recovery_suffix') or '').strip().lower()
+                    if auto_suffix and _RECOVERY_SUFFIX_RE.fullmatch(auto_suffix):
+                        settings['recovery_suffix']=auto_suffix
                         auto_addr=_build_recovery_address(row.get('email') or '', auto_suffix)
                         if auto_addr:
                             job_entry['auto_add_recovery_email']=auto_addr

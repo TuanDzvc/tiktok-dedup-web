@@ -991,12 +991,18 @@
             }
             const workerId = isDev ? worker.worker_id : worker?.id;
             button.textContent = 'Đang gửi lệnh…';
+            const effectiveSuffix = (
+                recoverySuffix
+                || (activeMailScope ? localStorage.getItem(scopedStorageKey(recoverySuffixKey)) : '')
+                || byId('omRecoveryPreviewSuffix')?.value
+                || ''
+            ).trim();
             const snap = await omApi('start', {
                 mode: manual ? 'progressive_oauth' : 'ids',
                 row_ids: checkedIds,
                 settings: currentSettingsPayload(),
                 worker_id: workerId,
-                recovery_suffix: recoverySuffix || '',
+                recovery_suffix: effectiveSuffix,
             });
             applySnapshot(snap, false);
             toast(manual ? 'Worker sẽ tự điền từ bảng và chờ bạn nhập phần còn thiếu trong cửa sổ Microsoft.'
