@@ -3228,7 +3228,7 @@
                     ? 'TikTok chưa chấp nhận hồ sơ xác minh. Bấm Xác minh để xem lại.'
                     : 'Tài khoản chưa xác minh danh tính. Bấm Xác minh để mở trang xác minh của TikTok.';
                 xmdtHtml = `
-                    <div class="inline-flex flex-col items-center justify-center" style="row-gap:6px" title="${esc(identityTip)}">
+                    <div class="inline-flex flex-col items-center justify-center" style="row-gap:8px!important" title="${esc(identityTip)}">
                         <span class="text-[12px] font-semibold text-rose-400 leading-none whitespace-nowrap">${esc(xmdtFlat)}</span>
                         <button type="button" data-tf-st-payout="${esc(ch.id)}" data-kind="kyc" onclick="event.stopPropagation()" title="Mở trang xác minh danh tính của TikTok" class="px-2.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-white text-[10.5px] font-bold leading-tight shadow-sm cursor-pointer whitespace-nowrap">Xác minh</button>
                     </div>`;
