@@ -264,13 +264,14 @@ class ClientWorkerTests(unittest.TestCase):
         self.assertIn('ProtectedData', script)
         self.assertIn('Get-FileHash', script)
 
-    def test_package_uses_same_cloud_origin_as_its_hashes(self):
-        bat=launcher('https://checktiktok.site',self.wid,self.key,Path(__file__).parent,
-                     asset_origin='https://tiktok-dedup-web.onrender.com')
-        self.assertIn('TF_MAIL_ORIGIN=https://checktiktok.site',bat)
-        self.assertIn('TF_MAIL_ASSETS=https://tiktok-dedup-web.onrender.com',bat)
-        script = base64.b64decode(bat.split('-EncodedCommand ', 1)[1].splitlines()[0]).decode('utf-16le')
-        self.assertIn("$env:TF_MAIL_ASSETS+'/static/'",script)
+    def test_package_contains_the_exact_worker_files(self):
+        root = Path(__file__).parent
+        bat = launcher('https://checktiktok.site', self.wid, self.key, root)
+        self.assertIn('TF_MAIL_ORIGIN=https://checktiktok.site', bat)
+        for name in ('mail_worker.ps1', 'mail_cdp_worker.cs'):
+            prefix = f'REM TF_ASSET {name} '
+            payload = ''.join(line[len(prefix):] for line in bat.splitlines() if line.startswith(prefix))
+            self.assertEqual(base64.b64decode(payload), (root / 'static' / name).read_bytes())
 
     def test_launcher_detaches_hidden_setup_without_console_pause(self):
         bat=launcher('https://checktiktok.site',self.wid,self.key,Path(__file__).parent)

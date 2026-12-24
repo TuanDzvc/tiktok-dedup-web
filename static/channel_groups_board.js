@@ -277,6 +277,9 @@
     const total = totalChannelsCount();
     badge.textContent = String(total);
     badge.classList.toggle('hidden', !loggedIn);
+    if (loggedIn && state.loaded && typeof currentVipUser === 'object' && currentVipUser?.username) {
+      try { sessionStorage.setItem('tikflow:cg_count:' + currentVipUser.username.toLowerCase(), String(total)); } catch (_) {}
+    }
   }
 
   function computeStatsFromVideos(videos, forceDedupLocked = false) {
@@ -398,6 +401,7 @@
       state.loading = false;
       updateNavBadge();
       renderChannelGroupsBoard();
+      window.markStudioBootReady?.('groups');
       void loadMissingAvatars();
     }
   }

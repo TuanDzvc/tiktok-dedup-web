@@ -67,16 +67,17 @@
         sec.className = 'hidden mt-5 pt-1';
         sec.style.cssText = 'width: min(98.8vw, 1900px); margin-left: 50%; transform: translateX(-50%);';
         sec.innerHTML = `
-            <div class="rounded-2xl border border-slate-700/80 bg-[#16181d] p-4 sm:p-5 shadow-2xl text-slate-200">
-                <div id="omConnectionWarning" role="status" class="hidden mb-3 rounded-xl border border-amber-500/60 bg-amber-950/60 p-3 text-xs text-amber-200">
+            <div class="rounded-2xl border border-slate-700/80 bg-[#16181d] pt-2 pb-3 px-3 shadow-2xl text-slate-200">
+                <div id="omTopbarStudioTabsSlot" class="hidden mb-2 items-center justify-center flex-shrink-0"></div>
+                <div id="omConnectionWarning" role="status" class="hidden mb-2 rounded-xl border border-amber-500/60 bg-amber-950/60 p-2.5 text-xs text-amber-200">
                     <span id="omConnectionWarningText"></span>
                     <button type="button" id="omRetryConnection" class="ml-2 font-bold underline">Thử kết nối lại</button>
                 </div>
-                <div class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-sky-700/50 bg-sky-950/20 p-3">
-                    <button type="button" id="omDownloadWorker" class="rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3 py-2 text-xs font-bold text-white">⬇ Tải worker máy khách (.bat)</button>
-                    <select id="omWorkerSelect" aria-label="Máy chạy trình duyệt Mail" class="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-xs text-slate-200"><option value="">Chọn máy chạy</option></select>
-                    <button type="button" id="omRevokeWorker" title="Xóa tất cả phiên worker Offline" class="rounded-lg border border-rose-500/50 bg-rose-950 px-3 py-2 text-xs text-rose-200">🗑 Xóa phiên Offline</button>
-                    <button type="button" id="omRecoverySettingsOpen" class="ml-auto order-last rounded-lg border border-sky-500/50 bg-sky-900/70 px-3 py-2 text-xs font-bold text-sky-100 hover:bg-sky-800">
+                <div class="mb-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-sky-700/50 bg-sky-950/20 px-3 py-2 flex-shrink-0">
+                    <button type="button" id="omDownloadWorker" class="rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3 py-1.5 text-xs font-bold text-white">⬇ Tải worker máy khách (.bat)</button>
+                    <select id="omWorkerSelect" aria-label="Máy chạy trình duyệt Mail" class="rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs text-slate-200"><option value="">Chọn máy chạy</option></select>
+                    <button type="button" id="omRevokeWorker" title="Xóa tất cả phiên worker Offline" class="rounded-lg border border-rose-500/50 bg-rose-950 px-3 py-1.5 text-xs text-rose-200">🗑 Xóa phiên Offline</button>
+                    <button type="button" id="omRecoverySettingsOpen" class="ml-auto order-last rounded-lg border border-sky-500/50 bg-sky-900/70 px-3 py-1.5 text-xs font-bold text-sky-100 hover:bg-sky-800">
                         <i class="fa-solid fa-gear" aria-hidden="true"></i> Cài đặt
                     </button>
                     <span id="omWorkerStatus" class="text-xs text-slate-300">Mở .bat trong máy khách/máy ảo muốn chạy. Server không mở Chrome.</span>
@@ -109,16 +110,16 @@
                         </div>
                     </form>
                 </dialog>
-                <div class="grid grid-cols-1 xl:grid-cols-[330px_minmax(0,1fr)] gap-4 items-stretch">
+                <div class="grid grid-cols-1 xl:grid-cols-[330px_minmax(0,1fr)] gap-3 items-stretch flex-1 min-h-0">
                     <!-- LEFT SIDEBAR (stretches full height to match right workspace) -->
-                    <div class="flex flex-col gap-3 h-full">
+                    <div class="flex flex-col gap-2.5 h-full min-h-0">
                         <div class="flex flex-col flex-1 min-h-0 gap-1.5">
                             <div class="flex items-center justify-between gap-2">
                                 <label for="omMailInput" class="text-xs font-extrabold text-slate-100">Danh sách Mail<span class="block">(mail, mail|pass hoặc mail|pass|kp)</span></label>
                                 <span class="shrink-0 text-center text-[11px] font-mono text-cyan-300 font-bold"><span id="omInputMailCount" class="block">0</span><span class="block">dòng</span></span>
                             </div>
                             <textarea id="omMailInput" spellcheck="false" autocomplete="off"
-                                class="w-full flex-1 min-h-[260px] rounded-lg border border-slate-700 bg-[#0e1014] px-3 py-2 font-mono text-xs text-slate-200 outline-none focus:border-blue-500 resize-none"
+                                class="w-full flex-1 min-h-[140px] rounded-lg border border-slate-700 bg-[#0e1014] px-3 py-2 font-mono text-xs text-slate-200 outline-none focus:border-blue-500 resize-none"
                                 placeholder="mail@example.com|password&#10;mail@example.com|password|recovery@example.com&#10;(Hỗ trợ dán chuỗi có sẵn OAuth2Token)"></textarea>
                             <div class="flex items-center justify-end gap-2 pt-0.5">
                                 <button type="button" id="omBtnClearMailInput" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-300 transition">Xóa ô</button>
@@ -146,7 +147,7 @@
                                 <span>Chạy ẩn trình duyệt trên máy đã chọn</span>
                             </label>
                             <p class="text-[11px] text-slate-400">Bỏ tích để hiện trình duyệt. CMD luôn chạy ẩn. Áp dụng từ lượt chạy tiếp theo.</p>
-                            <textarea id="omProxyInput" rows="6" spellcheck="false" autocomplete="off"
+                            <textarea id="omProxyInput" rows="4" spellcheck="false" autocomplete="off"
                                 class="w-full rounded-lg border border-slate-700 bg-[#0e1014] px-3 py-2 font-mono text-xs text-slate-200 outline-none focus:border-blue-500 resize-y"
                                 placeholder="103.11.22.33:8080:user:pass&#10;45.67.89.10:3128&#10;(Để trống nếu chạy mạng trực tiếp)"></textarea>
                             <div class="flex items-center justify-end">
@@ -410,6 +411,11 @@
     function applySnapshot(snap, syncInputs = false) {
         setMailReadOnly(false);
         omState = snap;
+        if (activeMailScope && snap && !snap.read_only) {
+            try {
+                sessionStorage.setItem('tikflow:mail_cache:' + activeMailScope, JSON.stringify(snap));
+            } catch (_) {}
+        }
         const workerSelect = byId('omWorkerSelect');
         if (workerSelect && !snap.read_only) {
             const previous = selectedWorkerId || workerSelect.value;
@@ -614,7 +620,10 @@
     }
 
     async function refreshState(syncInputs = false) {
-        if (!isMailAllowed()) return;
+        if (!isMailAllowed()) {
+            document.documentElement.classList.remove('studio-booting');
+            return;
+        }
         if (importPending) {
             schedulePolling();
             return;
@@ -627,6 +636,10 @@
         } catch (err) {
             if (isSameMailSession(headers)) showMailConnectionWarning('Không tải được Quản Lý Mail: ' + err.message);
         } finally {
+            if (window.IS_STUDIO_ROUTE) {
+                window.markStudioBootReady?.('mail');
+                if (isMailWorkspaceVisible()) window.markStudioBootReady?.('activeTab');
+            }
             schedulePolling();
         }
     }
@@ -978,7 +991,13 @@
             }
             const workerId = isDev ? worker.worker_id : worker?.id;
             button.textContent = 'Đang gửi lệnh…';
-            const snap = await omApi('start', { mode: manual ? 'progressive_oauth' : 'ids', row_ids: checkedIds, settings: currentSettingsPayload(), worker_id: workerId });
+            const snap = await omApi('start', {
+                mode: manual ? 'progressive_oauth' : 'ids',
+                row_ids: checkedIds,
+                settings: currentSettingsPayload(),
+                worker_id: workerId,
+                recovery_suffix: recoverySuffix || '',
+            });
             applySnapshot(snap, false);
             toast(manual ? 'Worker sẽ tự điền từ bảng và chờ bạn nhập phần còn thiếu trong cửa sổ Microsoft.'
                 : (isDev ? 'Đã bắt đầu chạy trên PC dev.' : 'Đã gửi lệnh chạy đến máy khách đã chọn.'));
@@ -1157,6 +1176,19 @@
 
     window.loadOutlookMailWorkspace = () => {
         if (!isMailAllowed()) return;
+        if (!omState && activeMailScope) {
+            try {
+                const raw = sessionStorage.getItem('tikflow:mail_cache:' + activeMailScope);
+                if (raw) {
+                    const cached = JSON.parse(raw);
+                    if (cached) {
+                        applySnapshot(cached, false);
+                        window.markStudioBootReady?.('mail');
+                        if (isMailWorkspaceVisible()) window.markStudioBootReady?.('activeTab');
+                    }
+                }
+            } catch (_) {}
+        }
         requestAnimationFrame(() => {
             const box = byId('omLogConsole');
             if (followNewestMailLog && box?.clientHeight) box.scrollTop = box.scrollHeight;
@@ -1167,7 +1199,7 @@
     window.syncOutlookMailTabVisibility = () => {
         const scope = currentMailScope();
         if (scope !== activeMailScope) resetMailWorkspace(scope);
-        const allowed = isMailAllowed();
+        const allowed = Boolean(window.IS_STUDIO_ROUTE) && isMailAllowed();
         const btn = byId('tabMainOutlookMail');
         const ws = byId('outlookMailWorkspace');
         if (btn) btn.classList.toggle('hidden', !allowed);
@@ -1175,6 +1207,19 @@
             if (ws) ws.classList.add('hidden');
             stopPolling();
         } else {
+            if (!omState && activeMailScope) {
+                try {
+                    const raw = sessionStorage.getItem('tikflow:mail_cache:' + activeMailScope);
+                    if (raw) {
+                        const cached = JSON.parse(raw);
+                        if (cached) {
+                            applySnapshot(cached, false);
+                            window.markStudioBootReady?.('mail');
+                            if (isMailWorkspaceVisible()) window.markStudioBootReady?.('activeTab');
+                        }
+                    }
+                } catch (_) {}
+            }
             refreshState(true);
         }
     };

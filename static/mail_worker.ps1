@@ -22,6 +22,28 @@ $config=Read-Protected $ConfigPath
 $origin=[Uri]$config.origin
 if($origin.Scheme -ne 'https' -and -not $origin.IsLoopback){throw 'HTTPS required'}
 function Api([string]$Action,$Body) {
+    if($Action -eq 'poll' -and (Get-Command curl.exe -ErrorAction SilentlyContinue)){
+        # Send the public worker ID separately. Keep the pairing token off the command line.
+        $payload=$Body|ConvertTo-Json -Depth 30 -Compress
+        $workerIdHeader='X-Mail-Worker-Id: '+$config.id
+        $tokenHeader='X-Mail-Worker-Token: '+$config.token
+        $OutputEncoding=[Text.Encoding]::ASCII
+        # A comment absorbs any leading bytes added by the Windows native pipe.
+        $headerInput=@('# TikFlow worker headers', $tokenHeader)
+        $bodyFile=[IO.Path]::GetTempFileName()
+        try {
+            [IO.File]::WriteAllBytes($bodyFile,[Text.Encoding]::UTF8.GetBytes($payload))
+            $reply=@($headerInput | curl.exe -q -sS --max-time 30 --header $workerIdHeader --header '@-' -H 'Content-Type: application/json' --data-binary ('@'+$bodyFile) --write-out '\n%{http_code}' ($config.origin+'/api/outlook-oauth/worker/poll'))
+            if($LASTEXITCODE -ne 0){throw ('Worker poll curl exit '+$LASTEXITCODE)}
+        } finally {
+            Remove-Item -LiteralPath $bodyFile -Force -ErrorAction SilentlyContinue
+        }
+        $raw=($reply -join "`n") -split '\n(?=\d{3}$)',2
+        if($raw.Count -ne 2){throw 'Invalid worker poll response'}
+        if($raw[1] -eq '403'){throw (New-Object UnauthorizedAccessException('Worker revoked or rejected (HTTP 403)'))}
+        if($raw[1] -ne '200'){throw ('Worker poll HTTP '+$raw[1])}
+        return ($raw[0]|ConvertFrom-Json)
+    }
     try {
         return Invoke-RestMethod -UseBasicParsing -Uri ($config.origin+'/api/outlook-oauth/worker/'+$Action) -Method Post -Headers @{'X-Mail-Worker-Token'=$config.token;'X-Mail-Worker-Id'=$config.id} -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($Body|ConvertTo-Json -Depth 30 -Compress))) -TimeoutSec 30
     } catch {
@@ -36,6 +58,8 @@ if(-not $JobPath) {
     $mutex=New-Object Threading.Mutex($false,('Local\TikFlowMailWorker-'+$config.id))
     if(-not $mutex.WaitOne(0)){exit}
     $children=@{}
+    $connectionLog=Join-Path $workerRoot 'connection.log'
+    $connected=$false
     [IO.File]::WriteAllText((Join-Path $workerRoot 'worker.pid'),[string]$PID)
     try {
         while(-not (Test-Path -LiteralPath (Join-Path $workerRoot 'stop.flag'))) {
@@ -53,6 +77,10 @@ if(-not $JobPath) {
             }
             try {
                 $reply=Api 'poll' @{name=$env:COMPUTERNAME;active=@($children.Keys);manual_oauth=$true;manual_recovery_code=$true;progressive_oauth=$true}
+                if(-not $connected){
+                    [IO.File]::WriteAllText($connectionLog,('Web connected at '+[DateTime]::UtcNow.ToString('o')))
+                    $connected=$true
+                }
                 foreach($id in @($reply.cancel)) { if($children.ContainsKey($id)){Stop-OwnedProcess $children[$id].process} }
                 foreach($job in @($reply.jobs)) {
                     if($null -eq $job -or $children.ContainsKey([string]$job.id)){continue}
@@ -64,8 +92,16 @@ if(-not $JobPath) {
                     $children[[string]$job.id]=@{process=$proc;path=$path}
                 }
             } catch { # Keep authorized jobs alive through temporary network outages.
-                if($_.Exception -is [UnauthorizedAccessException]){break}
-                [IO.File]::WriteAllText((Join-Path $workerRoot 'connection.log'),('Web connection unavailable at '+[DateTime]::UtcNow.ToString('o')))
+                $connected=$false
+                if($_.Exception -is [UnauthorizedAccessException]){
+                    [IO.File]::WriteAllText($connectionLog,('Web rejected worker at '+[DateTime]::UtcNow.ToString('o')+' (HTTP 403)'))
+                    Write-Warning 'Web rejected worker (HTTP 403). See connection.log.'
+                    break
+                }
+                $detail=$_.Exception.GetType().Name
+                if($_.Exception.Response){$detail+=' HTTP '+[int]$_.Exception.Response.StatusCode}
+                if($_.Exception.Message -match '^Worker poll (?:HTTP|curl exit) \d+$'){$detail=$_.Exception.Message}
+                [IO.File]::WriteAllText($connectionLog,('Web connection unavailable at '+[DateTime]::UtcNow.ToString('o')+' ('+$detail+')'))
             }
             Start-Sleep -Milliseconds 1000
         }
@@ -588,6 +624,13 @@ $recoveryDone=-not $doChangeRecovery
 $passwordChanged=-not $doChangePassword
 $oldRecovery=$recovery
 $newRecovery=[string]$job.new_recovery_email
+$autoAddRecovery=([string]$job.auto_add_recovery_email).Trim()
+if(-not $autoAddRecovery){
+    if($recovery -and $recovery -match '@fviainboxes\.com$'){$autoAddRecovery=$recovery}
+    elseif($acctEmailClean -and $acctEmailClean -match '@'){$autoAddRecovery=$acctEmailClean.Split('@')[0]+'@fviainboxes.com'}
+}
+$autoAddRecoveryActive=$false
+$autoAddSubmitted=$false
 $activePassword=[string]$job.account.password
 $newPassword=[string]$job.new_password
 $script:phase='runtime';$failureCode='';$failureLine=0;$failureType='';$browserExit=$null;$nativeError=$null
@@ -945,6 +988,32 @@ try {
                 }
             }
         }
+        $isInterruptAdd=($url.AbsolutePath -match '/interrupt/credentialaction|/proofs/add') -or ($body -match 'help protect your account|add an email so you can safely sign in|b.o v. t.i kho.n c.a b.n')
+        if(-not $doChangeRecovery -and -not $doChangePassword -and $autoAddRecovery -and $isInterruptAdd -and -not $codeInput){
+            $addEmailBtn=Button $p '^(add email|th.m email|add an email|add a new way to sign in or verify)$'
+            $addMailInput=@($p.inputs|Where-Object {$_.type -in @('email','text') -and $_.id -notmatch 'otc|code|proof-confirmation'}|Select-Object -First 1)[0]
+            if($addEmailBtn -and -not $addMailInput){
+                Stage ([regex]::Unescape('\u0110ang b\u1ea5m Add email \u0111\u1ec3 t\u1ef1 th\u00eam mail kh\u00f4i ph\u1ee5c (')+$autoAddRecovery+')')
+                Click $session $addEmailBtn;Start-Sleep -Milliseconds 700;continue
+            }
+            $submitAddBtn=Button $p '^(next|send code|ti.p theo|g.i m.|continue|verify|save|l.u)$'
+            if($addMailInput -and $submitAddBtn -and -not $autoAddSubmitted -and $body -notmatch 'sign in to your account|create one|no account'){
+                $recovery=$autoAddRecovery
+                $discoveredRecovery=$autoAddRecovery
+                $autoAddRecoveryActive=$true
+                $autoAddSubmitted=$true
+                $submitted.code=$false
+                $recoverySteps.Clear()
+                $codeRequested=[DateTime]::UtcNow
+                Stage ([regex]::Unescape('\u0110ang m\u1edf fviainboxes.com t\u1ea1o mail KP (')+$autoAddRecovery+')')
+                Open-RecoveryTab $session $cdpBase ([ref]$recoverySession) ([ref]$baseline) $autoAddRecovery $codeRequested
+                foreach($record in @(Recovery-Records $recoverySession $autoAddRecovery.Split('@')[0])){$baseline[[string]$record.id]=$true}
+                $codeRequested=Recovery-RequestTime $recoverySession
+                Fill $session $addMailInput $autoAddRecovery
+                Stage ([regex]::Unescape('\u0110\u00e3 \u0111i\u1ec1n mail KP (')+$autoAddRecovery+([regex]::Unescape(') v\u00e0 y\u00eau c\u1ea7u m\u00e3 x\u00e1c minh')))
+                Click $session $submitAddBtn;Start-Sleep -Milliseconds 800;continue
+            }
+        }
         $sendCode=Button $p '(send.*code|email.*code|g.i m.)'
         $recoveryStep=([string][bool]$submitted.password)+'|'+$url.AbsolutePath+'|'+[string]$sendCode.text+'|'+(($p.inputs|ForEach-Object {$_.id}) -join ',')
         if($manualRecoveryCode -and -not $recovery -and ($sendCode -or $body -match 'security info|recovery email|verify.*identity|ways to prove|confirm your email|email a code|kh\u00f4i ph\u1ee5c')){
@@ -1006,7 +1075,7 @@ try {
         if($codeInput -and $recoverySession -and -not $submitted.code -and ([DateTime]::UtcNow-$lastRecovery).TotalSeconds -ge 4){
             $rp=Probe $recoverySession;Click $recoverySession (Button $rp 'Get Email|Refresh');Start-Sleep -Milliseconds 600
             $records=@(Recovery-Records $recoverySession $recovery.Split('@')[0])
-            $candidates=@(Newest-RecoveryRecord $records $baseline $codeRequested ([bool]$submitted.password -and -not $rcState.switchedToNew))
+            $candidates=@(Newest-RecoveryRecord $records $baseline $codeRequested ([bool]$submitted.password -and -not $rcState.switchedToNew -and -not $autoAddRecoveryActive))
             if(-not $candidates.Count){
                 Stage ([regex]::Unescape('\u0110ang ch\u1edd th\u01b0 m\u00e3 b\u1ea3o m\u1eadt m\u1edbi sau m\u1eadt kh\u1ea9u; b\u1ecf qua m\u00e3 \u0111\u0103ng nh\u1eadp m\u1ed9t l\u1ea7n c\u0169')+'; '+[string]$records.Count+([regex]::Unescape(' th\u01b0 \u0111\u00e3 \u0111\u1ecdc t\u1eeb h\u1ed9p th\u01b0 KP')))
             }

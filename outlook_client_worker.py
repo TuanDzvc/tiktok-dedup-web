@@ -238,6 +238,12 @@ class ClientMailWorker:
                     plan=security_plan[str(row['row_id'])]
                     if plan['new_recovery_email']:job_entry['new_recovery_email']=plan['new_recovery_email']
                     if plan['new_password']:job_entry['new_password']=plan['new_password']
+                else:
+                    auto_suffix=str(payload.get('recovery_suffix') or '').strip().lower()
+                    if auto_suffix:
+                        auto_addr=_build_recovery_address(row.get('email') or '', auto_suffix)
+                        if auto_addr:
+                            job_entry['auto_add_recovery_email']=auto_addr
                 jobs[jid]=job_entry
                 row['status']=status_labels.get(mode,'Chờ worker')
                 row['active_running']=False
@@ -405,25 +411,30 @@ class ClientMailWorker:
             return {'success':True,'cancel':False}
 
 
-def launcher(origin, wid, token, root, asset_origin=None):
+def launcher(origin, wid, token, root):
     """A scoped pairing key, never a web JWT or mailbox password, goes in the BAT."""
-    hashes={name:hashlib.sha256((root/'static'/name).read_bytes()).hexdigest()
-            for name in ('mail_worker.ps1','mail_cdp_worker.cs')}
-    script = r'''$ErrorActionPreference='Stop';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;Add-Type -AssemblyName System.Security;$r=Join-Path $env:LOCALAPPDATA ('TikFlow\MailWorker\'+$env:TF_MAIL_ID);New-Item -ItemType Directory -Force -Path $r|Out-Null;$j=@{origin=$env:TF_MAIL_ORIGIN;id=$env:TF_MAIL_ID;token=$env:TF_MAIL_TOKEN}|ConvertTo-Json -Compress;$b=[Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($j),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);[IO.File]::WriteAllBytes((Join-Path $r 'config.bin'),$b);$files=@{'mail_worker.ps1'='PSHASH';'mail_cdp_worker.cs'='CSHASH'};foreach($n in $files.Keys){$p=Join-Path $r $n;Invoke-WebRequest -UseBasicParsing -Uri ($env:TF_MAIL_ORIGIN+'/static/'+$n) -OutFile ($p+'.tmp');if((Get-FileHash -LiteralPath ($p+'.tmp') -Algorithm SHA256).Hash.ToLower() -ne $files[$n]){throw 'Worker hash mismatch'};Move-Item -LiteralPath ($p+'.tmp') -Destination $p -Force};Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',('"'+(Join-Path $r 'mail_worker.ps1')+'"'),'-ConfigPath',('"'+(Join-Path $r 'config.bin')+'"'))'''
+    assets = {name: (root/'static'/name).read_bytes() for name in ('mail_worker.ps1', 'mail_cdp_worker.cs')}
+    hashes = {name: hashlib.sha256(data).hexdigest() for name, data in assets.items()}
+    script = r'''$ErrorActionPreference='Stop';[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;Add-Type -AssemblyName System.Security;$r=Join-Path $env:LOCALAPPDATA ('TikFlow\MailWorker\'+$env:TF_MAIL_ID);New-Item -ItemType Directory -Force -Path $r|Out-Null;$j=@{origin=$env:TF_MAIL_ORIGIN;id=$env:TF_MAIL_ID;token=$env:TF_MAIL_TOKEN}|ConvertTo-Json -Compress;$b=[Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($j),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);[IO.File]::WriteAllBytes((Join-Path $r 'config.bin'),$b);$files=@{'mail_worker.ps1'='PSHASH';'mail_cdp_worker.cs'='CSHASH'};foreach($n in $files.Keys){$p=Join-Path $r $n;$prefix='REM TF_ASSET '+$n+' ';$parts=foreach($line in [IO.File]::ReadLines($env:TF_MAIL_BAT)){if($line.StartsWith($prefix,[StringComparison]::Ordinal)){$line.Substring($prefix.Length)}};[IO.File]::WriteAllBytes(($p+'.tmp'),[Convert]::FromBase64String(($parts -join '')));if((Get-FileHash -LiteralPath ($p+'.tmp') -Algorithm SHA256).Hash.ToLower() -ne $files[$n]){throw 'Worker hash mismatch'};Move-Item -LiteralPath ($p+'.tmp') -Destination $p -Force};Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',('"'+(Join-Path $r 'mail_worker.ps1')+'"'),'-ConfigPath',('"'+(Join-Path $r 'config.bin')+'"'))'''
     script=script.replace('PSHASH',hashes['mail_worker.ps1']).replace('CSHASH',hashes['mail_cdp_worker.cs'])
     script=script.replace("$env:TF_MAIL_ORIGIN+'/static/'", "$env:TF_MAIL_ASSETS+'/static/'")
     script=script.replace("+'/static/'+$n)", "+'/static/'+$n+'?v='+$files[$n])")
     # Detach setup as well as the long-running worker. A BAT can briefly flash
     # when Explorer opens cmd.exe, but it must not hold that window open.
     script = script.replace('Add-Type -AssemblyName System.Security', "$stage='protect config';Add-Type -AssemblyName System.Security")
-    script = script.replace('foreach($n in $files.Keys){', 'foreach($n in $files.Keys){$stage="download $n";')
+    script = script.replace('foreach($n in $files.Keys){', 'foreach($n in $files.Keys){$stage="extract $n";')
     script = script.replace('if((Get-FileHash', '$stage="verify $n";if((Get-FileHash')
     script = script.replace('Start-Process powershell.exe', "$stage='start worker';Start-Process powershell.exe")
     script = "$stage='initialize';try{" + script + "}catch{$r=Join-Path $env:LOCALAPPDATA ('TikFlow\\MailWorker\\'+$env:TF_MAIL_ID);New-Item -ItemType Directory -Force -Path $r|Out-Null;$detail=$_.Exception.GetType().Name;if($_.Exception.Response){$detail+=' HTTP '+[int]$_.Exception.Response.StatusCode};[IO.File]::WriteAllText((Join-Path $r 'setup-error.log'),('Worker setup failed at '+$stage+' ('+$detail+').'));exit 1}"
     encoded = base64.b64encode(script.encode('utf-16le')).decode('ascii')
-    return ('@echo off\r\nsetlocal\r\nset "TF_MAIL_ORIGIN='+origin+'"\r\nset "TF_MAIL_ASSETS='+(asset_origin or origin)+'"\r\nset "TF_MAIL_ID='+wid+'"\r\nset "TF_MAIL_TOKEN='+token+'"\r\n'
+    payload = []
+    for name, data in assets.items():
+        encoded_asset = base64.b64encode(data).decode('ascii')
+        payload.extend(f'REM TF_ASSET {name} {encoded_asset[i:i+120]}\r\n'
+                       for i in range(0, len(encoded_asset), 120))
+    return ('@echo off\r\nsetlocal\r\nset "TF_MAIL_ORIGIN='+origin+'"\r\nset "TF_MAIL_BAT=%~f0"\r\nset "TF_MAIL_ID='+wid+'"\r\nset "TF_MAIL_TOKEN='+token+'"\r\n'
             'set "TF_MAIL_ROOT=%LOCALAPPDATA%\\TikFlow\\MailWorker\\%TF_MAIL_ID%"\r\n'
             'if not exist "%TF_MAIL_ROOT%" mkdir "%TF_MAIL_ROOT%"\r\n'
             '> "%TF_MAIL_ROOT%\\setup-started.log" echo BAT launched\r\n'
             'start "" powershell.exe -WindowStyle Hidden -NoLogo -NoProfile -ExecutionPolicy Bypass -EncodedCommand '+encoded+'\r\n'
-            'exit /b 0\r\n')
+            'exit /b 0\r\n' + ''.join(payload))

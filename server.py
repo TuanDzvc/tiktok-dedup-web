@@ -2476,6 +2476,27 @@ async def client_mail_cloud_owner(req: Request, call_next):
             try:
                 target=RENDER_SYNC_BASE + req.url.path + ('?'+req.url.query if req.url.query else '')
                 response=requests.request(req.method,target,headers=cloud_headers,data=body,timeout=85,allow_redirects=False)
+                if response.status_code == 403 and req.url.path == '/api/outlook-oauth/worker/poll':
+                    worker_id = headers.get('x-mail-worker-id', '')
+                    token_length = len(headers.get('x-mail-worker-token', ''))
+                    error_body = response.content
+                    reason = 'unknown'
+                    if 'chưa có quyền Quản Lý Mail'.encode() in error_body:
+                        reason = 'vault'
+                    elif 'Worker không hợp lệ'.encode() in error_body:
+                        reason = 'worker'
+                    logger.warning(
+                        '[MailWorker] Poll rejected worker=%s token_length=%d reason=%s',
+                        worker_id[:6] if re.fullmatch(r'[a-f0-9]{24}', worker_id) else 'missing-or-invalid',
+                        token_length,
+                        reason,
+                    )
+                    try:
+                        worker_prefix = worker_id[:6] if re.fullmatch(r'[a-f0-9]{24}', worker_id) else 'invalid'
+                        with (BASE_DIR / 'mail-worker-connection.log').open('a', encoding='utf-8') as log:
+                            log.write(f'{time.time():.0f} rejected worker={worker_prefix} token_length={token_length} reason={reason}\n')
+                    except OSError:
+                        pass
                 if (response.status_code in (404, 502, 503, 504) and req.method == 'GET'
                         and req.url.path == '/api/outlook-oauth/state'
                         and is_owner):
@@ -2568,9 +2589,7 @@ def api_download_mail_worker(req: Request):
     from outlook_client_worker import launcher
     vault_id = req.state.mail_vault
     worker_id, token = req.state.mail_service._client_worker.pair(None if vault_id == _OWNER_MAIL_VAULT else vault_id)
-    railway_domain = (os.environ.get("RAILWAY_PUBLIC_DOMAIN") or "").strip()
-    asset_origin = f"https://{railway_domain}" if re.fullmatch(r"[a-z0-9.-]+", railway_domain) else RENDER_SYNC_BASE
-    return Response(launcher('https://checktiktok.site',worker_id,token,BASE_DIR,asset_origin=asset_origin).encode('ascii'),
+    return Response(launcher('https://checktiktok.site',worker_id,token,BASE_DIR).encode('ascii'),
         media_type='application/octet-stream',headers={'Content-Disposition':'attachment; filename="tikflow_mail_worker.bat"','Cache-Control':'no-store','X-Mail-Worker-Id':worker_id})
 
 
@@ -2596,6 +2615,12 @@ async def api_revoke_mail_worker(req: Request):
     return JSONResponse(content=await run_in_threadpool(req.state.mail_service._client_worker.revoke,str(body.get('worker_id') or '')))
 
 
+@app.post('/api/outlook-oauth/worker/revoke-offline')
+async def api_revoke_offline_mail_workers(req: Request):
+    worker = req.state.mail_service._client_worker
+    return JSONResponse(content=await run_in_threadpool(worker.revoke_offline))
+
+
 @app.post('/api/outlook-oauth/worker/{action}')
 async def api_mail_worker_request(req: Request, action: str):
     if action not in ('poll','event'):
@@ -2615,12 +2640,6 @@ async def api_mail_worker_request(req: Request, action: str):
 async def api_mail_migrate_local(req: Request):
     raw=await req.body()
     if len(raw)>2_000_000:return JSONResponse(status_code=413,content={'success':False})
-@app.post('/api/outlook-oauth/worker/revoke-offline')
-async def api_revoke_offline_mail_workers(req: Request):
-    worker = req.state.mail_service._client_worker
-    return JSONResponse(content=await run_in_threadpool(worker.revoke_offline))
-
-
     data=json.loads(raw)
     service=req.state.mail_service
     with service._lock:
@@ -3282,6 +3301,8 @@ def serve_favicon():
     return Response(status_code=404)
 
 @app.get("/", response_class=HTMLResponse)
+@app.get("/studio", response_class=HTMLResponse)
+@app.get("/studio/", response_class=HTMLResponse)
 def serve_index():
     index_file = TEMPLATES_DIR / "index.html"
     if not index_file.exists():
