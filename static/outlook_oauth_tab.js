@@ -3,6 +3,7 @@
     const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const byId = (id) => document.getElementById(id);
     const recoverySuffixKey = 'tikflow_mail_recovery_preview_suffix';
+    const newPasswordKey = 'tikflow_mail_new_password_setting';
     const selectedWorkerKey = 'tikflow_mail_worker_selected';
     const recoveryDomain = 'fviainboxes.com';
     const validRecoverySuffix = /^[a-z0-9._-]{0,40}$/i;
@@ -824,6 +825,8 @@
         if (pwd && (pwd.length < 8 || pwd.length > 128)) return toast('Mật khẩu mới cần dài từ 8 đến 128 ký tự.');
         try {
             localStorage.setItem(scopedStorageKey(recoverySuffixKey), suffix);
+            if (pwd) localStorage.setItem(scopedStorageKey(newPasswordKey), pwd);
+            else localStorage.removeItem(scopedStorageKey(newPasswordKey));
         } catch (_) {
             return toast('Trình duyệt không lưu được cài đặt.');
         }
@@ -1177,6 +1180,8 @@
         try {
             const suffix = localStorage.getItem(scopedStorageKey(recoverySuffixKey)) || '';
             if (validRecoverySuffix.test(suffix)) recoverySuffix = suffix;
+            const savedPwd = localStorage.getItem(scopedStorageKey(newPasswordKey)) || '';
+            if (savedPwd.length >= 8 && savedPwd.length <= 128) newPasswordSetting = savedPwd;
             selectedWorkerId = localStorage.getItem(scopedStorageKey(selectedWorkerKey)) || '';
         } catch (_) {}
     }
