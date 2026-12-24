@@ -3953,7 +3953,20 @@
             };
         });
         tbody.querySelectorAll('[data-tf-yt-wstart]').forEach((b) => {
-            b.onclick = () => apiCmd('youtube_watch_start', { channel_id: b.getAttribute('data-tf-yt-wstart') }).then(() => { toast('Đã bật theo dõi YouTube 3s!', 'success'); refreshState(false); }).catch((e) => toast(e.message, 'error'));
+            b.onclick = async () => {
+                const row = b.closest('tr');
+                const render = row?.querySelector('[data-field="youtube_auto_render_enabled"]');
+                const preset = row?.querySelector('[data-tf-yt-preset-btn]');
+                if (render?.checked && !preset?.dataset.preset) {
+                    preset?.focus();
+                    return toast('Hãy chọn cấu hình render trước khi theo dõi.', 'warn');
+                }
+                try {
+                    await apiCmd('youtube_watch_start', { channel_id: b.getAttribute('data-tf-yt-wstart') });
+                    toast('Đã bật theo dõi YouTube 3s!', 'success');
+                    refreshState(false);
+                } catch (e) { toast(e.message, 'error'); }
+            };
         });
         tbody.querySelectorAll('[data-tf-yt-wstop]').forEach((b) => {
             b.onclick = async () => {
@@ -8192,11 +8205,20 @@
             if (selectedGroupId === ungroupedFilter) {
                 const channels = channelsInGroup(latestState?.snapshot).filter(ch => ch.youtube_watch_url?.trim() && ch.youtube_monitor_enabled !== false);
                 const results = await Promise.allSettled(channels.map(ch => apiCmd('youtube_watch_start', { channel_id: ch.id })));
-                r = { count: results.filter(result => result.status === 'fulfilled' && result.value.started).length };
+                r = {
+                    count: results.filter(result => result.status === 'fulfilled' && result.value.started).length,
+                    skipped: results.filter(result => result.status === 'rejected')
+                        .map(result => ({ error: result.reason?.message })),
+                };
             } else {
                 r = await apiCmd('youtube_watch_start_all', { group_id: selectedGroupId || 'all' });
             }
-            toast(`Đã bật theo dõi 3s cho ${r.count} kênh có link YouTube!`, r.count > 0 ? 'success' : 'warn');
+            const skippedWatch = r.skipped || [];
+            if (skippedWatch.length) {
+                toast(`Đã bật theo dõi ${r.count} kênh, bỏ qua ${skippedWatch.length}. ${skippedWatch[0].error || ''}`, 'warn');
+            } else {
+                toast(`Đã bật theo dõi 3s cho ${r.count} kênh có link YouTube!`, r.count > 0 ? 'success' : 'warn');
+            }
             refreshState(false);
         } catch (e) { toast(e.message, 'error'); }
     });
