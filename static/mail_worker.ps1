@@ -826,7 +826,7 @@ try {
         $codeInput=@($codeBoxes|Select-Object -First 1)[0]
         $identityProof=$url.AbsolutePath -match '^/identity/confirm(?:/|$)'
         $recoveryPrompt=$identityProof -or $codeInput -or $body -match 'help us protect your account|verify that this is your email address|confirm your email|recovery email|ways to prove'
-        if($noSavedRecovery -and -not $doChangeRecovery -and -not $doChangePassword -and $recoveryPrompt){
+        if($noSavedRecovery -and -not $autoAddRecoveryActive -and -not $doChangeRecovery -and -not $doChangePassword -and $recoveryPrompt){
             if(-not $submitted.waiting_for_unsupplied_recovery){
                 $submitted.waiting_for_unsupplied_recovery=$true
                 $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
@@ -838,7 +838,7 @@ try {
             continue
         }
         $submitted.waiting_for_unsupplied_recovery=$false
-        if($manualRecoveryCode -and $codeInput -and $codeInput.id -notmatch 'proof-confirmation'){
+        if($manualRecoveryCode -and -not $autoAddRecoveryActive -and $codeInput -and $codeInput.id -notmatch 'proof-confirmation'){
             if(-not $submitted.waiting_for_manual_code){
                 $submitted.waiting_for_manual_code=$true
                 $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
