@@ -347,8 +347,11 @@ class OutlookWebService:
                     self._state["settings"] = self._updated_settings(settings_payload)
                     proxies = self._parsed_proxies(self._state["settings"].get("proxies_text") or "")
                 by_email = {str(r.get("email") or "").casefold(): r for r in rows}
+                multi_import = len(parsed) > 1
                 added, updated = 0, 0
                 for item in parsed:
+                    if multi_import:
+                        item["checked"] = False
                     key = item["email"].casefold()
                     if key in by_email:
                         existing = by_email[key]
@@ -360,6 +363,8 @@ class OutlookWebService:
                             existing["oauth2_token"] = item["oauth2_token"]
                             existing["client_id"] = item["client_id"]
                             existing["status"] = "OK"
+                            existing["checked"] = False
+                        elif multi_import:
                             existing["checked"] = False
                         updated += 1
                     else:

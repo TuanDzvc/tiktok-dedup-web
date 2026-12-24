@@ -194,7 +194,7 @@
                             <span id="omFilterCount" class="text-xs font-mono font-bold text-slate-400 px-1">Hiển thị: 0/0</span>
                             <button type="button" id="omBtnChangeRecovery" disabled class="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-sky-400/50 text-xs font-extrabold text-white shadow transition">Đổi mail khôi phục</button>
                             <button type="button" id="omBtnChangePassword" disabled class="px-2.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-amber-400/50 text-xs font-extrabold text-white shadow transition">Đổi mật khẩu</button>
-                            <button type="button" id="omBtnChangeBoth" disabled class="px-2.5 py-1.5 rounded-lg bg-violet-700 hover:bg-violet-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-violet-400/50 text-xs font-extrabold text-white shadow transition">Đổi KP + Pass</button>
+                            <button type="button" id="omBtnChangeBoth" disabled class="px-2.5 py-1.5 rounded-lg bg-violet-700 hover:bg-violet-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-violet-400/50 text-xs font-extrabold text-white shadow transition">Đổi mail k.phục + Pass</button>
                             <button type="button" id="omBtnVerifyTokens" disabled class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-emerald-400/50 text-xs font-extrabold text-white shadow transition" data-tip="Kiểm tra OAuth2 Token của các dòng đã tích chọn còn đọc được Inbox không">🔍 Check Token</button>
                             <button type="button" id="omBtnDeleteSelected" disabled class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-rose-400/50 text-xs font-extrabold text-white shadow transition" data-tip="Xóa các dòng đang tích chọn khỏi bảng">🗑 Xóa chọn</button>
                         </div>
@@ -220,7 +220,7 @@
                                         <th class="px-2 py-2.5 text-center border-r border-slate-700/70">Stt</th>
                                         <th class="px-2 py-2.5 text-center border-r border-slate-700/70">Hotmail/Outlook</th>
                                         <th class="px-2 py-2.5 text-center border-r border-slate-700/70">Password</th>
-                                        <th class="px-2 py-2.5 text-center border-r border-slate-700/70">RecoverEmail</th>
+                                        <th class="px-2 py-2.5 text-center border-r border-slate-700/70">Mail khôi phục</th>
                                         <th class="px-2 py-2.5 text-center border-r border-slate-700/70">Ip</th>
                                         <th class="px-2 py-2.5 text-center border-r border-slate-700/70">Oauth2Token</th>
                                         <th class="px-2 py-2.5 text-center border-r border-slate-700/70">Code</th>
@@ -435,6 +435,10 @@
                 : workers.some(worker => worker.id === workerSelect.value && worker.online)
                 ? `Trình duyệt mở trên ${workers.find(worker => worker.id === workerSelect.value).name} · #${workerSelect.value.slice(0,6)}. Phiên mới nhất được đánh dấu trong danh sách.`
                 : 'Chưa kết nối máy chạy. Tải và mở .bat trong máy khách/máy ảo.';
+            const hideDevControls = Boolean(snap.dev_available) && workerSelect.value === '__dev__';
+            workerSelect.classList.toggle('hidden', hideDevControls);
+            byId('omRevokeWorker')?.classList.toggle('hidden', hideDevControls);
+            byId('omWorkerStatus')?.classList.toggle('hidden', hideDevControls);
         }
         const running = Boolean(snap.job?.running);
         const navBadge = byId('outlookMailNavCount');
@@ -548,7 +552,7 @@
                     <td class="px-2.5 py-2 text-center text-slate-100 border-r border-slate-800/60 cursor-pointer truncate" data-tip="Bấm để copy Email: ${esc(r.email)}" data-copy="${esc(r.email)}" data-label="Email">${esc(r.email)}</td>
                     <td class="px-2.5 py-2 text-center text-slate-200 border-r border-slate-800/60 cursor-pointer truncate" data-tip="Bấm để copy Password" data-copy="${esc(r.password)}" data-label="Password">${esc(r.password)}</td>
                     <td class="px-2.5 py-2 text-center text-slate-200 border-r border-slate-800/60">
-                        <div class="truncate ${r.recovery_email ? 'cursor-pointer' : ''}" ${r.recovery_email ? `data-tip="Bấm để copy RecoverEmail: ${esc(r.recovery_email)}" data-copy="${esc(r.recovery_email)}" data-label="RecoverEmail"` : ''}>${esc(r.recovery_email || '—')}</div>
+                        <div class="truncate ${r.recovery_email ? 'cursor-pointer' : ''}" ${r.recovery_email ? `data-tip="Bấm để copy Mail khôi phục: ${esc(r.recovery_email)}" data-copy="${esc(r.recovery_email)}" data-label="RecoverEmail"` : ''}>${esc(r.recovery_email || '—')}</div>
                     </td>
                     <td class="px-2.5 py-2 text-center text-slate-300 border-r border-slate-800/60 ${r.ip_display ? 'cursor-pointer' : ''} truncate" ${r.ip_display ? `data-tip="Bấm để copy Proxy/IP: ${esc(r.ip_display)}" data-copy="${esc(r.proxy || r.ip_display)}" data-label="Proxy"` : ''}>${esc(r.ip_display || '—')}</td>
                     <td class="px-2.5 py-2 text-center text-cyan-200 border-r border-slate-800/60 ${hasToken ? 'cursor-pointer' : ''} truncate" ${hasToken ? `data-tip="Bấm để copy OAuth2Token" data-copy="${esc(r.oauth2_token)}" data-label="OAuth2Token"` : ''}>${esc(tokShort)}</td>
