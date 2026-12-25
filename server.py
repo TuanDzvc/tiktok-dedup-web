@@ -2509,17 +2509,8 @@ async def client_mail_cloud_owner(req: Request, call_next):
                             'error':'Máy chủ Quản lý Mail đang mất kết nối. Chưa tải được bản dữ liệu đã lưu.'})
                 safe_headers={key:response.headers[key] for key in ('content-type','content-disposition','x-mail-worker-id') if key in response.headers}
                 content = response.content
-                if (response.status_code == 200 and req.method == 'POST'
-                        and req.url.path == '/api/outlook-oauth/worker/download'
-                        and response.headers.get('x-mail-worker-id')):
-                    from outlook_client_worker import launcher
-                    worker_id = response.headers['x-mail-worker-id']
-                    pairing = re.search(rb'(?m)^set "TF_MAIL_TOKEN=([a-zA-Z0-9_.-]+)"\r?$', content)
-                    if not pairing or not re.fullmatch(r'[a-f0-9]{24}', worker_id):
-                        return JSONResponse(status_code=502, content={'error': 'Máy chủ Mail trả file worker không hợp lệ.'})
-                    content = launcher(
-                        'https://checktiktok.site', worker_id, pairing[1].decode('ascii'), BASE_DIR,
-                    ).encode('ascii')
+                # Forward the installer paired and built by the Mail backend.
+                # Repacking it here can substitute stale worker assets on PC-Primary.
                 if response.status_code == 200 and is_owner and 'application/json' in response.headers.get('content-type',''):
                     snapshot = response.json()
                     if req.method == 'POST' and req.url.path == '/api/outlook-oauth/start' and body:

@@ -327,6 +327,24 @@ class ClientWorkerTests(unittest.TestCase):
             self.assertIn('TikFlow_Mail_Worker_Setup.bat',response.headers['Content-Disposition'])
             self.assertNotIn('fixture-password',response.text)
 
+    def test_primary_forwards_cloud_installer_bytes(self):
+        import server
+        from fastapi.testclient import TestClient
+        from types import SimpleNamespace
+
+        payload = b'@echo off\r\nREM Tray installer from Mail backend\r\n'
+        upstream = SimpleNamespace(status_code=200, content=payload, headers={
+            'content-type': 'application/octet-stream',
+            'content-disposition': 'attachment; filename="TikFlow_Mail_Worker_Setup.bat"',
+            'x-mail-worker-id': self.wid,
+        })
+        with patch.object(server, '_is_cloud_runtime', return_value=False), \
+             patch.object(server.requests, 'request', return_value=upstream):
+            response = TestClient(server.app).post('/api/outlook-oauth/worker/download')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, payload)
+        self.assertEqual(response.headers['X-Mail-Worker-Id'], self.wid)
+
     def test_customer_vaults_isolate_mail_and_worker_sessions_across_reload(self):
         import server
         from fastapi.testclient import TestClient
