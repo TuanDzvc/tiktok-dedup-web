@@ -268,10 +268,16 @@ function Password-Matches($Session,[string]$Password) {
 function Fill-Password($Session,[string]$Password) {
     if(-not $Password){return $false}
     $null=Cdp $Session 'Page.bringToFront'
-    $focused=Evaluate $Session 'JSON.stringify((()=>{const e=[...document.querySelectorAll("input[type=password]")].find(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility==="visible"&&!e.disabled&&!e.readOnly});if(!e)return false;e.focus();e.select();return document.activeElement===e})())'
-    if(-not $focused){return $false}
-    $null=Cdp $Session 'Input.insertText' @{text=$Password}
-    Start-Sleep -Milliseconds 150
+    $field=Evaluate $Session 'JSON.stringify((()=>{const e=[...document.querySelectorAll("input[type=password]")].find(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility==="visible"&&!e.disabled&&!e.readOnly});if(!e)return null;const r=e.getBoundingClientRect();return {id:e.id,x:r.x+r.width/2,y:r.y+r.height/2}})())'
+    if(-not $field){return $false}
+    Fill $Session $field $Password
+    Start-Sleep -Milliseconds 200
+    if(Password-Matches $Session $Password){return $true}
+    # The omnibox or a rerender can take focus from the field. In that case,
+    # update the real input and notify the login form before checking again.
+    $value=$Password|ConvertTo-Json -Compress
+    $null=Evaluate $Session ('JSON.stringify((()=>{const e=[...document.querySelectorAll("input[type=password]")].find(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility==="visible"&&!e.disabled&&!e.readOnly});if(!e)return false;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,'+$value+');e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));return true})())')
+    Start-Sleep -Milliseconds 200
     return Password-Matches $Session $Password
 }
 function Password-First($Session,$Probe,$Submitted,[string]$Password) {
@@ -283,7 +289,11 @@ function Password-First($Session,$Probe,$Submitted,[string]$Password) {
         $Submitted.passwordFilled=$false
         if([int]$Submitted.passwordFillAttempts -ge 3 -or -not $Password){
             $script:passwordNeedsInspection=$true
-            Stage ([regex]::Unescape('\u00d4 m\u1eadt kh\u1ea9u ch\u01b0a c\u00f3 \u0111\u00fang pass. Kh\u00f4ng b\u1ea5m Next; gi\u1eef tr\u00ecnh duy\u1ec7t \u0111\u1ec3 ki\u1ec3m tra.'))
+            if($Password){
+                Stage 'Worker có mật khẩu đã lưu nhưng Microsoft chưa nhận giá trị trong ô. Hãy nhập tay để tiếp tục.'
+            }else{
+                Stage 'Worker không nhận được mật khẩu từ bảng. Hãy nhập tay để tiếp tục.'
+            }
             Start-Sleep -Milliseconds 700;return $true
         }
         Stage ([regex]::Unescape('\u0110ang \u0111i\u1ec1n v\u00e0 ki\u1ec3m tra \u0111\u00fang \u00f4 m\u1eadt kh\u1ea9u tr\u01b0\u1edbc khi b\u1ea5m Next'))
@@ -728,6 +738,10 @@ try {
         $null=Cdp $session 'Page.navigate' @{url=('https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?'+$query)}
         Stage ([regex]::Unescape('\u0110ang m\u1edf trang \u0111\u0103ng nh\u1eadp Microsoft tr\u00ean m\u00e1y kh\u00e1ch'))
         if($manualOAuth){Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n \u0111\u0103ng nh\u1eadp v\u00e0 c\u1ea5p quy\u1ec1n tr\u00ean Microsoft'))}
+        if([string]$job.mode -eq 'progressive_oauth'){
+            if($activePassword){Stage 'Đăng nhập tay · Worker đã nhận mật khẩu từ bảng.'}
+            else{Stage 'Đăng nhập tay · Worker chưa nhận được mật khẩu từ bảng.'}
+        }
     }
     $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
     $submitted=@{};$recoverySteps=@{};$callback='';$baseline=@{};$lastRecovery=[DateTime]::UtcNow.AddMinutes(-1);$codeRequested=[DateTime]::UtcNow;$manualRecovery=$false
