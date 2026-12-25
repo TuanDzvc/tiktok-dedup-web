@@ -231,7 +231,7 @@
                         </div>
 
                         <!-- Main Table (cố định đúng 12 dòng email, vượt quá thì cuộn trong bảng) -->
-                        <div class="rounded-xl border border-slate-700/90 bg-[#111317] overflow-auto h-[492px] custom-scrollbar">
+                        <div id="omTableScroll" class="rounded-xl border border-slate-700/90 bg-[#111317] overflow-auto h-[492px] custom-scrollbar">
                             <table class="w-full table-fixed border-collapse text-center text-xs">
                                 <colgroup>
                                     <col style="width: 44px">
@@ -960,6 +960,8 @@
         const input = byId('omMailInput');
         const raw = input.value;
         if (!raw.trim()) return toast('Hãy dán địa chỉ mail vào ô bên trái.');
+        const folder = omState.current_folder;
+        const existingIds = new Set((omState.rows || []).map(row => row.row_id));
         const label = button.textContent;
         importPending = true;
         const revision = ++importRevision;
@@ -970,7 +972,15 @@
             const snap = await omApi('rows', { action: 'import', raw_text: raw, settings: currentSettingsPayload() });
             if (input.value === raw) input.value = '';
             updateInputCounters();
+            const added = snap.current_folder === folder
+                ? (snap.rows || []).filter(row => !existingIds.has(row.row_id))
+                : [];
+            const newest = added[added.length - 1];
+            const search = byId('omSearchInput');
+            if (newest && search && !matchesSearch(newest, search.value.trim().toLowerCase())) search.value = '';
             applySnapshot(snap, false);
+            const tableScroll = byId('omTableScroll');
+            if (newest && tableScroll) tableScroll.scrollTop = tableScroll.scrollHeight;
             toast('✅ Đã nạp danh sách mail vào bảng!');
         } catch (err) {
             toast(err.message);
