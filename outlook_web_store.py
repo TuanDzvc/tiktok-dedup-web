@@ -27,6 +27,7 @@ from outlook_web_engine import (
     _format_age,
     fetch_latest_mail_code_oauth2,
     fetch_recent_messages_oauth2,
+    parse_proxy_string,
     proxy_display_ip,
     resolve_ht_browser_path,
     run_outlook_oauth_in_ht_browser,
@@ -239,8 +240,35 @@ class OutlookWebService:
                 del self._logs[:-300]
 
     @staticmethod
-    def _parsed_proxies(proxies_text: str) -> list[str]:
-        return [l.strip() for l in (proxies_text or "").splitlines() if l.strip()]
+    def _valid_proxy(value: str) -> bool:
+        try:
+            config = parse_proxy_string(value)
+            host = config.get("host") or ""
+            return bool(re.fullmatch(r"[A-Za-z0-9.:-]+", host)) and 1 <= config["port"] <= 65535
+        except (ValueError, TypeError):
+            return False
+
+    @classmethod
+    def _parsed_proxies(cls, proxies_text: str) -> list[str]:
+        return [line for raw in (proxies_text or "").splitlines()
+                if (line := raw.strip()) and cls._valid_proxy(line)]
+
+    def clean_saved_proxies(self) -> None:
+        with self._lock:
+            settings = self._state.setdefault("settings", {})
+            previous = str(settings.get("proxies_text") or "")
+            cleaned = "\n".join(self._parsed_proxies(previous))
+            changed = cleaned != previous
+            if changed:
+                settings["proxies_text"] = cleaned
+            for rows in self._state.get("folders", {}).values():
+                for row in rows:
+                    proxy = str(row.get("proxy") or "")
+                    if proxy and not self._valid_proxy(proxy):
+                        row["proxy"] = ""
+                        changed = True
+            if changed:
+                self._save_unlocked()
 
     def get_snapshot(self, folder: str = "") -> dict[str, Any]:
         with self._lock:
@@ -260,7 +288,9 @@ class OutlookWebService:
                 if rc.get("last_code") and str(rc.get("last_code_date") or "") != today_vn:
                     rc["last_code"] = ""
                     rc["last_code_info"] = ""
-                rc["ip_display"] = proxy_display_ip(rc.get("proxy", ""))
+                proxy = str(rc.get("proxy") or "")
+                rc["proxy"] = proxy if self._valid_proxy(proxy) else ""
+                rc["ip_display"] = proxy_display_ip(rc["proxy"]) if rc["proxy"] else ""
                 rows_out.append(rc)
             return {
                 "success": True,
@@ -326,7 +356,7 @@ class OutlookWebService:
         if "timeout" in payload:
             settings["timeout"] = max(60, min(600, int(payload.get("timeout") or 240)))
         if "proxies_text" in payload:
-            settings["proxies_text"] = str(payload.get("proxies_text") or "")
+            settings["proxies_text"] = "\n".join(self._parsed_proxies(str(payload.get("proxies_text") or "")))
         if "show_browser" in payload:
             settings["show_browser"] = bool(payload.get("show_browser"))
         return settings
@@ -391,10 +421,56 @@ class OutlookWebService:
                     raise
                 self._add_log(f"Đã nạp {added} mail mới (cập nhật {updated} mail trùng) vào '{cur}'.", "summary")
 
+            elif action == "edit":
+                if self._running:
+                    return {"success": False, "error": "Hãy đợi lượt chạy kết thúc trước khi sửa."}
+                if payload.get("folder") != cur:
+                    return {"success": False, "error": "Thư mục đã đổi. Hãy mở lại dòng cần sửa."}
+                row = self._find_row_unlocked(cur, str(payload.get("row_id") or ""))
+                if row is None:
+                    return {"success": False, "error": "Không tìm thấy dòng cần sửa."}
+                email = str(payload.get("email") or "").strip()
+                recovery = str(payload.get("recovery_email") or "").strip()
+                for value in (email, recovery or email):
+                    if not re.fullmatch(r"[^\s@|]+@[^\s@|.]+(?:\.[^\s@|.]+)+", value):
+                        return {"success": False, "error": "Email Outlook hoặc mail khôi phục không hợp lệ."}
+                if any(other is not row and str(other.get("email") or "").casefold() == email.casefold()
+                       for other in rows):
+                    return {"success": False, "error": "Email này đã có trong thư mục."}
+                proxy = str(payload.get("proxy") or "").strip()
+                if proxy and not self._valid_proxy(proxy):
+                    return {"success": False, "error": "Proxy phải gồm địa chỉ máy chủ và cổng hợp lệ."}
+                client_id = str(payload.get("client_id") or "").strip() or CLIENT_ID
+                try:
+                    client_id = str(uuid.UUID(client_id))
+                except ValueError:
+                    return {"success": False, "error": "OAuth2 Client ID phải là UUID hợp lệ."}
+
+                previous = dict(row)
+                token = str(payload.get("oauth2_token", previous.get("oauth2_token")) or "").strip()
+                changed_email = email.casefold() != str(previous.get("email") or "").casefold()
+                if changed_email and token == previous.get("oauth2_token"):
+                    token = ""
+                row.update(email=email, password=str(payload.get("password") or ""),
+                           recovery_email=recovery, proxy=proxy, oauth2_token=token, client_id=client_id)
+                if changed_email or token != previous.get("oauth2_token") or client_id != previous.get("client_id"):
+                    row.update(last_code="", last_code_info="", last_code_date="",
+                               status="Chờ kiểm tra token" if token else "Chờ chạy")
+                try:
+                    self._save_unlocked()
+                except Exception:
+                    row.clear()
+                    row.update(previous)
+                    raise
+                self._add_log("Đã lưu thông tin tài khoản trong bảng.", "info")
+
             elif action == "apply_proxies":
                 if "proxies_text" in payload:
-                    self._state.setdefault("settings", {})["proxies_text"] = str(payload.get("proxies_text") or "")
-                    proxies = self._parsed_proxies(str(payload.get("proxies_text") or ""))
+                    text = str(payload.get("proxies_text") or "")
+                    proxies = self._parsed_proxies(text)
+                    if len(proxies) != sum(bool(line.strip()) for line in text.splitlines()):
+                        return {"success": False, "error": "Proxy phải gồm địa chỉ máy chủ và cổng hợp lệ. Hãy bỏ email hoặc dòng sai định dạng."}
+                    self._state.setdefault("settings", {})["proxies_text"] = "\n".join(proxies)
                 if not proxies:
                     for r in rows:
                         r["proxy"] = ""
@@ -425,6 +501,9 @@ class OutlookWebService:
                 removed = before - len(rows)
                 self._save_unlocked()
                 self._add_log(f"Đã xóa {removed} dòng khỏi thư mục '{cur}'.", "info")
+
+            else:
+                return {"success": False, "error": "Thao tác Quản Lý Mail không hợp lệ."}
 
             return self.get_snapshot()
 

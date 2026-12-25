@@ -2364,6 +2364,7 @@ def _prepare_client_mail_service(vault_id):
             else:
                 service = OutlookWebService(store_path=None, initial_state=restored)
             service._persist_callback = store.save
+            service.clean_saved_proxies()
             ClientMailWorker(service)
             _MAIL_CLIENT_SERVICES[vault_id] = service
         return service
@@ -5681,6 +5682,7 @@ async def api_outlook_oauth_settings(req: Request):
 
 @app.post("/api/outlook-oauth/rows")
 async def api_outlook_oauth_rows(req: Request):
+    """Import, edit, or remove mail rows. Editing with an empty proxy clears it."""
     try:
         body = await req.json()
     except Exception:

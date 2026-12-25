@@ -111,6 +111,35 @@
                         </div>
                     </form>
                 </dialog>
+                <dialog id="omEditMailDialog" aria-labelledby="omEditMailTitle"
+                    class="m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl border border-slate-600 bg-[#16181d] p-0 text-slate-100 shadow-2xl backdrop:bg-black/60">
+                    <form id="omEditMailForm" class="space-y-4 p-5" autocomplete="off">
+                        <h2 id="omEditMailTitle" class="font-extrabold">Sửa thông tin tài khoản</h2>
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            ${[
+                                ['email', 'Email Outlook', 'email'],
+                                ['password', 'Mật khẩu', 'password'],
+                                ['recovery_email', 'Mail khôi phục', 'email'],
+                                ['proxy', 'Proxy', 'text'],
+                                ['oauth2_token', 'OAuth2 Token', 'password'],
+                                ['client_id', 'OAuth2 Client ID', 'text'],
+                            ].map(([name, label, type]) => `
+                                <label class="block space-y-1 text-xs font-semibold">
+                                    <span>${label}</span>
+                                    <input name="${name}" type="${type}" ${name === 'email' ? 'required' : ''}
+                                        autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false"
+                                        class="w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 font-medium text-white focus:border-sky-400">
+                                </label>
+                            `).join('')}
+                        </div>
+                        <p class="text-xs text-slate-400">Các thay đổi được lưu trong bảng TikFlow. Nếu sửa sang email khác, token cũ của tài khoản sẽ được xóa.</p>
+                        <p id="omEditMailError" class="hidden text-xs text-rose-300" role="alert"></p>
+                        <div class="flex justify-end gap-2">
+                            <button type="button" id="omEditMailCancel" class="rounded-lg bg-slate-700 px-4 py-2 text-xs font-bold hover:bg-slate-600">Hủy</button>
+                            <button type="submit" class="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold hover:bg-blue-500 disabled:opacity-50">Lưu</button>
+                        </div>
+                    </form>
+                </dialog>
                 <div class="grid grid-cols-1 xl:grid-cols-[330px_minmax(0,1fr)] gap-3 items-stretch flex-1 min-h-0">
                     <!-- LEFT SIDEBAR (stretches full height to match right workspace) -->
                     <div class="flex flex-col gap-2.5 h-full min-h-0">
@@ -193,6 +222,7 @@
                                 <button type="button" id="omBtnClearSearch" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white font-bold text-sm leading-none">×</button>
                             </div>
                             <span id="omFilterCount" class="text-xs font-mono font-bold text-slate-400 px-1">Hiển thị: 0/0</span>
+                            <button type="button" id="omBtnEditMail" disabled title="Tích chọn một dòng để sửa" class="px-2.5 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed border border-indigo-400/50 text-xs font-extrabold text-white">Sửa</button>
                             <button type="button" id="omBtnChangeRecovery" disabled class="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-sky-400/50 text-xs font-extrabold text-white shadow transition">Đổi mail khôi phục</button>
                             <button type="button" id="omBtnChangePassword" disabled class="px-2.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-amber-400/50 text-xs font-extrabold text-white shadow transition">Đổi mật khẩu</button>
                             <button type="button" id="omBtnChangeBoth" disabled class="px-2.5 py-1.5 rounded-lg bg-violet-700 hover:bg-violet-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-violet-400/50 text-xs font-extrabold text-white shadow transition">Đổi mail k.phục + Pass</button>
@@ -306,6 +336,7 @@
     let startWarning = '';
     let importPending = false;
     let importRevision = 0;
+    let editMailPending = false;
     let loadingCodeIds = new Set();
     let loadingInboxIds = new Set();
     let lastLogSeq = '';
@@ -398,6 +429,7 @@
         });
         if (byId('omBtnStop')) byId('omBtnStop').disabled = !running;
         if (byId('omBtnManualLogin')) byId('omBtnManualLogin').disabled = running || startPending || checkedRows.length !== 1;
+        if (byId('omBtnEditMail')) byId('omBtnEditMail').disabled = running || startPending || omState.read_only || checkedRows.length !== 1;
         if (byId('omBtnRetryFailed')) byId('omBtnRetryFailed').disabled = running || startPending || !hasFailed;
 
         if (byId('omBtnVerifyTokens')) byId('omBtnVerifyTokens').disabled = !hasCheckedWithToken;
@@ -559,7 +591,7 @@
                     <td class="px-2.5 py-2 text-center text-slate-200 border-r border-slate-800/60">
                         <div class="truncate ${r.recovery_email ? 'cursor-pointer' : ''}" ${r.recovery_email ? `data-tip="Bấm để copy Mail khôi phục: ${esc(r.recovery_email)}" data-copy="${esc(r.recovery_email)}" data-label="RecoverEmail"` : ''}>${esc(r.recovery_email || '—')}</div>
                     </td>
-                    <td class="px-2.5 py-2 text-center text-slate-300 border-r border-slate-800/60 ${r.ip_display ? 'cursor-pointer' : ''} truncate" ${r.ip_display ? `data-tip="Bấm để copy Proxy/IP: ${esc(r.ip_display)}" data-copy="${esc(r.proxy || r.ip_display)}" data-label="Proxy"` : ''}>${esc(r.ip_display || '—')}</td>
+                    <td class="px-2.5 py-2 text-center text-slate-300 border-r border-slate-800/60 ${r.proxy && r.ip_display ? 'cursor-pointer' : ''} truncate" ${r.proxy && r.ip_display ? `data-tip="Bấm để copy Proxy/IP: ${esc(r.ip_display)}" data-copy="${esc(r.proxy)}" data-label="Proxy"` : ''}>${esc((r.proxy && r.ip_display) || '—')}</td>
                     <td class="px-2.5 py-2 text-center text-cyan-200 border-r border-slate-800/60 ${hasToken ? 'cursor-pointer' : ''} truncate" ${hasToken ? `data-tip="Bấm để copy OAuth2Token" data-copy="${esc(r.oauth2_token)}" data-label="OAuth2Token"` : ''}>${esc(tokShort)}</td>
                     <td class="px-2 py-2 text-center border-r border-slate-800/60 ${displayCode ? 'cursor-pointer text-yellow-300' : 'text-slate-500'} font-extrabold"
                         ${displayCode ? `data-tip="${esc(displayCodeInfo ? displayCodeInfo + ' (Bấm để Copy)' : 'Bấm để Copy Code')}" data-copy="${esc(displayCode)}" data-label="Code ${esc(displayCode)}"` : ''}>${esc(displayCode || '—')}</td>
@@ -633,7 +665,7 @@
             document.documentElement.classList.remove('studio-booting');
             return;
         }
-        if (importPending) {
+        if (importPending || editMailPending) {
             schedulePolling();
             return;
         }
@@ -641,7 +673,7 @@
         const headers = authHeaders();
         try {
             const snap = await omApi('state');
-            if (revision === importRevision) applySnapshot(snap, syncInputs);
+            if (revision === importRevision && !editMailPending) applySnapshot(snap, syncInputs);
         } catch (err) {
             if (isSameMailSession(headers)) showMailConnectionWarning('Không tải được Quản Lý Mail: ' + err.message);
         } finally {
@@ -803,6 +835,61 @@
             startPending = false; syncActionButtons();
         }
     }
+    const editMailDialog = byId('omEditMailDialog');
+    const editMailForm = byId('omEditMailForm');
+    let editMailTarget = null;
+    byId('omBtnEditMail')?.addEventListener('click', () => {
+        const selected = visibleRows().filter((row) => row.checked);
+        if (selected.length !== 1 || omState.job?.running || omState.read_only) return;
+        const row = selected[0];
+        editMailTarget = { row_id: row.row_id, folder: omState.current_folder, scope: activeMailScope };
+        for (const input of editMailForm.querySelectorAll('input[name]')) {
+            input.value = row[input.name] || '';
+        }
+        byId('omEditMailError').classList.add('hidden');
+        editMailDialog.showModal();
+    });
+    byId('omEditMailCancel')?.addEventListener('click', () => editMailDialog.close());
+    editMailDialog?.addEventListener('close', () => {
+        editMailTarget = null;
+        editMailForm.reset();
+    });
+    editMailForm?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (editMailPending) return;
+        if (!editMailTarget || editMailTarget.scope !== activeMailScope) {
+            editMailDialog.close();
+            return;
+        }
+        const target = editMailTarget;
+        const save = editMailForm.querySelector('[type="submit"]');
+        const error = byId('omEditMailError');
+        const fields = Object.fromEntries(new FormData(editMailForm));
+        fields.proxy = String(fields.proxy || '').trim();
+        editMailPending = true;
+        ++importRevision;
+        save.disabled = true;
+        error.classList.add('hidden');
+        try {
+            const snap = await omApi('rows', { action: 'edit', row_id: target.row_id, folder: target.folder, ...fields });
+            const savedRow = (snap.rows || []).find((row) => row.row_id === target.row_id);
+            if (!fields.proxy && (!savedRow || String(savedRow.proxy || '').trim())) {
+                throw new Error('Máy chủ chưa xác nhận đã xóa Proxy của dòng này.');
+            }
+            applySnapshot(snap);
+            if (editMailTarget === target) editMailDialog.close();
+            toast('Đã lưu thông tin tài khoản.');
+        } catch (err) {
+            if (editMailTarget === target) {
+                error.textContent = err.message;
+                error.classList.remove('hidden');
+            }
+        } finally {
+            editMailPending = false;
+            save.disabled = false;
+            schedulePolling();
+        }
+    });
     byId('omBtnChangeRecovery')?.addEventListener('click', () => runSecurityUpdate('change_recovery'));
     byId('omBtnChangePassword')?.addEventListener('click', () => runSecurityUpdate('change_password'));
     byId('omBtnChangeBoth')?.addEventListener('click', () => runSecurityUpdate('change_both'));
@@ -836,7 +923,12 @@
         toast('Đã lưu cài đặt mail KP & mật khẩu mới.');
     });
     byId('omMailInput')?.addEventListener('input', updateInputCounters);
-    byId('omProxyInput')?.addEventListener('input', updateInputCounters);
+    byId('omProxyInput')?.addEventListener('input', (event) => {
+        updateInputCounters();
+        if (!event.currentTarget.value.trim()) {
+            omApi('settings', { proxies_text: '' }).catch((err) => toast(err.message));
+        }
+    });
     byId('omBtnClearMailInput')?.addEventListener('click', () => {
         byId('omMailInput').value = '';
         updateInputCounters();
@@ -1151,6 +1243,7 @@
 
     function resetMailWorkspace(scope) {
         stopPolling();
+        if (editMailDialog?.open) editMailDialog.close();
         activeMailScope = scope;
         selectedWorkerId = '';
         recoverySuffix = '';
