@@ -47,10 +47,14 @@ class ClientWorkerTests(unittest.TestCase):
         other_id, other_key = self.w.pair()
         self.w.poll(other_id, other_key, {'name': 'another machine'})
         self.now += 1
+        unused_id, unused_key = self.w.pair()
+        self.now += 300
         tray_id, tray_key = self.w.pair()
         tray = {'name': 'fixture VM', 'tray_device': 'a' * 64}
         self.w.poll(tray_id, tray_key, tray)
         self.assertFalse(self.w.authenticate(self.wid, self.key)['revoked'])
+        with self.assertRaises(PermissionError):
+            self.w.authenticate(unused_id, unused_key)
         self.result(job)
         self.w.poll(tray_id, tray_key, tray)
         with self.assertRaises(PermissionError):

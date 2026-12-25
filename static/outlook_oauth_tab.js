@@ -77,8 +77,6 @@
                 <div class="mb-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-sky-700/50 bg-sky-950/20 px-3 py-2 flex-shrink-0">
                     <button type="button" id="omDownloadWorker" class="rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3 py-1.5 text-xs font-bold text-white">⬇ Tải bộ cài Mail Worker</button>
                     <select id="omWorkerSelect" aria-label="Máy chạy trình duyệt Mail" class="rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs text-slate-200"><option value="">Chọn máy chạy</option></select>
-                    <button type="button" id="omRevokeSelectedWorker" disabled title="Ngắt và xóa phiên máy đang chọn" class="rounded-lg border border-rose-500/50 bg-rose-950 px-3 py-1.5 text-xs text-rose-200 disabled:opacity-40 disabled:cursor-not-allowed">Xóa phiên đã chọn</button>
-                    <button type="button" id="omRevokeWorker" title="Xóa tất cả phiên worker Offline" class="rounded-lg border border-rose-500/50 bg-rose-950 px-3 py-1.5 text-xs text-rose-200">🗑 Xóa phiên Offline</button>
                     <button type="button" id="omRecoverySettingsOpen" class="ml-auto order-last rounded-lg border border-sky-500/50 bg-sky-900/70 px-3 py-1.5 text-xs font-bold text-sky-100 hover:bg-sky-800">
                         <i class="fa-solid fa-gear" aria-hidden="true"></i> Cài đặt
                     </button>
@@ -332,7 +330,6 @@
         logs: [],
     });
     let omState = emptyMailState();
-    let revokingOfflineWorkers = false;
     let pollTimer = null;
     let startPending = false;
     let startWarning = '';
@@ -405,12 +402,6 @@
 
         const devSelected = byId('omWorkerSelect')?.value === '__dev__' && omState.dev_available;
         const workerOnline = devSelected || (omState.workers || []).some(worker => worker.id === byId('omWorkerSelect')?.value && worker.online && !worker.revoked);
-        if (byId('omRevokeWorker')) byId('omRevokeWorker').disabled = revokingOfflineWorkers ||
-            !(omState.workers || []).some(worker => !worker.online && !worker.revoked && worker.id !== omState.dev_worker_id);
-        const revokeSelected = byId('omRevokeSelectedWorker');
-        if (revokeSelected) revokeSelected.disabled = omState.read_only || revokeSelected.dataset.pending === '1' ||
-            !(omState.workers || []).some(worker => worker.id === byId('omWorkerSelect')?.value &&
-                !worker.revoked && worker.id !== omState.dev_worker_id);
         if (byId('omBtnStart')) {
             const reason = running ? 'Lượt trước đang chạy. Bấm Dừng Lại để kết thúc.'
                 : !hasChecked ? 'Tích chọn ít nhất một mail để chạy.'
@@ -458,7 +449,7 @@
         const workerSelect = byId('omWorkerSelect');
         if (workerSelect && !snap.read_only) {
             const previous = selectedWorkerId || workerSelect.value;
-            const workers = (snap.workers || []).map((worker, order) => ({...worker, order})).filter(worker => !worker.revoked && worker.id !== snap.dev_worker_id)
+            const workers = (snap.workers || []).map((worker, order) => ({...worker, order})).filter(worker => !worker.revoked && worker.id !== snap.dev_worker_id && Boolean(worker.last_seen))
                 .sort((a,b) => Number(b.created_at || 0) - Number(a.created_at || 0) || b.order - a.order);
             const machines = new Map();
             for (const worker of workers) {
@@ -468,14 +459,16 @@
             const devices = [...machines.values()];
             workerSelect.innerHTML = '<option value="">Chọn máy chạy</option>' + (snap.dev_available ? '<option value="__dev__">🖥 PC dev (máy chủ)</option>' : '') + devices.map(worker => `<option value="${esc(worker.id)}">${esc(worker.name)} · ${worker.online ? '🟢 Online' : '⚪ Offline'}</option>`).join('');
             workerSelect.title = 'Chọn máy chạy Mail Worker';
+            const previousMachine = devices.find(worker => worker.id === previous);
+            const previousSession = workers.find(worker => worker.id === previous);
+            const onlineReplacement = previousSession && machines.get(previousSession.name.trim().toLowerCase());
+            const firstOnline = devices.find(worker => worker.online);
             if (previous === '__dev__' && snap.dev_available) workerSelect.value = '__dev__';
-            else if (devices.some(worker => worker.id === previous)) workerSelect.value = previous;
-            else if (workers.some(worker => worker.id === previous)) {
-                const previousName = workers.find(worker => worker.id === previous).name.trim().toLowerCase();
-                workerSelect.value = machines.get(previousName)?.id || '';
-            }
+            else if (previousMachine?.online) workerSelect.value = previousMachine.id;
+            else if (onlineReplacement?.online) workerSelect.value = onlineReplacement.id;
+            else if (firstOnline) workerSelect.value = firstOnline.id;
             else if (snap.dev_available) workerSelect.value = '__dev__';
-            else if (devices.some(worker => worker.online)) workerSelect.value = devices.find(worker => worker.online).id;
+            else workerSelect.value = previousMachine?.id || '';
             if (Array.isArray(snap.workers)) rememberWorker(workerSelect.value);
             byId('omWorkerStatus').textContent = workerSelect.value === '__dev__'
                 ? 'Bấm Bắt Đầu hoặc Đăng nhập tay để mở trình duyệt trên PC dev.'
@@ -484,8 +477,6 @@
                 : 'Chưa kết nối máy chạy. Tải và mở .bat trong máy khách/máy ảo.';
             const hideDevControls = Boolean(snap.dev_available) && workerSelect.value === '__dev__';
             workerSelect.classList.toggle('hidden', hideDevControls);
-            byId('omRevokeWorker')?.classList.toggle('hidden', hideDevControls);
-            byId('omRevokeSelectedWorker')?.classList.toggle('hidden', hideDevControls);
             byId('omWorkerStatus')?.classList.toggle('hidden', hideDevControls);
         }
         const running = Boolean(snap.job?.running);
@@ -1155,7 +1146,6 @@
             if (!response.ok) throw Error((await response.json()).error || 'Không tải được worker.');
             const file = await response.blob();
             if (!isSameMailSession(headers)) return;
-            rememberWorker(response.headers.get('X-Mail-Worker-Id') || '');
             const url = URL.createObjectURL(file);
             const link = document.createElement('a');
             link.href = url; link.download = 'TikFlow_Mail_Worker_Setup.bat'; link.click();
@@ -1165,45 +1155,6 @@
         } catch (error) { toast(error.message); }
         finally { button.disabled = false; }
     });
-    byId('omRevokeSelectedWorker')?.addEventListener('click', async (event) => {
-        const button = event.currentTarget;
-        const id = byId('omWorkerSelect')?.value;
-        const worker = (omState.workers || []).find(item => item.id === id &&
-            !item.revoked && item.id !== omState.dev_worker_id);
-        if (!worker || button.dataset.pending === '1') return;
-        if (!confirm(`Ngắt và xóa phiên ${worker.name} · #${worker.id.slice(0, 6)}? Lượt đang chạy trên phiên này sẽ dừng.`)) return;
-        button.dataset.pending = '1';
-        syncActionButtons();
-        try {
-            const snap = await omApi('worker/revoke', { worker_id: worker.id });
-            if (selectedWorkerId === worker.id) rememberWorker('');
-            applySnapshot(snap);
-            toast('Đã xóa phiên máy đã chọn.');
-        } catch (error) {
-            toast(error.message);
-        } finally {
-            delete button.dataset.pending;
-            syncActionButtons();
-        }
-    });
-    byId('omRevokeWorker')?.addEventListener('click', async event => {
-        if (revokingOfflineWorkers) return;
-        revokingOfflineWorkers = true;
-        event.currentTarget.disabled = true;
-        try {
-            const snap = await omApi('worker/revoke-offline', {});
-            applySnapshot(snap, false);
-            toast(snap.revoked_count ? `Đã xóa ${snap.revoked_count} phiên Offline.` : 'Không có phiên Offline để xóa.');
-        }
-        catch (error) { toast(error.message); }
-        finally {
-            revokingOfflineWorkers = false;
-            const button = byId('omRevokeWorker');
-            if (button) button.disabled = !(omState.workers || []).some(worker =>
-                !worker.online && !worker.revoked && worker.id !== omState.dev_worker_id);
-        }
-    });
-
     byId('omBtnStop')?.addEventListener('click', async () => {
         try {
             const snap = await omApi('stop', {});

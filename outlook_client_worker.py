@@ -297,7 +297,7 @@ class ClientMailWorker:
                     and (other.get('tray_device') == device or (
                         not other.get('tray_device') and other.get('last_seen')
                         and str(other.get('name') or '').casefold() == worker['name'].casefold()
-                    ))
+                    ) or (not other.get('last_seen') and self.clock() - other.get('created_at', 0) >= 300))
                 }
                 if older:
                     self._revoke_workers_unlocked(older)
