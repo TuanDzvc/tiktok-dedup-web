@@ -212,6 +212,18 @@ function Connect-InitialTab([string]$Base) {
     }
     return New-Tab $Base 'about:blank'
 }
+function Find-VerifiedEdge {
+    foreach($base in @(${env:ProgramFiles(x86)},$env:ProgramFiles)){
+        if(-not $base){continue}
+        $candidate=Join-Path $base 'Microsoft\Edge\Application\msedge.exe'
+        if(Test-Path -LiteralPath $candidate -PathType Leaf){
+            $signature=Get-AuthenticodeSignature -LiteralPath $candidate
+            if($signature.Status -eq 'Valid' -and $signature.SignerCertificate.Subject -match 'O=Microsoft Corporation'){
+                return $candidate
+            }
+        }
+    }
+}
 function Start-ClientBrowser([string]$Executable,[string[]]$BrowserArguments) {
     try{return Start-Process -FilePath $Executable -ArgumentList $BrowserArguments -WindowStyle Normal -PassThru}
     catch{
@@ -220,14 +232,7 @@ function Start-ClientBrowser([string]$Executable,[string[]]$BrowserArguments) {
         while($cause){if($cause -is [ComponentModel.Win32Exception]){$nativeCode=$cause.NativeErrorCode};$cause=$cause.InnerException}
         $blocked=$nativeCode -in @(577,1260,4551) -or $errorRecord.Exception.Message -match 'Application Control policy|blocked by group policy'
         if(-not $blocked){throw}
-        $edgePaths=@((Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),(Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'))
-        $edge=$null
-        foreach($candidate in $edgePaths){
-            if(Test-Path -LiteralPath $candidate){
-                $signature=Get-AuthenticodeSignature -LiteralPath $candidate
-                if($signature.Status -eq 'Valid' -and $signature.SignerCertificate.Subject -match 'O=Microsoft Corporation'){$edge=$candidate;break}
-            }
-        }
+        $edge=Find-VerifiedEdge
         if(-not $edge){$script:failureCode='browser_policy_blocked';throw 'Application Control blocked Chromium; no verified Microsoft Edge fallback is installed'}
         Stage ([regex]::Unescape('Windows ch\u1eb7n Fingerprint Chromium; \u0111ang d\u00f9ng Microsoft Edge \u0111\u00e3 x\u00e1c th\u1ef1c tr\u00ean m\u00e1y kh\u00e1ch'))
         $script:activeBrowser='Microsoft Edge (Application Control fallback)'
@@ -258,12 +263,12 @@ function Code-Inputs($Probe) {
 function Password-Matches($Session,[string]$Password) {
     if(-not $Password){return $false}
     $expected=$Password|ConvertTo-Json -Compress
-    return (Evaluate $Session ('JSON.stringify((()=>{const e=[...document.querySelectorAll("input[type=password]")].find(e=>e.getBoundingClientRect().width>0);return !!e&&e.value==='+$expected+'})())')) -eq $true
+    return (Evaluate $Session ('JSON.stringify((()=>{const e=[...document.querySelectorAll("input[type=password]")].find(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility==="visible"&&!e.disabled&&!e.readOnly});return !!e&&e.value==='+$expected+'})())')) -eq $true
 }
 function Fill-Password($Session,[string]$Password) {
     if(-not $Password){return $false}
     $null=Cdp $Session 'Page.bringToFront'
-    $focused=Evaluate $Session 'JSON.stringify((()=>{const e=[...document.querySelectorAll("input[type=password]")].find(e=>e.getBoundingClientRect().width>0&&!e.disabled&&!e.readOnly);if(!e)return false;e.focus();e.select();return document.activeElement===e})())'
+    $focused=Evaluate $Session 'JSON.stringify((()=>{const e=[...document.querySelectorAll("input[type=password]")].find(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility==="visible"&&!e.disabled&&!e.readOnly});if(!e)return false;e.focus();e.select();return document.activeElement===e})())'
     if(-not $focused){return $false}
     $null=Cdp $Session 'Input.insertText' @{text=$Password}
     Start-Sleep -Milliseconds 150
@@ -641,7 +646,15 @@ $newPassword=[string]$job.new_password
 $script:phase='runtime';$failureCode='';$failureLine=0;$failureType='';$browserExit=$null;$nativeError=$null
 $script:activeBrowser="Fingerprint Chromium $($payload.runtime.version)"
 try {
-    $exe=Ensure-Browser
+    try {
+        $exe=Ensure-Browser
+    } catch {
+        $runtimeError=$_
+        $exe=Find-VerifiedEdge
+        if(-not $exe){throw $runtimeError}
+        $script:activeBrowser='Microsoft Edge (Chromium runtime fallback)'
+        Stage ([regex]::Unescape('Kh\u00f4ng chu\u1ea9n b\u1ecb \u0111\u01b0\u1ee3c Chromium; \u0111ang d\u00f9ng Microsoft Edge \u0111\u00e3 x\u00e1c th\u1ef1c tr\u00ean m\u00e1y kh\u00e1ch'))
+    }
     $proxyArgument=''
     $raw=[string]$job.account.proxy
     if($raw){
@@ -826,12 +839,14 @@ try {
         }
         if($body -match 'account has been locked|account has been suspended|password is incorrect|that password is incorrect'){throw 'Microsoft rejected account access'}
         $passwordInput=@($p.inputs|Where-Object {$_.type -eq 'password'}|Select-Object -First 1)[0]
+        # Recovery text can appear on the password page. Wait for an actual
+        # verification prompt only after Microsoft has left the password form.
         $next=Button $p '^(next|sign in|continue|ti.p t.c|ti.p theo|dang nh.p|yes|accept|ch.p nh.n|c.)$'
         $codeBoxes=@(Code-Inputs $p)
         $codeInput=@($codeBoxes|Select-Object -First 1)[0]
         $identityProof=$url.AbsolutePath -match '^/identity/confirm(?:/|$)'
         $recoveryPrompt=$identityProof -or $codeInput -or $body -match 'help us protect your account|verify that this is your email address|confirm your email|recovery email|ways to prove'
-        if($noSavedRecovery -and -not $autoAddRecoveryActive -and -not $doChangeRecovery -and -not $doChangePassword -and $recoveryPrompt){
+        if($noSavedRecovery -and -not $passwordInput -and -not $autoAddRecoveryActive -and -not $doChangeRecovery -and -not $doChangePassword -and $recoveryPrompt){
             if(-not $submitted.waiting_for_unsupplied_recovery){
                 $submitted.waiting_for_unsupplied_recovery=$true
                 $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
@@ -843,7 +858,7 @@ try {
             continue
         }
         $submitted.waiting_for_unsupplied_recovery=$false
-        if($manualRecoveryCode -and -not $autoAddRecoveryActive -and $codeInput -and $codeInput.id -notmatch 'proof-confirmation'){
+        if($manualRecoveryCode -and -not $passwordInput -and -not $autoAddRecoveryActive -and $codeInput -and $codeInput.id -notmatch 'proof-confirmation'){
             if(-not $submitted.waiting_for_manual_code){
                 $submitted.waiting_for_manual_code=$true
                 $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
