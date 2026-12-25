@@ -76,7 +76,7 @@ if(-not $JobPath) {
                 if($children[$id].process.HasExited){Remove-Item -LiteralPath $children[$id].path -Force -ErrorAction SilentlyContinue;$children.Remove($id)}
             }
             try {
-                $reply=Api 'poll' @{name=$env:COMPUTERNAME;active=@($children.Keys);manual_oauth=$true;manual_recovery_code=$true;progressive_oauth=$true}
+                $reply=Api 'poll' @{name=$env:COMPUTERNAME;active=@($children.Keys);manual_oauth=$true;manual_recovery_code=$true;progressive_oauth=$true;tray_device=$env:TIKFLOW_MAIL_TRAY_DEVICE}
                 if(-not $connected){
                     [IO.File]::WriteAllText($connectionLog,('Web connected at '+[DateTime]::UtcNow.ToString('o')))
                     $connected=$true

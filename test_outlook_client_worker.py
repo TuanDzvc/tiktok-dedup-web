@@ -41,6 +41,22 @@ class ClientWorkerTests(unittest.TestCase):
         self.w.start({'worker_id': self.wid})
         return self.w.poll(self.wid, self.key, {})['jobs'][0]
 
+    def test_tray_retires_older_idle_sessions_for_same_machine(self):
+        job = self.claim()
+        self.now += 1
+        other_id, other_key = self.w.pair()
+        self.w.poll(other_id, other_key, {'name': 'another machine'})
+        self.now += 1
+        tray_id, tray_key = self.w.pair()
+        tray = {'name': 'fixture VM', 'tray_device': 'a' * 64}
+        self.w.poll(tray_id, tray_key, tray)
+        self.assertFalse(self.w.authenticate(self.wid, self.key)['revoked'])
+        self.result(job)
+        self.w.poll(tray_id, tray_key, tray)
+        with self.assertRaises(PermissionError):
+            self.w.authenticate(self.wid, self.key)
+        self.assertFalse(self.w.authenticate(other_id, other_key)['revoked'])
+
     def result(self, job, **extra):
         return self.w.event(self.wid, self.key, {'job_id': job['id'], 'lease': job['lease'],
             'kind': 'result', 'ok': True, 'refresh_token': 'fixture-refresh-token-long-enough', **extra})

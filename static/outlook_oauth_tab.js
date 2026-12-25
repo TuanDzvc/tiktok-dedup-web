@@ -77,6 +77,7 @@
                 <div class="mb-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-sky-700/50 bg-sky-950/20 px-3 py-2 flex-shrink-0">
                     <button type="button" id="omDownloadWorker" class="rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3 py-1.5 text-xs font-bold text-white">⬇ Tải bộ cài Mail Worker</button>
                     <select id="omWorkerSelect" aria-label="Máy chạy trình duyệt Mail" class="rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs text-slate-200"><option value="">Chọn máy chạy</option></select>
+                    <button type="button" id="omRevokeSelectedWorker" disabled title="Ngắt và xóa phiên máy đang chọn" class="rounded-lg border border-rose-500/50 bg-rose-950 px-3 py-1.5 text-xs text-rose-200 disabled:opacity-40 disabled:cursor-not-allowed">Xóa phiên đã chọn</button>
                     <button type="button" id="omRevokeWorker" title="Xóa tất cả phiên worker Offline" class="rounded-lg border border-rose-500/50 bg-rose-950 px-3 py-1.5 text-xs text-rose-200">🗑 Xóa phiên Offline</button>
                     <button type="button" id="omRecoverySettingsOpen" class="ml-auto order-last rounded-lg border border-sky-500/50 bg-sky-900/70 px-3 py-1.5 text-xs font-bold text-sky-100 hover:bg-sky-800">
                         <i class="fa-solid fa-gear" aria-hidden="true"></i> Cài đặt
@@ -406,6 +407,10 @@
         const workerOnline = devSelected || (omState.workers || []).some(worker => worker.id === byId('omWorkerSelect')?.value && worker.online && !worker.revoked);
         if (byId('omRevokeWorker')) byId('omRevokeWorker').disabled = revokingOfflineWorkers ||
             !(omState.workers || []).some(worker => !worker.online && !worker.revoked && worker.id !== omState.dev_worker_id);
+        const revokeSelected = byId('omRevokeSelectedWorker');
+        if (revokeSelected) revokeSelected.disabled = omState.read_only || revokeSelected.dataset.pending === '1' ||
+            !(omState.workers || []).some(worker => worker.id === byId('omWorkerSelect')?.value &&
+                !worker.revoked && worker.id !== omState.dev_worker_id);
         if (byId('omBtnStart')) {
             const reason = running ? 'Lượt trước đang chạy. Bấm Dừng Lại để kết thúc.'
                 : !hasChecked ? 'Tích chọn ít nhất một mail để chạy.'
@@ -455,23 +460,32 @@
             const previous = selectedWorkerId || workerSelect.value;
             const workers = (snap.workers || []).map((worker, order) => ({...worker, order})).filter(worker => !worker.revoked && worker.id !== snap.dev_worker_id)
                 .sort((a,b) => Number(b.created_at || 0) - Number(a.created_at || 0) || b.order - a.order);
-            const latestOnlineByName = new Map();
-            for (const worker of workers) if (worker.online && !latestOnlineByName.has(worker.name)) latestOnlineByName.set(worker.name, worker.id);
-            workerSelect.innerHTML = '<option value="">Chọn máy chạy</option>' + (snap.dev_available ? '<option value="__dev__">🖥 PC dev (máy chủ) — Không cần BAT</option>' : '') + workers.map(worker => `<option value="${esc(worker.id)}">${esc(worker.name)} · #${esc(worker.id.slice(0,6))} · ${worker.online ? (latestOnlineByName.get(worker.name) === worker.id ? '🟢 Online — Mới nhất' : '🟢 Online — Phiên cũ') : '⚪ Offline'}</option>`).join('');
-            workerSelect.title = 'Mỗi dòng là một phiên BAT. Bấm Xóa phiên Offline để dọn các phiên đã mất kết nối.';
+            const machines = new Map();
+            for (const worker of workers) {
+                const key = worker.name.trim().toLowerCase();
+                if (!machines.has(key) || (worker.online && !machines.get(key).online)) machines.set(key, worker);
+            }
+            const devices = [...machines.values()];
+            workerSelect.innerHTML = '<option value="">Chọn máy chạy</option>' + (snap.dev_available ? '<option value="__dev__">🖥 PC dev (máy chủ)</option>' : '') + devices.map(worker => `<option value="${esc(worker.id)}">${esc(worker.name)} · ${worker.online ? '🟢 Online' : '⚪ Offline'}</option>`).join('');
+            workerSelect.title = 'Chọn máy chạy Mail Worker';
             if (previous === '__dev__' && snap.dev_available) workerSelect.value = '__dev__';
-            else if (workers.some(worker => worker.id === previous)) workerSelect.value = previous;
+            else if (devices.some(worker => worker.id === previous)) workerSelect.value = previous;
+            else if (workers.some(worker => worker.id === previous)) {
+                const previousName = workers.find(worker => worker.id === previous).name.trim().toLowerCase();
+                workerSelect.value = machines.get(previousName)?.id || '';
+            }
             else if (snap.dev_available) workerSelect.value = '__dev__';
-            else if (workers.some(worker => worker.online)) workerSelect.value = workers.find(worker => worker.online).id;
+            else if (devices.some(worker => worker.online)) workerSelect.value = devices.find(worker => worker.online).id;
             if (Array.isArray(snap.workers)) rememberWorker(workerSelect.value);
             byId('omWorkerStatus').textContent = workerSelect.value === '__dev__'
                 ? 'Bấm Bắt Đầu hoặc Đăng nhập tay để mở trình duyệt trên PC dev.'
                 : workers.some(worker => worker.id === workerSelect.value && worker.online)
-                ? `Trình duyệt mở trên ${workers.find(worker => worker.id === workerSelect.value).name} · #${workerSelect.value.slice(0,6)}. Phiên mới nhất được đánh dấu trong danh sách.`
+                ? ''
                 : 'Chưa kết nối máy chạy. Tải và mở .bat trong máy khách/máy ảo.';
             const hideDevControls = Boolean(snap.dev_available) && workerSelect.value === '__dev__';
             workerSelect.classList.toggle('hidden', hideDevControls);
             byId('omRevokeWorker')?.classList.toggle('hidden', hideDevControls);
+            byId('omRevokeSelectedWorker')?.classList.toggle('hidden', hideDevControls);
             byId('omWorkerStatus')?.classList.toggle('hidden', hideDevControls);
         }
         const running = Boolean(snap.job?.running);
@@ -1150,6 +1164,27 @@
             toast('Chạy bộ cài một lần trên máy khách. Mail Worker sẽ hiện dưới khay và tự mở khi đăng nhập Windows.');
         } catch (error) { toast(error.message); }
         finally { button.disabled = false; }
+    });
+    byId('omRevokeSelectedWorker')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        const id = byId('omWorkerSelect')?.value;
+        const worker = (omState.workers || []).find(item => item.id === id &&
+            !item.revoked && item.id !== omState.dev_worker_id);
+        if (!worker || button.dataset.pending === '1') return;
+        if (!confirm(`Ngắt và xóa phiên ${worker.name} · #${worker.id.slice(0, 6)}? Lượt đang chạy trên phiên này sẽ dừng.`)) return;
+        button.dataset.pending = '1';
+        syncActionButtons();
+        try {
+            const snap = await omApi('worker/revoke', { worker_id: worker.id });
+            if (selectedWorkerId === worker.id) rememberWorker('');
+            applySnapshot(snap);
+            toast('Đã xóa phiên máy đã chọn.');
+        } catch (error) {
+            toast(error.message);
+        } finally {
+            delete button.dataset.pending;
+            syncActionButtons();
+        }
     });
     byId('omRevokeWorker')?.addEventListener('click', async event => {
         if (revokingOfflineWorkers) return;

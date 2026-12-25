@@ -108,8 +108,12 @@ class ClientMailWorker:
         return self.service._state
 
     def public_workers(self):
+        busy = {job.get('worker_id') for job in self.state.get('client_jobs', {}).values()
+                if job.get('status') in ('queued', 'running')}
         return [{'id':key,'name':row.get('name') or key[:8],
                  'online':not row.get('revoked') and self.clock()-row.get('last_seen',0)<30,
+                 'busy':key in busy,
+                 'tray':bool(row.get('tray_device')),
                  'revoked':bool(row.get('revoked')), 'last_seen':row.get('last_seen',0),
                  'manual_oauth': row.get('manual_oauth') is True,
                  'manual_recovery_code': row.get('manual_recovery_code') is True,
@@ -279,6 +283,24 @@ class ClientMailWorker:
             for jid in active:
                 job=jobs.get(jid)
                 if job and job['worker_id']==wid and job['status']=='running':job['last_seen']=self.clock()
+            device = str(body.get('tray_device') or '')
+            if re.fullmatch(r'[0-9a-f]{64}', device):
+                if worker.get('tray_device') != device:
+                    worker['tray_device'] = device
+                    capability_changed = True
+                pending = {job.get('worker_id') for job in jobs.values()
+                           if job.get('status') in ('queued', 'running')}
+                older = {
+                    key for key, other in self.state.get('client_workers', {}).items()
+                    if key != wid and not other.get('revoked') and key not in pending
+                    and other.get('created_at', 0) < worker.get('created_at', 0)
+                    and (other.get('tray_device') == device or (
+                        not other.get('tray_device') and other.get('last_seen')
+                        and str(other.get('name') or '').casefold() == worker['name'].casefold()
+                    ))
+                }
+                if older:
+                    self._revoke_workers_unlocked(older)
             limit=max(1,min(12,int((self.state.get('settings') or {}).get('threads') or 3)))
             claimed=[]
             running=sum(j['status']=='running' and j['worker_id']==wid for j in jobs.values())

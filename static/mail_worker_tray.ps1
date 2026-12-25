@@ -50,6 +50,12 @@ try{
     if(-not $owned){return}
 
     $script:workerProcess=$null
+    $env:TIKFLOW_MAIL_TRAY_DEVICE=[string](Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Cryptography' -Name MachineGuid -ErrorAction SilentlyContinue)
+    if($env:TIKFLOW_MAIL_TRAY_DEVICE){
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try{$env:TIKFLOW_MAIL_TRAY_DEVICE=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($env:TIKFLOW_MAIL_TRAY_DEVICE)))).Replace('-','').ToLowerInvariant()}
+        finally{$sha.Dispose()}
+    }
     $script:nextStart=[DateTime]::MinValue
     $script:lastStatus=''
     $context=New-Object Windows.Forms.ApplicationContext
