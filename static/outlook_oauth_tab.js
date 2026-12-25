@@ -333,6 +333,7 @@
     let pollTimer = null;
     let startPending = false;
     let startWarning = '';
+    let startWorkerOffline = false;
     let importPending = false;
     let importRevision = 0;
     let editMailPending = false;
@@ -363,7 +364,9 @@
         const data = await res.json().catch(() => ({}));
         if (!isSameMailSession(headers)) throw new Error('Phiên Quản Lý Mail đã thay đổi.');
         if (!res.ok || data.success === false) {
-            throw new Error(data.error || `Không kết nối được dịch vụ Mail (HTTP ${res.status}). Dữ liệu chưa tải được.`);
+            const error = new Error(data.error || `Không kết nối được dịch vụ Mail (HTTP ${res.status}). Dữ liệu chưa tải được.`);
+            error.code = data.code;
+            throw error;
         }
         if (path === 'state' && (!Array.isArray(data.folders) || !Array.isArray(data.rows))) {
             throw new Error('Dịch vụ Mail chưa trả danh sách. Giữ nguyên dữ liệu đang hiển thị.');
@@ -511,6 +514,11 @@
         renderTable();
         renderProgressAndLogs();
         syncActionButtons();
+        if (startWorkerOffline && (snap.workers || []).some(worker =>
+            worker.id === byId('omWorkerSelect')?.value && worker.online && !worker.revoked)) {
+            startWarning = '';
+            startWorkerOffline = false;
+        }
         showMailConnectionWarning(startWarning || snap.connection_warning || '');
         setMailReadOnly(Boolean(snap.read_only));
         schedulePolling();
@@ -1088,6 +1096,7 @@
         const selectedWorker = byId('omWorkerSelect').value;
         startPending = true;
         startWarning = '';
+        startWorkerOffline = false;
         showMailConnectionWarning('');
         button.textContent = 'Đang kết nối…';
         syncActionButtons();
@@ -1119,8 +1128,10 @@
                 : (isDev ? 'Đã bắt đầu chạy trên PC dev.' : 'Đã gửi lệnh chạy đến máy khách đã chọn.'));
         } catch (err) {
             startWarning = err.message;
+            startWorkerOffline = err.code === 'mail_worker_offline' || err.message.includes('Chọn worker đang online');
             showMailConnectionWarning(startWarning);
             toast(err.message);
+            if (startWorkerOffline) await refreshState();
         }
         finally {
             button.textContent = label;
@@ -1132,6 +1143,7 @@
     byId('omBtnManualLogin')?.addEventListener('click', () => startLogin(true));
     byId('omWorkerSelect')?.addEventListener('change', () => {
         startWarning = '';
+        startWorkerOffline = false;
         rememberWorker(byId('omWorkerSelect').value);
         syncActionButtons();
     });
@@ -1238,6 +1250,7 @@
         newPasswordSetting = '';
         startPending = false;
         startWarning = '';
+        startWorkerOffline = false;
         if (importPending) {
             importPending = false;
             importRevision++;

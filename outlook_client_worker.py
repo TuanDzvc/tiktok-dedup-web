@@ -96,6 +96,10 @@ class MailCloudStore(CloudStore):
             raise MonitorError('Không đọc được kho Mail trên cloud; chưa cho ghi đè dữ liệu.') from None
 
 
+class MailWorkerOffline(ValueError):
+    pass
+
+
 class ClientMailWorker:
     def __init__(self, service, clock=time.time, verify_token=verify_saved_refresh_token):
         self.service = service
@@ -193,7 +197,19 @@ class ClientMailWorker:
             wid=str(payload.get('worker_id') or '')
             if not wid and len(online)==1:wid=online[0]['id']
             if not any(w['id']==wid for w in online):
-                raise ValueError('Chọn worker đang online. Tải và mở .bat trên máy khách/máy ảo trước.')
+                records = self.state.get('client_workers', {})
+                requested_worker = records.get(wid) or {}
+                device = requested_worker.get('tray_device')
+                name = str(requested_worker.get('name') or '').casefold()
+                replacements = [
+                    w for w in online if w['created_at'] > requested_worker.get('created_at', 0)
+                    and (records[w['id']].get('tray_device') == device if device else (
+                        requested_worker.get('last_seen') and w['name'].casefold() == name
+                    ))
+                ]
+                if not replacements:
+                    raise MailWorkerOffline('Phiên máy đã chọn không còn Online. Đang cập nhật danh sách máy.')
+                wid = max(replacements, key=lambda w: w['created_at'])['id']
             folder=self.state.get('current_folder','Default')
             rows=self.state['folders'].get(folder,[])
             requested=set(payload.get('row_ids') or [])

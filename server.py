@@ -5685,11 +5685,16 @@ async def api_outlook_oauth_rows(req: Request):
 
 @app.post("/api/outlook-oauth/start")
 async def api_outlook_oauth_start(req: Request):
+    """Start a mail batch on the selected machine's current online session."""
+    from outlook_client_worker import MailWorkerOffline
     try:
         body = await req.json()
     except Exception:
         body = {}
-    res = req.state.mail_service.start_batch(body if isinstance(body, dict) else {})
+    try:
+        res = req.state.mail_service.start_batch(body if isinstance(body, dict) else {})
+    except MailWorkerOffline as exc:
+        return JSONResponse(status_code=409, content={"success": False, "code": "mail_worker_offline", "error": str(exc)})
     return JSONResponse(status_code=200 if res.get("success", True) else 400, content=res)
 
 

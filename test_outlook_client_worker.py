@@ -65,6 +65,19 @@ class ClientWorkerTests(unittest.TestCase):
         return self.w.event(self.wid, self.key, {'job_id': job['id'], 'lease': job['lease'],
             'kind': 'result', 'ok': True, 'refresh_token': 'fixture-refresh-token-long-enough', **extra})
 
+    def test_start_uses_new_online_session_for_same_machine(self):
+        self.now += 40
+        other_id, other_key = self.w.pair()
+        self.w.poll(other_id, other_key, {'name': 'another machine'})
+        with self.assertRaisesRegex(ValueError, 'không còn Online'):
+            self.w.start({'worker_id': self.wid})
+        self.now += 1
+        newer_id, newer_key = self.w.pair()
+        self.w.poll(newer_id, newer_key, {'name': 'fixture VM', 'tray_device': 'a' * 64})
+        self.w.start({'worker_id': self.wid})
+        self.assertEqual(self.w.poll(other_id, other_key, {})['jobs'], [])
+        self.assertEqual(len(self.w.poll(newer_id, newer_key, {})['jobs']), 1)
+
     def test_client_browser_respects_hidden_setting(self):
         self.s._state['settings']['show_browser'] = False
         job = self.claim()
