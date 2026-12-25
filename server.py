@@ -2587,11 +2587,12 @@ async def client_mail_cloud_owner(req: Request, call_next):
 
 @app.post('/api/outlook-oauth/worker/download')
 def api_download_mail_worker(req: Request):
+    """Download the one-time Windows tray installer for Mail Worker."""
     from outlook_client_worker import launcher
     vault_id = req.state.mail_vault
     worker_id, token = req.state.mail_service._client_worker.pair(None if vault_id == _OWNER_MAIL_VAULT else vault_id)
     return Response(launcher('https://checktiktok.site',worker_id,token,BASE_DIR).encode('ascii'),
-        media_type='application/octet-stream',headers={'Content-Disposition':'attachment; filename="tikflow_mail_worker.bat"','Cache-Control':'no-store','X-Mail-Worker-Id':worker_id})
+        media_type='application/octet-stream',headers={'Content-Disposition':'attachment; filename="TikFlow_Mail_Worker_Setup.bat"','Cache-Control':'no-store','X-Mail-Worker-Id':worker_id})
 
 
 @app.post('/api/outlook-oauth/dev-worker/ensure')

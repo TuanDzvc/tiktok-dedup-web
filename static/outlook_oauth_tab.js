@@ -75,7 +75,7 @@
                     <button type="button" id="omRetryConnection" class="ml-2 font-bold underline">Thử kết nối lại</button>
                 </div>
                 <div class="mb-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-sky-700/50 bg-sky-950/20 px-3 py-2 flex-shrink-0">
-                    <button type="button" id="omDownloadWorker" class="rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3 py-1.5 text-xs font-bold text-white">⬇ Tải worker máy khách (.bat)</button>
+                    <button type="button" id="omDownloadWorker" class="rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3 py-1.5 text-xs font-bold text-white">⬇ Tải bộ cài Mail Worker</button>
                     <select id="omWorkerSelect" aria-label="Máy chạy trình duyệt Mail" class="rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 text-xs text-slate-200"><option value="">Chọn máy chạy</option></select>
                     <button type="button" id="omRevokeWorker" title="Xóa tất cả phiên worker Offline" class="rounded-lg border border-rose-500/50 bg-rose-950 px-3 py-1.5 text-xs text-rose-200">🗑 Xóa phiên Offline</button>
                     <button type="button" id="omRecoverySettingsOpen" class="ml-auto order-last rounded-lg border border-sky-500/50 bg-sky-900/70 px-3 py-1.5 text-xs font-bold text-sky-100 hover:bg-sky-800">
@@ -113,21 +113,22 @@
                 </dialog>
                 <dialog id="omEditMailDialog" aria-labelledby="omEditMailTitle"
                     class="m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl border border-slate-600 bg-[#16181d] p-0 text-slate-100 shadow-2xl backdrop:bg-black/60">
-                    <form id="omEditMailForm" class="space-y-4 p-5" autocomplete="off">
+                    <div id="omEditMailForm" class="space-y-4 p-5">
                         <h2 id="omEditMailTitle" class="font-extrabold">Sửa thông tin tài khoản</h2>
                         <div class="grid gap-3 sm:grid-cols-2">
                             ${[
                                 ['email', 'Email Outlook', 'email'],
-                                ['password', 'Mật khẩu', 'password'],
+                                ['password', 'Mật khẩu', 'masked'],
                                 ['recovery_email', 'Mail khôi phục', 'email'],
                                 ['proxy', 'Proxy', 'text'],
-                                ['oauth2_token', 'OAuth2 Token', 'password'],
+                                ['oauth2_token', 'OAuth2 Token', 'masked'],
                                 ['client_id', 'OAuth2 Client ID', 'text'],
                             ].map(([name, label, type]) => `
                                 <label class="block space-y-1 text-xs font-semibold">
                                     <span>${label}</span>
-                                    <input name="${name}" type="${type}" ${name === 'email' ? 'required' : ''}
-                                        autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false"
+                                    <input data-mail-field="${name}" type="${type === 'masked' ? 'text' : type}" ${name === 'email' ? 'required' : ''}
+                                        ${type === 'masked' ? 'style="-webkit-text-security:disc"' : ''}
+                                        autocomplete="off" autocapitalize="none" spellcheck="false"
                                         class="w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 font-medium text-white focus:border-sky-400">
                                 </label>
                             `).join('')}
@@ -136,9 +137,9 @@
                         <p id="omEditMailError" class="hidden text-xs text-rose-300" role="alert"></p>
                         <div class="flex justify-end gap-2">
                             <button type="button" id="omEditMailCancel" class="rounded-lg bg-slate-700 px-4 py-2 text-xs font-bold hover:bg-slate-600">Hủy</button>
-                            <button type="submit" class="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold hover:bg-blue-500 disabled:opacity-50">Lưu</button>
+                            <button type="button" id="omEditMailSave" class="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold hover:bg-blue-500 disabled:opacity-50">Lưu</button>
                         </div>
-                    </form>
+                    </div>
                 </dialog>
                 <div class="grid grid-cols-1 xl:grid-cols-[330px_minmax(0,1fr)] gap-3 items-stretch flex-1 min-h-0">
                     <!-- LEFT SIDEBAR (stretches full height to match right workspace) -->
@@ -843,8 +844,8 @@
         if (selected.length !== 1 || omState.job?.running || omState.read_only) return;
         const row = selected[0];
         editMailTarget = { row_id: row.row_id, folder: omState.current_folder, scope: activeMailScope };
-        for (const input of editMailForm.querySelectorAll('input[name]')) {
-            input.value = row[input.name] || '';
+        for (const input of editMailForm.querySelectorAll('[data-mail-field]')) {
+            input.value = row[input.dataset.mailField] || '';
         }
         byId('omEditMailError').classList.add('hidden');
         editMailDialog.showModal();
@@ -852,19 +853,20 @@
     byId('omEditMailCancel')?.addEventListener('click', () => editMailDialog.close());
     editMailDialog?.addEventListener('close', () => {
         editMailTarget = null;
-        editMailForm.reset();
+        for (const input of editMailForm.querySelectorAll('[data-mail-field]')) input.value = '';
     });
-    editMailForm?.addEventListener('submit', async (event) => {
-        event.preventDefault();
+    byId('omEditMailSave')?.addEventListener('click', async (event) => {
         if (editMailPending) return;
         if (!editMailTarget || editMailTarget.scope !== activeMailScope) {
             editMailDialog.close();
             return;
         }
         const target = editMailTarget;
-        const save = editMailForm.querySelector('[type="submit"]');
+        const save = event.currentTarget;
         const error = byId('omEditMailError');
-        const fields = Object.fromEntries(new FormData(editMailForm));
+        const inputs = Array.from(editMailForm.querySelectorAll('[data-mail-field]'));
+        if (inputs.some(input => !input.reportValidity())) return;
+        const fields = Object.fromEntries(inputs.map(input => [input.dataset.mailField, input.value]));
         fields.proxy = String(fields.proxy || '').trim();
         editMailPending = true;
         ++importRevision;
@@ -1142,10 +1144,10 @@
             rememberWorker(response.headers.get('X-Mail-Worker-Id') || '');
             const url = URL.createObjectURL(file);
             const link = document.createElement('a');
-            link.href = url; link.download = 'tikflow_mail_worker.bat'; link.click();
+            link.href = url; link.download = 'TikFlow_Mail_Worker_Setup.bat'; link.click();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
             await refreshState(false);
-            toast('Mở file .bat trong máy khách/máy ảo muốn chạy, chờ máy hiện Online rồi bấm Bắt Đầu.');
+            toast('Chạy bộ cài một lần trên máy khách. Mail Worker sẽ hiện dưới khay và tự mở khi đăng nhập Windows.');
         } catch (error) { toast(error.message); }
         finally { button.disabled = false; }
     });

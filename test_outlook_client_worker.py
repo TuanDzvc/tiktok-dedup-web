@@ -268,7 +268,7 @@ class ClientWorkerTests(unittest.TestCase):
         root = Path(__file__).parent
         bat = launcher('https://checktiktok.site', self.wid, self.key, root)
         self.assertIn('TF_MAIL_ORIGIN=https://checktiktok.site', bat)
-        for name in ('mail_worker.ps1', 'mail_cdp_worker.cs'):
+        for name in ('mail_worker.ps1', 'mail_cdp_worker.cs', 'mail_worker_tray.ps1'):
             prefix = f'REM TF_ASSET {name} '
             payload = ''.join(line[len(prefix):] for line in bat.splitlines() if line.startswith(prefix))
             self.assertEqual(base64.b64decode(payload), (root / 'static' / name).read_bytes())
@@ -280,6 +280,9 @@ class ClientWorkerTests(unittest.TestCase):
         self.assertIn('setup-started.log',bat)
         script = base64.b64decode(bat.split('-EncodedCommand ', 1)[1].splitlines()[0]).decode('utf-16le')
         self.assertIn('setup-error.log',script)
+        self.assertIn("'-Install'", script)
+        self.assertIn("Join-Path $r 'mail_worker_tray.ps1'", script)
+        self.assertLess(max(map(len, bat.splitlines())), 8191)
 
     def test_api_worker_key_and_owner_boundary(self):
         import server
@@ -305,7 +308,7 @@ class ClientWorkerTests(unittest.TestCase):
             response=TestClient(server.app).post('/api/outlook-oauth/worker/download')
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.headers['Cache-Control'], 'no-store')
-            self.assertIn('tikflow_mail_worker.bat',response.headers['Content-Disposition'])
+            self.assertIn('TikFlow_Mail_Worker_Setup.bat',response.headers['Content-Disposition'])
             self.assertNotIn('fixture-password',response.text)
 
     def test_customer_vaults_isolate_mail_and_worker_sessions_across_reload(self):
