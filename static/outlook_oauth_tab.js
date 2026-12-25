@@ -113,7 +113,7 @@
                 <dialog id="omEditMailDialog" aria-labelledby="omEditMailTitle"
                     class="m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl border border-slate-600 bg-[#16181d] p-0 text-slate-100 shadow-2xl backdrop:bg-black/60">
                     <div id="omEditMailForm" class="space-y-4 p-5">
-                        <h2 id="omEditMailTitle" class="font-extrabold">Sửa thông tin tài khoản</h2>
+                        <h2 id="omEditMailTitle" tabindex="-1" autofocus class="font-extrabold outline-none">Sửa thông tin tài khoản</h2>
                         <div class="grid gap-3 sm:grid-cols-2">
                             ${[
                                 ['email', 'Email Outlook', 'email'],
@@ -222,7 +222,7 @@
                                 <button type="button" id="omBtnClearSearch" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white font-bold text-sm leading-none">×</button>
                             </div>
                             <span id="omFilterCount" class="text-xs font-mono font-bold text-slate-400 px-1">Hiển thị: 0/0</span>
-                            <button type="button" id="omBtnEditMail" disabled title="Tích chọn một dòng để sửa" class="px-2.5 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed border border-indigo-400/50 text-xs font-extrabold text-white">Sửa</button>
+                            <button type="button" id="omBtnEditMail" disabled title="Tích chọn một dòng để sửa" class="px-2.5 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed border border-indigo-400/50 text-xs font-extrabold text-white">Sửa email</button>
                             <button type="button" id="omBtnChangeRecovery" disabled class="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-sky-400/50 text-xs font-extrabold text-white shadow transition">Đổi mail khôi phục</button>
                             <button type="button" id="omBtnChangePassword" disabled class="px-2.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-amber-400/50 text-xs font-extrabold text-white shadow transition">Đổi mật khẩu</button>
                             <button type="button" id="omBtnChangeBoth" disabled class="px-2.5 py-1.5 rounded-lg bg-violet-700 hover:bg-violet-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 disabled:shadow-none disabled:cursor-not-allowed border border-violet-400/50 text-xs font-extrabold text-white shadow transition">Đổi mail k.phục + Pass</button>
