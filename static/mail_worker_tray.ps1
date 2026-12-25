@@ -7,6 +7,8 @@ $root=Split-Path -Parent $ConfigPath
 $worker=Join-Path $root 'mail_worker.ps1'
 $stopFile=Join-Path $root 'stop.flag'
 $connectionLog=Join-Path $root 'connection.log'
+$trayReady=Join-Path $root 'tray-ready.txt'
+$traySetupLog=Join-Path $root 'tray-setup-error.log'
 $activeInstall=Join-Path (Split-Path -Parent $root) 'tray-install.txt'
 $runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runName='TikFlowMailWorker'
@@ -29,17 +31,25 @@ function Set-Autostart([bool]$Enabled) {
 }
 
 if($Install){
-    $programs=[Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
-    $shell=New-Object -ComObject WScript.Shell
-    $shortcut=$shell.CreateShortcut((Join-Path $programs 'TikFlow Mail Worker.lnk'))
-    $shortcut.TargetPath=$powershell
-    $shortcut.Arguments=$trayArguments -join ' '
-    $shortcut.WorkingDirectory=$root
-    $shortcut.Description='TikFlow Mail Worker'
-    $shortcut.Save()
+    Remove-Item -LiteralPath $traySetupLog -Force -ErrorAction SilentlyContinue
+    try{
+        $programs=[Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
+        if(-not $programs){throw 'Windows did not provide a Start Menu folder.'}
+        New-Item -ItemType Directory -Path $programs -Force|Out-Null
+        $shell=New-Object -ComObject WScript.Shell
+        $shortcut=$shell.CreateShortcut((Join-Path $programs 'TikFlow Mail Worker.lnk'))
+        $shortcut.TargetPath=$powershell
+        $shortcut.Arguments=$trayArguments -join ' '
+        $shortcut.WorkingDirectory=$root
+        $shortcut.Description='TikFlow Mail Worker'
+        $shortcut.Save()
+    }catch{
+        [IO.File]::AppendAllText($traySetupLog,('Start Menu: '+$_.Exception.Message+[Environment]::NewLine))
+    }
     if(-not (Test-Path -LiteralPath $activeInstall) -or (Get-Content -LiteralPath $activeInstall -Raw).Trim() -ne $workerId){
         [IO.File]::WriteAllText($activeInstall,$workerId)
-        Set-Autostart $true
+        try{Set-Autostart $true}
+        catch{[IO.File]::AppendAllText($traySetupLog,('Windows startup: '+$_.Exception.Message+[Environment]::NewLine))}
     }
 }
 
@@ -70,6 +80,14 @@ try{
     $icon.ContextMenuStrip=$menu
     $icon.Text='TikFlow Mail Worker'
     $icon.Visible=$true
+    [IO.File]::WriteAllText($trayReady,[string]$PID)
+    if($Install){
+        if(Test-Path -LiteralPath $traySetupLog){
+            $icon.ShowBalloonTip(5500,'TikFlow Mail Worker','Đã mở dưới khay. Kiểm tra tùy chọn khởi động và tray-setup-error.log.',[Windows.Forms.ToolTipIcon]::Warning)
+        }else{
+            $icon.ShowBalloonTip(4500,'TikFlow Mail Worker','Đã cài. Worker nằm trong khay Windows và sẽ tự kết nối.',[Windows.Forms.ToolTipIcon]::Info)
+        }
+    }
     $openMail={
         Add-Type -AssemblyName System.Security
         $bytes=[Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($ConfigPath),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
@@ -133,6 +151,7 @@ try{
             $script:workerProcess.Dispose()
         }
         $icon.Visible=$false
+        Remove-Item -LiteralPath $trayReady -Force -ErrorAction SilentlyContinue
         $icon.Dispose()
         $menu.Dispose()
         $context.Dispose()
