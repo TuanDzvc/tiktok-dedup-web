@@ -3,6 +3,10 @@
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+Add-Type -Namespace TikFlowMail -Name NativeIcon -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool DestroyIcon(System.IntPtr handle);
+'@
 $root=Split-Path -Parent $ConfigPath
 $worker=Join-Path $root 'mail_worker.ps1'
 $stopFile=Join-Path $root 'stop.flag'
@@ -27,6 +31,32 @@ function Set-Autostart([bool]$Enabled) {
         if($current -and $current.$runName -eq $startupCommand){
             Remove-ItemProperty -LiteralPath $runKey -Name $runName
         }
+    }
+}
+
+function New-MailTrayIcon([bool]$Online) {
+    $bitmap=New-Object Drawing.Bitmap(32,32)
+    $graphics=[Drawing.Graphics]::FromImage($bitmap)
+    $font=New-Object Drawing.Font('Segoe UI',11,[Drawing.FontStyle]::Bold,[Drawing.GraphicsUnit]::Pixel)
+    $blue=New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(30,64,175))
+    $dotColor=if($Online){[Drawing.Color]::LimeGreen}else{[Drawing.Color]::Orange}
+    $dot=New-Object Drawing.SolidBrush($dotColor)
+    try{
+        $graphics.SmoothingMode=[Drawing.Drawing2D.SmoothingMode]::AntiAlias
+        $graphics.TextRenderingHint=[Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+        $graphics.FillEllipse($blue,0,0,31,31)
+        $graphics.DrawString('TM',$font,[Drawing.Brushes]::White,4,7)
+        $graphics.FillEllipse([Drawing.Brushes]::White,22,22,10,10)
+        $graphics.FillEllipse($dot,23,23,8,8)
+        $handle=$bitmap.GetHicon()
+        try{return [Drawing.Icon]::FromHandle($handle).Clone()}
+        finally{$null=[TikFlowMail.NativeIcon]::DestroyIcon($handle)}
+    }finally{
+        $dot.Dispose()
+        $blue.Dispose()
+        $font.Dispose()
+        $graphics.Dispose()
+        $bitmap.Dispose()
     }
 }
 
@@ -70,7 +100,9 @@ try{
     $script:lastStatus=''
     $context=New-Object Windows.Forms.ApplicationContext
     $icon=New-Object Windows.Forms.NotifyIcon
-    $icon.Icon=[Drawing.SystemIcons]::Application
+    $waitingIcon=New-MailTrayIcon $false
+    $onlineIcon=New-MailTrayIcon $true
+    $icon.Icon=$waitingIcon
     $menu=New-Object Windows.Forms.ContextMenuStrip
     $statusItem=$menu.Items.Add('TikFlow Mail Worker - Starting')
     $statusItem.Enabled=$false
@@ -128,6 +160,7 @@ try{
             $script:lastStatus=$state
             $statusItem.Text='Trạng thái: '+$state
             $icon.Text='TikFlow Mail Worker - '+$state
+            $icon.Icon=if($state -eq 'Online'){$onlineIcon}else{$waitingIcon}
         }
         if($log -notlike 'Web rejected*' -and [DateTime]::UtcNow -ge $script:nextStart -and
                 (-not $script:workerProcess -or $script:workerProcess.HasExited)){
@@ -153,6 +186,8 @@ try{
         $icon.Visible=$false
         Remove-Item -LiteralPath $trayReady -Force -ErrorAction SilentlyContinue
         $icon.Dispose()
+        $waitingIcon.Dispose()
+        $onlineIcon.Dispose()
         $menu.Dispose()
         $context.Dispose()
     }
