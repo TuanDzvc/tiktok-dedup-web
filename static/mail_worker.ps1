@@ -84,12 +84,15 @@ if(-not $JobPath) {
                 foreach($id in @($reply.cancel)) { if($children.ContainsKey($id)){Stop-OwnedProcess $children[$id].process} }
                 foreach($job in @($reply.jobs)) {
                     if($null -eq $job -or $children.ContainsKey([string]$job.id)){continue}
-                    $payload=@{job=$job;runtime=$reply.runtime}
+                    $slot=0
+                    $usedSlots=@($children.Values | ForEach-Object {$_.slot})
+                    while($slot -in $usedSlots){$slot++}
+                    $payload=@{job=$job;runtime=$reply.runtime;window_slot=$slot}
                     $path=Join-Path $workerRoot ('job-'+$job.id+'.bin')
                     Write-Protected $path $payload
                     $childArguments=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',('"'+$PSCommandPath+'"'),'-ConfigPath',('"'+$ConfigPath+'"'),'-JobPath',('"'+$path+'"'))
                     $proc=Start-Process powershell.exe -WindowStyle Hidden -ArgumentList $childArguments -PassThru
-                    $children[[string]$job.id]=@{process=$proc;path=$path}
+                    $children[[string]$job.id]=@{process=$proc;path=$path;slot=$slot}
                 }
             } catch { # Keep authorized jobs alive through temporary network outages.
                 $connected=$false
@@ -224,6 +227,19 @@ function Find-VerifiedEdge {
         }
     }
 }
+function Get-MailWindowBounds($Area,[int]$Slot,[bool]$Interactive) {
+    if($Interactive){
+        return @{x=($Area.X+24);y=($Area.Y+24);width=[Math]::Min(1000,$Area.Width-48);height=[Math]::Min(800,$Area.Height-48)}
+    }
+    $columns=[Math]::Max(1,[int][Math]::Floor($Area.Width / 625))
+    $rows=[Math]::Max(1,[int][Math]::Floor($Area.Height / 360))
+    $width=[int][Math]::Floor($Area.Width / $columns)
+    $height=[int][Math]::Floor($Area.Height / $rows)
+    $position=[Math]::Max(0,$Slot) % ($columns*$rows)
+    $column=$position % $columns
+    $row=[int][Math]::Floor($position / $columns)
+    return @{x=($Area.X+$column*$width);y=($Area.Y+$row*$height);width=$width;height=$height}
+}
 function Start-ClientBrowser([string]$Executable,[string[]]$BrowserArguments) {
     try{return Start-Process -FilePath $Executable -ArgumentList $BrowserArguments -WindowStyle Normal -PassThru}
     catch{
@@ -267,7 +283,6 @@ function Password-Matches($Session,[string]$Password) {
 }
 function Fill-Password($Session,[string]$Password) {
     if(-not $Password){return $false}
-    $null=Cdp $Session 'Page.bringToFront'
     $field=Evaluate $Session 'JSON.stringify((()=>{const e=[...document.querySelectorAll("input[type=password]")].find(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility==="visible"&&!e.disabled&&!e.readOnly});if(!e)return null;const r=e.getBoundingClientRect();return {id:e.id,x:r.x+r.width/2,y:r.y+r.height/2}})())'
     if(-not $field){return $false}
     Fill $Session $field $Password
@@ -713,7 +728,14 @@ try {
     New-Item -ItemType Directory -Force -Path $profileRoot|Out-Null
     $activePort=Join-Path $profileRoot 'DevToolsActivePort'
     Remove-Item -LiteralPath $activePort -Force -ErrorAction SilentlyContinue
-    $browserArguments=@(('--user-data-dir="'+$profileRoot+'"'),'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--no-default-browser-check','--window-size=1000,800','--window-position=40,40')
+    $browserArguments=@(('--user-data-dir="'+$profileRoot+'"'),'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--no-default-browser-check',
+        '--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding','--disable-background-timer-throttling',
+        '--disable-features=CalculateNativeWinOcclusion')
+    if($visibleLogin){
+        Add-Type -AssemblyName System.Windows.Forms
+        $bounds=Get-MailWindowBounds ([Windows.Forms.Screen]::PrimaryScreen.WorkingArea) ([int]$payload.window_slot) $verifyOAuthAccount
+        $browserArguments+=@("--window-position=$($bounds.x),$($bounds.y)","--window-size=$($bounds.width),$($bounds.height)")
+    }
     if($proxyArgument){$browserArguments+=$proxyArgument}
     if(-not $visibleLogin){$browserArguments+='--headless=new'}
     $browserArguments+='about:blank'
@@ -738,7 +760,7 @@ try {
         try{$session=Connect-InitialTab $cdpBase;break}
         catch{if([DateTime]::UtcNow -gt $until){throw};Heartbeat;Start-Sleep -Milliseconds 300}
     }while($true)
-    Raise-LoginWindow $browser $visibleLogin 4
+    if($verifyOAuthAccount){Raise-LoginWindow $browser $visibleLogin 4}
     $script:phase='oauth_setup'
     $verifier='';$oauthState='';$query='';$nonce=''
     $scopes='openid offline_access https://graph.microsoft.com/Mail.Read'
