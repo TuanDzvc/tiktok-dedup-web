@@ -154,12 +154,21 @@ function Fill-Password($Session,[string]$Password){$global:routeFills+=,'passwor
 $form=@{inputs=@(@{id='password';type='password'});buttons=@(@{text='Sign in';id='stale-button'})}
 $global:passwordFreshProbe=@{inputs=$form.inputs;buttons=@(@{text='Next';id='fresh-button'})}
 function Probe($Session){return $global:passwordFreshProbe}
+function Submit-PasswordNext($Session,[string]$Password,[bool]$UseKeyboard=$false){
+    if(-not (Password-Matches $Session $Password)){return $false}
+    $button=Button (Probe $Session) '^Next$'
+    if(-not $button){return $false}
+    $global:passwordUsedKeyboard=$UseKeyboard
+    Click $Session $button
+    return $true
+}
 Assert (Password-First $null $form $state 'fixture-password') 'Password submission must reprobe'
 Assert ($state.password -and $global:routeFills[-1] -eq 'password') 'Password was not submitted'
 Assert ($global:lastClickedId -eq 'fresh-button') 'Used button coordinates captured before password fill'
 $state.passwordSentAt=[DateTime]::UtcNow.AddSeconds(-6)
 Assert (Password-First $null $global:passwordFreshProbe $state 'fixture-password') 'Unchanged password page was treated as success'
 Assert ($state.passwordClicks -eq 2) 'Did not retry the unchanged password page once'
+Assert $global:passwordUsedKeyboard 'Password retry did not switch to per-tab keyboard submit'
 $state.passwordSentAt=[DateTime]::UtcNow.AddSeconds(-6)
 Assert (Password-First $null $global:passwordFreshProbe $state 'fixture-password') 'Inspection state released recovery prematurely'
 Assert ($state.passwordClicks -eq 2 -and $script:passwordNeedsInspection) 'Repeated password requests beyond retry bound'

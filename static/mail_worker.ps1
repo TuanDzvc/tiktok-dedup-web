@@ -280,6 +280,37 @@ function Fill-Password($Session,[string]$Password) {
     Start-Sleep -Milliseconds 200
     return Password-Matches $Session $Password
 }
+function Submit-PasswordNext($Session,[string]$Password,[bool]$UseKeyboard=$false) {
+    if(-not $Password){return $false}
+    $expected=$Password|ConvertTo-Json -Compress
+    $keyboard=if($UseKeyboard){'true'}else{'false'}
+    $script=@'
+JSON.stringify((()=>{
+    if (!["login.live.com","login.microsoftonline.com"].includes(location.hostname) || location.protocol!=="https:") return false;
+    const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility==="visible"&&!e.disabled&&e.getAttribute("aria-disabled")!=="true"};
+    const field=[...document.querySelectorAll("input[type=password]")].find(visible);
+    if (!field || field.value!==__EXPECTED_VALUE__) return false;
+    const buttons=[...document.querySelectorAll("button,input[type=submit],input[type=button],[role=button]")]
+        .filter(e=>visible(e)&&/^(next|sign in|continue|tiếp theo|tiếp tục|đăng nhập)$/i.test((e.innerText||e.value||e.getAttribute("aria-label")||"").trim()));
+    const next=buttons.find(e=>field.form&&(e.form===field.form||field.form.contains(e))) || (buttons.length===1?buttons[0]:null);
+    if (!next) return false;
+    if (__USE_KEYBOARD__) {
+        next.focus();
+        return document.activeElement===next;
+    }
+    next.click();
+    return true;
+})())
+'@
+    # Replace the boolean placeholder before inserting data from the password.
+    $script=$script.Replace('__USE_KEYBOARD__',$keyboard).Replace('__EXPECTED_VALUE__',$expected)
+    if(-not (Evaluate $Session $script)){return $false}
+    if($UseKeyboard){
+        $null=Cdp $Session 'Input.dispatchKeyEvent' @{type='rawKeyDown';key=' ';code='Space';windowsVirtualKeyCode=32}
+        $null=Cdp $Session 'Input.dispatchKeyEvent' @{type='keyUp';key=' ';code='Space';windowsVirtualKeyCode=32}
+    }
+    return $true
+}
 function Password-First($Session,$Probe,$Submitted,[string]$Password) {
     $choice=Button $Probe '^(use your password|use password instead|sign in with (?:a |your )?password|s\u1eed d\u1ee5ng m\u1eadt kh\u1ea9u|nh\u1eadp m\u1eadt kh\u1ea9u)$'
     $input=@($Probe.inputs|Where-Object {$_.type -eq 'password'}|Select-Object -First 1)[0]
@@ -312,10 +343,13 @@ function Password-First($Session,$Probe,$Submitted,[string]$Password) {
         }
         if([int]$Submitted.passwordClicks -lt 2){
             if(-not (Password-Matches $Session $Password)){return $true}
-            Stage ([regex]::Unescape('Trang m\u1eadt kh\u1ea9u ch\u01b0a chuy\u1ec3n; b\u1ea5m l\u1ea1i \u0111\u00fang n\u00fat Next hi\u1ec7n t\u1ea1i'))
-            Click $Session $next
-            $Submitted.passwordClicks=[int]$Submitted.passwordClicks+1
-            $Submitted.passwordSentAt=[DateTime]::UtcNow
+            if(Submit-PasswordNext $Session $Password $true){
+                Stage 'Trang mật khẩu chưa chuyển. Đã thử kích hoạt nút Next bằng bàn phím trong đúng tab.'
+                $Submitted.passwordClicks=[int]$Submitted.passwordClicks+1
+                $Submitted.passwordSentAt=[DateTime]::UtcNow
+            }else{
+                Start-Sleep -Milliseconds 500
+            }
             return $true
         }
         $script:passwordNeedsInspection=$true
@@ -327,11 +361,11 @@ function Password-First($Session,$Probe,$Submitted,[string]$Password) {
         # button coordinates captured before filling the password.
         $fresh=Probe $Session
         $ready=Button $fresh '^(next|sign in|continue|ti.p t.c|ti.p theo|dang nh.p)$'
-        if($ready -and (Password-Matches $Session $Password)){
-            Click $Session $ready
+        if($ready -and (Submit-PasswordNext $Session $Password)){
             $Submitted.password=$true
             $Submitted.passwordSentAt=[DateTime]::UtcNow
             $Submitted.passwordClicks=1
+            Stage 'Đã gửi Next trong tab đăng nhập Microsoft. Đang chờ trang chuyển.'
         }else{
             Stage ([regex]::Unescape('\u0110\u00e3 \u0111i\u1ec1n m\u1eadt kh\u1ea9u; \u0111ang ch\u1edd n\u00fat Next s\u1eb5n s\u00e0ng'))
             Start-Sleep -Milliseconds 350
