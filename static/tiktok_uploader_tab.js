@@ -9702,7 +9702,8 @@
             const proto = String(p.protocol || 'http').toUpperCase();
             const ipDisp = p.host && p.port ? `${p.host}:${p.port}` : (p.raw || p.label || p.id);
             const cc = String(p.country || p.country_code || '').trim();
-            const locTxt = [cc, p.region || p.city].filter(Boolean).join(' · ') || '—';
+            const ccDisp = cc.toUpperCase() === 'GB' ? 'UK' : cc;
+            const locTxt = [ccDisp, p.region || p.city].filter(Boolean).join(' · ') || '—';
             const locFlag = cc ? regionFlagImg(cc, 'w-4 h-3', '') : '';
             const pingTxt = Number(p.ping_ms || 0) > 0 ? `${p.ping_ms} ms` : '—';
             const st = String(p.status || 'Chưa check');
@@ -10908,11 +10909,16 @@
         return `${postTimeFormatter.format(date).replace(',', '')} (giờ Việt Nam)`;
     }
 
+    function fmtGeoCode(code) {
+        const c = String(code || '').trim().toUpperCase();
+        return c === 'GB' ? 'UK' : c;
+    }
+
     function flagImgHtml(code) {
         let cc = String(code || '').trim().toLowerCase();
         if (cc === 'uk') cc = 'gb';
         if (/^[a-z]{2}$/.test(cc)) {
-            return `<img src="https://flagcdn.com/24x18/${cc}.png" alt="${cc.toUpperCase()}" class="inline-block w-4 h-3 rounded-[2px] object-cover align-middle shadow-sm" onerror="this.style.display='none'" />`;
+            return `<img src="https://flagcdn.com/24x18/${cc}.png" alt="${fmtGeoCode(cc)}" class="inline-block w-4 h-3 rounded-[2px] object-cover align-middle shadow-sm" onerror="this.style.display='none'" />`;
         }
         return '🌐';
     }
@@ -11282,10 +11288,11 @@
                     <td class="py-1 px-1 text-center border-r border-slate-800/80">
                         ${(() => {
                             if (v.geo) {
+                                const geoDisp = fmtGeoCode(v.geo);
                                 const topList = Array.isArray(v.geo_top) && v.geo_top.length
-                                    ? v.geo_top.map((g) => `${g.country}: ${Number(g.pct || 0).toFixed(1)}%`).join('\n')
-                                    : (Number(v.geo_pct || 0) > 0 ? `${v.geo}: ${Number(v.geo_pct).toFixed(1)}%` : `Phân phối: ${v.geo}`);
-                                return `<div class="inline-flex flex-col items-center justify-center leading-none gap-1 font-bold text-[10.5px] text-slate-200 cursor-help" title="${esc(topList)}">${flagImgHtml(v.geo)}<span>${esc(v.geo)}</span></div>`;
+                                    ? v.geo_top.map((g) => `${fmtGeoCode(g.country)}: ${Number(g.pct || 0).toFixed(1)}%`).join('\n')
+                                    : (Number(v.geo_pct || 0) > 0 ? `${geoDisp}: ${Number(v.geo_pct).toFixed(1)}%` : `Phân phối: ${geoDisp}`);
+                                return `<div class="inline-flex flex-col items-center justify-center leading-none gap-1 font-bold text-[10.5px] text-slate-200 cursor-help" title="${esc(topList)}">${flagImgHtml(v.geo)}<span>${esc(geoDisp)}</span></div>`;
                             }
                             if (v.penalty_check === 'pending') return '<span class="text-amber-300/80 text-[10px]">…</span>';
                             return `<span class="text-slate-500 text-[11px]">—</span>`;
