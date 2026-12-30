@@ -10317,6 +10317,13 @@
         } catch (_) {}
     }
 
+    function isChannelPrivateAccount(ch) {
+        if (!ch) return false;
+        if (ch.is_private === true || ch.monetize?.is_private === true) return true;
+        const raw = String(ch.monetize?.privacy || ch.privacy || '').toLowerCase();
+        return raw.includes('riêng tư') || raw.includes('private');
+    }
+
     function isChannelAutoReloadEnabled(ch) {
         if (!ch) return false;
         if (autoReloadGroups['all']?.enabled) return true;
@@ -10382,7 +10389,7 @@
             manualChannelCooldowns.delete(cid);
             saveManualCooldowns();
             const liveCh = (latestState?.snapshot?.channels || []).find((x) => x.id === cid);
-            if (!liveCh?.has_cookie || !isChannelAutoReloadEnabled(liveCh)) return;
+            if (!liveCh?.has_cookie || isChannelPrivateAccount(liveCh) || !isChannelAutoReloadEnabled(liveCh)) return;
             const liveSt = String(liveCh?.runtime?.status || 'idle');
             if (AUTO_RELOAD_BUSY_STATUSES.has(liveSt) || liveCh?.runtime?.mobile_ui?.active) return;
             try {
@@ -10452,6 +10459,7 @@
         const nowCycle = Date.now();
         const targets = scopedCh.filter((ch) => {
             if (!ch?.has_cookie) return false;
+            if (isChannelPrivateAccount(ch)) return false;
             const st = String(ch?.runtime?.status || 'idle');
             if (AUTO_RELOAD_BUSY_STATUSES.has(st)) return false;
             if (ch?.runtime?.mobile_ui?.active) return false;
@@ -10486,7 +10494,7 @@
                 const liveCh = (latestState?.snapshot?.channels || []).find((x) => x.id === cid);
                 const liveSt = String(liveCh?.runtime?.status || 'idle');
                 const cdLive = manualChannelCooldowns.get(cid);
-                if (AUTO_RELOAD_BUSY_STATUSES.has(liveSt) || liveCh?.runtime?.mobile_ui?.active || (!manual && cdLive && Date.now() < cdLive.until)) {
+                if (isChannelPrivateAccount(liveCh) || AUTO_RELOAD_BUSY_STATUSES.has(liveSt) || liveCh?.runtime?.mobile_ui?.active || (!manual && cdLive && Date.now() < cdLive.until)) {
                     autoReloadRunner.done++;
                     updateAutoReloadUi();
                     continue;
