@@ -510,6 +510,29 @@
                 updateInputCounters();
             }
         }
+        const stCloud = snap.settings || {};
+        const dlgOpen = Boolean(byId('omRecoverySettingsDialog')?.open);
+        if (!dlgOpen) {
+            if (typeof stCloud.recovery_suffix === 'string') {
+                const cloudSuffix = stCloud.recovery_suffix.trim();
+                if (validRecoverySuffix.test(cloudSuffix)) {
+                    recoverySuffix = cloudSuffix;
+                    try { localStorage.setItem(scopedStorageKey(recoverySuffixKey), cloudSuffix); } catch (_) {}
+                    if (byId('omRecoveryPreviewSuffix')) byId('omRecoveryPreviewSuffix').value = cloudSuffix;
+                }
+            }
+            if (typeof stCloud.new_password === 'string') {
+                const cloudPwd = stCloud.new_password.trim();
+                if (!cloudPwd || (cloudPwd.length >= 8 && cloudPwd.length <= 128)) {
+                    newPasswordSetting = cloudPwd;
+                    try {
+                        if (cloudPwd) localStorage.setItem(scopedStorageKey(newPasswordKey), cloudPwd);
+                        else localStorage.removeItem(scopedStorageKey(newPasswordKey));
+                    } catch (_) {}
+                    if (byId('omSettingsNewPassword')) byId('omSettingsNewPassword').value = cloudPwd;
+                }
+            }
+        }
 
         renderTable();
         renderProgressAndLogs();
@@ -916,26 +939,34 @@
         if (!dialog.open) dialog.showModal();
     });
     byId('omRecoverySettingsClose')?.addEventListener('click', () => byId('omRecoverySettingsDialog').close());
-    byId('omRecoveryPreviewForm')?.addEventListener('submit', (event) => {
+    byId('omRecoveryPreviewForm')?.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (!isMailAllowed()) return;
         const input = byId('omRecoveryPreviewSuffix');
         const pwdInput = byId('omSettingsNewPassword');
+        const saveBtn = byId('omRecoveryPreviewSave');
         const suffix = input.value.trim();
         const pwd = (pwdInput?.value || '').trim();
         if (!validRecoverySuffix.test(suffix)) return toast('Hậu tố chỉ dùng chữ, số, dấu chấm, gạch ngang hoặc gạch dưới.');
         if (pwd && (pwd.length < 8 || pwd.length > 128)) return toast('Mật khẩu mới cần dài từ 8 đến 128 ký tự.');
+        if (saveBtn) saveBtn.disabled = true;
+        try {
+            await omApi('settings', { recovery_suffix: suffix, new_password: pwd });
+        } catch (err) {
+            if (saveBtn) saveBtn.disabled = false;
+            return toast(err?.message || 'Không lưu được cài đặt lên Cloud.');
+        } finally {
+            if (saveBtn) saveBtn.disabled = false;
+        }
         try {
             localStorage.setItem(scopedStorageKey(recoverySuffixKey), suffix);
             if (pwd) localStorage.setItem(scopedStorageKey(newPasswordKey), pwd);
             else localStorage.removeItem(scopedStorageKey(newPasswordKey));
-        } catch (_) {
-            return toast('Trình duyệt không lưu được cài đặt.');
-        }
+        } catch (_) {}
         input.value = recoverySuffix = suffix;
         if (pwdInput) pwdInput.value = newPasswordSetting = pwd;
         byId('omRecoverySettingsDialog').close();
-        toast('Đã lưu cài đặt mail KP & mật khẩu mới.');
+        toast('Đã lưu cài đặt mail KP & mật khẩu mới lên Cloud.');
     });
     byId('omMailInput')?.addEventListener('input', updateInputCounters);
     byId('omProxyInput')?.addEventListener('input', (event) => {

@@ -359,6 +359,16 @@ class OutlookWebService:
             settings["proxies_text"] = "\n".join(self._parsed_proxies(str(payload.get("proxies_text") or "")))
         if "show_browser" in payload:
             settings["show_browser"] = bool(payload.get("show_browser"))
+        if "recovery_suffix" in payload:
+            suffix = str(payload.get("recovery_suffix") or "").strip().lower()
+            if not re.fullmatch(r"[a-z0-9._-]{0,40}", suffix):
+                raise ValueError("Hậu tố chỉ dùng chữ, số, dấu chấm, gạch ngang hoặc gạch dưới (tối đa 40 ký tự).")
+            settings["recovery_suffix"] = suffix
+        if "new_password" in payload:
+            npwd = str(payload.get("new_password") or "").strip()
+            if npwd and (len(npwd) < 8 or len(npwd) > 128):
+                raise ValueError("Mật khẩu mới cần dài từ 8 đến 128 ký tự.")
+            settings["new_password"] = npwd
         return settings
 
     def update_settings(self, payload: dict[str, Any]) -> dict[str, Any]:

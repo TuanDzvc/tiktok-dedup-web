@@ -181,19 +181,41 @@ function Evaluate($Session,[string]$Expression) {
 }
 function Probe($Session) {
     return Evaluate $Session @'
-JSON.stringify((()=>{const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'};const point=e=>{const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}};return{url:location.href,body:(document.body?.innerText||'').slice(0,24000),inputs:[...document.querySelectorAll('input')].filter(e=>visible(e)&&!['hidden','submit','button','checkbox'].includes(e.type)).map(e=>({...point(e),type:e.type,id:e.id,name:e.name,label:e.getAttribute('aria-label')||e.placeholder||'',auto:e.autocomplete,inputMode:e.inputMode,disabled:Boolean(e.disabled),max:e.maxLength})),buttons:[...document.querySelectorAll('button,input[type=submit],input[type=button],a,[role=button],[role=listitem],li')].filter(visible).map(e=>({...point(e),text:(e.innerText||e.value||e.getAttribute('aria-label')||'').trim(),id:e.id,disabled:Boolean(e.disabled)||e.getAttribute('aria-disabled')==='true'}))}})())
+JSON.stringify((()=>{const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'};const inputs=[...document.querySelectorAll("input")],buttons=[...document.querySelectorAll("button,input[type=submit],input[type=button],a,[role=button],[role=listitem],li")];const point=(e,group)=>{const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,group,index:(group==="input"?inputs:buttons).indexOf(e),nestedAction:group==="button"&&!!e.querySelector("button,a,[role=button]")}};return{url:location.href,body:(document.body?.innerText||'').slice(0,24000),inputs:inputs.filter(e=>visible(e)&&!['hidden','submit','button','checkbox'].includes(e.type)).map(e=>({...point(e,'input'),type:e.type,id:e.id,name:e.name,label:e.getAttribute('aria-label')||e.placeholder||'',auto:e.autocomplete,inputMode:e.inputMode,disabled:Boolean(e.disabled),max:e.maxLength})),buttons:buttons.filter(visible).map(e=>({...point(e,'button'),text:(e.innerText||e.value||e.getAttribute('aria-label')||'').trim(),id:e.id,disabled:Boolean(e.disabled)||e.getAttribute('aria-disabled')==='true'}))}})())
 '@
 }
-function Click($Session,$Element) {if($Element){$null=$Session.ClickPointAsync([double]$Element.x,[double]$Element.y).GetAwaiter().GetResult();Start-Sleep -Milliseconds 250}}
+function Resolve-MailElement($Session,$Element,[bool]$Focus=$false) {
+    if(-not $Element){return $null}
+    if(-not $Element.group){return $Element}
+    $ref=@{group=$Element.group;index=$Element.index;id=$Element.id;text=$Element.text;type=$Element.type;name=$Element.name;focus=$Focus}|ConvertTo-Json -Compress
+    return Evaluate $Session ('JSON.stringify((()=>{const ref='+$ref+';
+        const selector=ref.group==="input"?"input":"button,input[type=submit],input[type=button],a,[role=button],[role=listitem],li";
+        const e=document.querySelectorAll(selector)[ref.index];
+        if(!e||e.id!==ref.id||e.disabled||e.getAttribute("aria-disabled")==="true"||!e.getClientRects().length||getComputedStyle(e).visibility!=="visible")return null;
+        if(ref.group==="input"){
+            if(e.type!==ref.type||e.name!==ref.name||e.readOnly)return null;
+        }else if((e.innerText||e.value||e.getAttribute("aria-label")||"").trim()!==ref.text)return null;
+        e.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+        if(ref.focus){e.focus();try{e.select()}catch(_){}return document.activeElement===e?{focused:true}:null;}
+        const rect=e.getBoundingClientRect();
+        const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+        const hit=document.elementFromPoint(x,y);
+        return hit&&(hit===e||e.contains(hit))?{x,y}:null;
+    })())')
+}
+function Click($Session,$Element) {
+    $point=Resolve-MailElement $Session $Element
+    if($point){$null=$Session.ClickPointAsync([double]$point.x,[double]$point.y).GetAwaiter().GetResult();Start-Sleep -Milliseconds 250}
+}
 function Fill($Session,$Element,[string]$Value) {
     if(-not $Element){return}
-    Click $Session $Element
-    $elId=([string]$Element.id)|ConvertTo-Json -Compress
-    $elPt=(@{x=[double]$Element.x;y=[double]$Element.y})|ConvertTo-Json -Compress
-    try{$null=Evaluate $Session ('JSON.stringify((()=>{const p='+$elPt+';const e=('+$elId+'&&document.getElementById('+$elId+'))||document.elementFromPoint(p.x,p.y);const t=e&&(e.matches("input,textarea")?e:e.closest("input,textarea")||e.querySelector("input,textarea"));if(t){t.focus();if(t.select)try{t.select()}catch(_){}return true}return false})())')}catch{}
-    Start-Sleep -Milliseconds 60
-    $null=Cdp $Session 'Input.dispatchKeyEvent' @{type='keyDown';key='a';code='KeyA';windowsVirtualKeyCode=65;modifiers=2}
-    $null=Cdp $Session 'Input.dispatchKeyEvent' @{type='keyUp';key='a';code='KeyA';windowsVirtualKeyCode=65;modifiers=2}
+    if($Element.group){
+        if(-not (Resolve-MailElement $Session $Element $true)){return}
+    }else{
+        Click $Session $Element
+        $null=Cdp $Session 'Input.dispatchKeyEvent' @{type='keyDown';key='a';code='KeyA';windowsVirtualKeyCode=65;modifiers=2}
+        $null=Cdp $Session 'Input.dispatchKeyEvent' @{type='keyUp';key='a';code='KeyA';windowsVirtualKeyCode=65;modifiers=2}
+    }
     $null=Cdp $Session 'Input.insertText' @{text=$Value}
 }
 function Button($Probe,[string]$Pattern) {return @($Probe.buttons|Where-Object {$_.text -match $Pattern -and -not $_.disabled}|Select-Object -First 1)[0]}
@@ -228,17 +250,20 @@ function Find-VerifiedEdge {
     }
 }
 function Get-MailWindowBounds($Area,[int]$Slot,[bool]$Interactive) {
+    $topInset=[Math]::Min(64,[Math]::Max(0,$Area.Height-360))
     if($Interactive){
-        return @{x=($Area.X+24);y=($Area.Y+24);width=[Math]::Min(1000,$Area.Width-48);height=[Math]::Min(800,$Area.Height-48)}
+        return @{x=($Area.X+24);y=($Area.Y+$topInset);width=[Math]::Min(1000,$Area.Width-48);height=[Math]::Min(800,$Area.Height-$topInset-24)}
     }
     $columns=[Math]::Max(1,[int][Math]::Floor($Area.Width / 625))
-    $rows=[Math]::Max(1,[int][Math]::Floor($Area.Height / 360))
+    $availableHeight=$Area.Height-$topInset
+    $rows=[Math]::Max(1,[int][Math]::Floor($availableHeight / 360))
     $width=[int][Math]::Floor($Area.Width / $columns)
-    $height=[int][Math]::Floor($Area.Height / $rows)
+    $height=[int][Math]::Floor($availableHeight / $rows)
     $position=[Math]::Max(0,$Slot) % ($columns*$rows)
     $column=$position % $columns
     $row=[int][Math]::Floor($position / $columns)
-    return @{x=($Area.X+$column*$width);y=($Area.Y+$row*$height);width=$width;height=$height}
+    $y=$Area.Y+$topInset+$row*$height
+    return @{x=($Area.X+$column*$width);y=$y;width=$width;height=$height}
 }
 function Start-ClientBrowser([string]$Executable,[string[]]$BrowserArguments) {
     try{return Start-Process -FilePath $Executable -ArgumentList $BrowserArguments -WindowStyle Normal -PassThru}
@@ -326,7 +351,7 @@ JSON.stringify((()=>{
     }
     return $true
 }
-function Password-First($Session,$Probe,$Submitted,[string]$Password) {
+function Password-First($Session,$Probe,$Submitted,[string]$Password,[bool]$AllowEmailProof=$false) {
     $choice=Button $Probe '^(use your password|use password instead|sign in with (?:a |your )?password|s\u1eed d\u1ee5ng m\u1eadt kh\u1ea9u|nh\u1eadp m\u1eadt kh\u1ea9u)$'
     $input=@($Probe.inputs|Where-Object {$_.type -eq 'password'}|Select-Object -First 1)[0]
     $next=Button $Probe '^(next|sign in|continue|ti.p t.c|ti.p theo|dang nh.p)$'
@@ -390,6 +415,7 @@ function Password-First($Session,$Probe,$Submitted,[string]$Password) {
         Click $Session $choice
     }else{
         $alternative=Button $Probe "^(other ways to sign in|sign.in options|sign in another way|use another (?:sign.in )?method|didn.t get a code\??)$"
+        if(-not $alternative -and $AllowEmailProof){return $false}
         Stage ([regex]::Unescape('\u0110ang t\u00ecm c\u00e1ch \u0111\u0103ng nh\u1eadp b\u1eb1ng m\u1eadt kh\u1ea9u; ch\u01b0a nh\u1eadp mail kh\u00f4i ph\u1ee5c ho\u1eb7c xin m\u00e3'))
         if($alternative){Click $Session $alternative}else{Start-Sleep -Milliseconds 700}
     }
@@ -398,7 +424,7 @@ function Password-First($Session,$Probe,$Submitted,[string]$Password) {
     return $true
 }
 function Is-RecoveryMessage($Record) {
-    return [string]$Record.from -match 'account-security-noreply' -and [string]$Record.subject -match 'single[- ]use code|security code|verify your|verification code|m\u00e3 b\u1ea3o m\u1eadt|x\u00e1c minh'
+    return [string]$Record.from -match 'account-security-noreply' -and [string]$Record.subject -match 'single[- ]use code|security code|verify your|verification code|Microsoft\s*\u5e10\u6237\u5b89\u5168\u4ee3\u7801|Microsoft\s*\u5e33\u6236\u5b89\u5168\u4ee3\u78bc|m\u00e3 b\u1ea3o m\u1eadt|x\u00e1c minh'
 }
 function Recovery-DestinationMatches([string]$Label,[string]$Address) {
     $found=[regex]::Matches($Label,'[A-Za-z0-9._+*\-]+@[A-Za-z0-9.\-]+')
@@ -459,6 +485,8 @@ JSON.stringify((()=>{
         !/^\/proofs\/manage(?:\/additional)?\/?$/i.test(location.pathname)) return empty;
     const main = document.body;
     if (!main) return empty;
+    const heading = [...main.querySelectorAll('h1,h2,h3,h4,[role=heading]')].find(element =>
+        /ways to prove who you are|ways to verify/i.test(element.textContent || ''));
     const visible = element => {
         const box = element.getBoundingClientRect();
         const style = getComputedStyle(element);
@@ -506,6 +534,28 @@ JSON.stringify((()=>{
         const value = compactText(element);
         if (value) matches.set(element, {text:value, emailMethod:Boolean(element.matches(emailMarker) || element.querySelector(emailMarker) || value.includes('\uE715'))});
     }
+    const emailRow = [...matches].find(([, detail]) => detail.emailMethod)?.[0];
+    const emailControl = [...main.querySelectorAll(accordion)].find(element => {
+        if (!visible(element)) return false;
+        const label = (element.innerText || element.getAttribute('aria-label') || '').trim();
+        return element.matches(emailMarker) || element.querySelector(emailMarker) ||
+            /^\s*(?:e-?mail|recovery email|alternate email|send (?:me )?a code by e-?mail)\b/i.test(label);
+    });
+    const target = emailControl || emailRow;
+    if (target) {
+        const box = target.getBoundingClientRect();
+        if (box.top < 0 || box.bottom > innerHeight) {
+            target.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'});
+        }
+        if (target === emailControl && !emailRow && target.getAttribute('aria-expanded') === 'false') {
+            target.click();
+        }
+    } else if (heading) {
+        const scroller = document.scrollingElement;
+        if (scroller && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 2) {
+            scroller.scrollBy({top: Math.max(120, Math.floor(innerHeight * 0.7)), behavior: 'instant'});
+        }
+    }
     return {rows:[...matches.values()]};
 })())
 '@
@@ -533,13 +583,27 @@ JSON.stringify((()=>{
     }while([DateTime]::UtcNow -lt $expires)
     return ''
 }
+function Recovery-ReceivedEpoch($Record) {
+    $value=[string]$Record.createdAt
+    $number=0.0
+    if([double]::TryParse($value,[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$number)){
+        if($number -ge 1000000000000){$number=$number/1000}
+        if($number -gt 0 -and $number -lt 253402300799){return [long][Math]::Floor($number)}
+    }
+    $stamp=[DateTimeOffset]::MinValue
+    if($value -match '^\d{4}-\d{2}-\d{2}T' -and
+        [DateTimeOffset]::TryParse($value,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal,[ref]$stamp)){
+        return $stamp.ToUnixTimeSeconds()
+    }
+    return 0
+}
 function Newest-RecoveryRecord($Records,$Baseline,[DateTime]$Requested,[bool]$SecurityOnly=$false) {
     $since=([DateTimeOffset]$Requested).ToUnixTimeSeconds()
     # IDs exclude pre-existing mail. A two-second margin covers rounded HTTP
     # Date/createdAt clocks and transit time without reusing baseline mail.
     return @($Records|Where-Object {
-        (Is-RecoveryMessage $_) -and (-not $SecurityOnly -or [string]$_.subject -notmatch 'single[- ]use code') -and -not $Baseline.ContainsKey([string]$_.id) -and [double]$_.createdAt -ge ($since-2)
-    }|Sort-Object {[double]$_.createdAt} -Descending|Select-Object -First 1)
+        (Is-RecoveryMessage $_) -and (-not $SecurityOnly -or [string]$_.subject -notmatch 'single[- ]use code') -and $_.id -and -not $Baseline.ContainsKey([string]$_.id) -and (Recovery-ReceivedEpoch $_) -ge ($since-2)
+    }|Sort-Object {Recovery-ReceivedEpoch $_} -Descending|Select-Object -First 1)
 }
 function Recovery-Time([DateTime]$Utc) {
     return $Utc.ToUniversalTime().AddHours(7).ToString('yyyy-MM-dd HH:mm:ss')+' VN'
@@ -548,25 +612,36 @@ function Extract-RecoveryCode($Payload) {
     $text=if($Payload -is [string]){$Payload}else{$Payload|ConvertTo-Json -Depth 20 -Compress}
     $text=$text -replace '(?is)<(style|script)\b[^>]*>.*?</\1>',' '
     $text=[Net.WebUtility]::HtmlDecode(($text -replace '<[^>]+>',' '))
-    $match=[regex]::Match($text,'(?i)(?:your\s+single[- ]use\s+code\s+is|security\s+code(?:\s+is)?|verification\s+code(?:\s+is)?|m\u00e3\s+b\u1ea3o\s+m\u1eadt)\s*:?\s*(\d{6})(?!\d)')
+    $match=[regex]::Match($text,'(?i)(?:your\s+single[- ]use\s+code\s+is|security\s+code(?:\s+is)?|verification\s+code(?:\s+is)?|\u5b89\u5168\u4ee3\u7801|\u5b89\u5168\u4ee3\u78bc|m\u00e3\s+b\u1ea3o\s+m\u1eadt)\s*[:\uff1a]?\s*(\d{4,8})(?!\d)')
     if($match.Success){return $match.Groups[1].Value}
     $text=$text -replace '"(?:id|createdAt|timestamp)"\s*:\s*(?:"[^"\\]*"|\d+)',''
-    $codes=@([regex]::Matches($text,'(?<!\d)\d{6}(?!\d)')|ForEach-Object {$_.Value}|Select-Object -Unique)
+    $codes67=@([regex]::Matches($text,'(?<!\d)\d{6,7}(?!\d)')|ForEach-Object {$_.Value}|Select-Object -Unique)
+    if($codes67.Count -eq 1){return $codes67[0]}
+    $codes=@([regex]::Matches($text,'(?<!\d)\d{4,8}(?!\d)')|ForEach-Object {$_.Value}|Select-Object -Unique)
     if($codes.Count -eq 1){return $codes[0]}
     return ''
 }
 function Submit-RecoveryCode($Session,$Probe,[string]$Code) {
-    if($Code -notmatch '^\d{6}$'){return $false}
+    if($Code -notmatch '^\d{4,8}$'){return $false}
     $null=Cdp $Session 'Page.bringToFront'
     $boxes=@(Code-Inputs $Probe)
-    if($boxes.Count -eq 6 -and $boxes[0].max -eq 6){Fill-CodeInput $Session $boxes[0] $Code}
-    elseif($boxes.Count -eq 6){for($di=0;$di -lt 6;$di++){Fill-CodeInput $Session $boxes[$di] ([string]$Code[$di])}}
+    if($boxes.Count -gt 1 -and $boxes.Count -eq $Code.Length -and $boxes[0].max -eq $Code.Length){Fill-CodeInput $Session $boxes[0] $Code}
+    elseif($boxes.Count -gt 1 -and $boxes.Count -eq $Code.Length){for($di=0;$di -lt $Code.Length;$di++){Fill-CodeInput $Session $boxes[$di] ([string]$Code[$di])}}
     elseif($boxes.Count -eq 1){Fill $Session $boxes[0] $Code}
     else{return $false}
-    Click $Session (Button $Probe '^(next|verify|continue|submit|ti.p t.c|ti.p theo|x.c minh)$')
+    Start-Sleep -Milliseconds 200
+    $freshCodeProbe=Probe $Session
+    $codeNext=Button $freshCodeProbe '^(next|verify|continue|submit|ti.p t.c|ti.p theo|x.c minh)$'
+    Click $Session $(if($codeNext){$codeNext}else{Button $Probe '^(next|verify|continue|submit|ti.p t.c|ti.p theo|x.c minh)$'})
     return $true
 }
 function Fill-CodeInput($Session,$Element,[string]$Value) {
+    if($Element.group){
+        if(-not (Resolve-MailElement $Session $Element $true)){throw 'OTP input could not be focused'}
+        $null=Cdp $Session 'Input.insertText' @{text=$Value}
+        Start-Sleep -Milliseconds 150
+        return
+    }
     $id=[string]$Element.id|ConvertTo-Json -Compress
     $point=@{x=$Element.x;y=$Element.y}|ConvertTo-Json -Compress
     $focused=Evaluate $Session ('JSON.stringify((()=>{const p='+$point+';const e=document.getElementById('+$id+')||document.elementFromPoint(p.x,p.y);if(!(e instanceof HTMLInputElement))return false;e.focus();e.select();return document.activeElement===e})())')
@@ -576,9 +651,35 @@ function Fill-CodeInput($Session,$Element,[string]$Value) {
     $null=Cdp $Session 'Input.insertText' @{text=$Value}
     Start-Sleep -Milliseconds 150
 }
+function Show-RecoveryInbox($Session) {
+    $null=Evaluate $Session ('JSON.stringify((()=>{
+        if(location.origin!=="https://fviainboxes.com")return false;
+        const title=[...document.querySelectorAll("h1,h2,h3,h4,[role=heading]")].find(e=>
+            e.getClientRects().length&&/^(?:inbox|messages|email list)$/i.test(e.textContent.trim()));
+        if(title){
+            const r=title.getBoundingClientRect();
+            if(r.top<0||r.bottom>innerHeight)title.scrollIntoView({block:"start",behavior:"instant"});
+        }else{
+            const scroller=document.scrollingElement;
+            if(scroller&&scroller.scrollTop+scroller.clientHeight<scroller.scrollHeight-2)
+                scroller.scrollBy({top:Math.max(120,Math.floor(innerHeight*0.7)),behavior:"instant"});
+        }
+        return true;
+    })())')
+}
 function Recovery-Item($Session,[string]$Subject) {
     $encoded=$Subject|ConvertTo-Json -Compress
-    return Evaluate $Session ("JSON.stringify((()=>{const subject="+$encoded+";const e=[...document.querySelectorAll('[role=listitem],li,button,p,span,div')].find(e=>e.textContent.trim()===subject&&e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0);if(!e)return null;const r=(e.closest('[role=listitem],li')||e).getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})())")
+    return Evaluate $Session ('JSON.stringify((()=>{
+        const subject='+$encoded+';
+        const e=[...document.querySelectorAll("[role=listitem],li,button,a,p,span,div")].find(e=>
+            e.textContent.trim()===subject&&e.getClientRects().length&&getComputedStyle(e).visibility==="visible");
+        if(!e)return null;
+        const row=e.closest("button,a,[role=button],[role=listitem],li")||e;
+        e.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+        const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+        const hit=document.elementFromPoint(x,y);
+        return hit&&(hit===row||row.contains(hit))?{x,y}:null;
+    })())')
 }
 $script:recoveryCache=@{}
 function Update-RecoveryCache($Session) {
@@ -658,7 +759,7 @@ function Open-RecoveryTab($Session,$CdpBase,[ref]$RecoverySessionRef,[ref]$Basel
     Click $tab (Button $rp 'Get Email|Refresh')
     Start-Sleep -Seconds 2
     foreach($record in @(Recovery-Records $tab $part)){
-        if([double]$record.createdAt -lt ([DateTimeOffset]$CodeRequestedAt).ToUnixTimeSeconds()-5){$BaselineRef.Value[[string]$record.id]=$true}
+        if((Recovery-ReceivedEpoch $record) -lt ([DateTimeOffset]$CodeRequestedAt).ToUnixTimeSeconds()-5){$BaselineRef.Value[[string]$record.id]=$true}
     }
     $RecoverySessionRef.Value=$tab
     $null=Cdp $Session 'Page.bringToFront'
@@ -666,7 +767,7 @@ function Open-RecoveryTab($Session,$CdpBase,[ref]$RecoverySessionRef,[ref]$Basel
 function Remove-OldRecoveryProof($Session,[string]$OldAddress,[string]$NewAddress) {
     $oldJson=$OldAddress|ConvertTo-Json -Compress
     $newJson=$NewAddress|ConvertTo-Json -Compress
-    return Evaluate $Session ('JSON.stringify((()=>{const oldMail='+$oldJson+'.toLowerCase(),newMail='+$newJson+'.toLowerCase();const oldLocal=oldMail.split("@")[0];const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=="hidden"&&s.display!=="none"};const matchesOld=t=>{const l=(t||"").toLowerCase();if(!l||l.includes(newMail))return false;if(l.includes(oldMail))return true;const ms=l.match(/[a-z0-9._+*\\-]+@[a-z0-9.\\-]+/g)||[];return ms.some(m=>{const p="^"+m.replace(/[.+?^${}()|[\\]\\\\]/g,"\\\\$&").replace(/\\*/g,".*")+"$";return new RegExp(p,"i").test(oldMail)})};const btns=[...document.querySelectorAll("button,a,[role=button]")].filter(visible);const rmModal=btns.find(e=>/^(remove|delete|yes|xóa|gỡ|có)$/i.test((e.innerText||e.getAttribute("aria-label")||"").trim())&&e.closest("[role=dialog],.ms-Dialog,.modal,[aria-modal=true]"));if(rmModal){rmModal.click();return "confirmed"}for(const rm of btns){const txt=(rm.innerText||rm.getAttribute("aria-label")||"").trim();if(!/^(remove|xóa|gỡ)$/i.test(txt))continue;let cur=rm.parentElement;for(let k=0;k<6&&cur;k++){if(matchesOld(cur.innerText)){rm.click();return "clicked_remove"}cur=cur.parentElement}}const headers=[...document.querySelectorAll("button,[role=button],div,li")].filter(e=>visible(e)&&e.innerText&&e.innerText.length<220&&matchesOld(e.innerText));if(headers.length){const target=headers.sort((a,b)=>a.innerText.length-b.innerText.length)[0];target.click();return "expanded"}return "none"})())')
+    return Evaluate $Session ('JSON.stringify((()=>{const oldMail='+$oldJson+'.toLowerCase(),newMail='+$newJson+'.toLowerCase();const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=="hidden"&&s.display!=="none"};const getTxt=e=>(e.innerText||e.value||e.getAttribute("aria-label")||"").trim();const scrollClick=e=>{e.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});e.click()};const rmRe=/^(remove|xóa|gỡ)$/i;const btnSel="button,a,[role=button],input[type=button],input[type=submit]";const modal=[...document.querySelectorAll(".proof-removal-modal,.modal-dialog,[role=dialog],.ms-Dialog,[aria-modal=true]")].find(visible);if(modal){const ack=modal.querySelector("#RemoveAcknowledgement,input[type=checkbox]");if(ack&&!ack.checked){scrollClick(ack);return "checked_ack"}const act=[...modal.querySelectorAll("#iBtn_action,"+btnSel)].find(e=>visible(e)&&!e.disabled&&(e.id==="iBtn_action"||/^(remove|schedule removal|delete|yes|confirm|ok|xóa|gỡ|có)$/i.test(getTxt(e))));if(act){scrollClick(act);return "confirmed"}}const emailExp=[...document.querySelectorAll("[id^=Email] [aria-expanded=false]")].filter(visible);if(emailExp.length){scrollClick(emailExp[0]);return "expanded"}const collapsed=[...document.querySelectorAll("[aria-expanded=false],summary")].filter(e=>{if(!visible(e))return false;const t=(e.innerText||e.getAttribute("aria-label")||"").toLowerCase();if(/authenticator|two-step|recovery code|passkey|password|phone|sms|\btext\b|\bapp\b|help|account manager|launcher/.test(t))return false;return t.includes("email")||t.includes("e-mail")||t.includes("@")});if(collapsed.length){scrollClick(collapsed[0]);return "expanded"}const emailRe=/[a-z0-9._+*\-]+@[a-z0-9.\-]+\.[a-z]{2,}/i;const emailDivs=[...document.querySelectorAll("[id^=Email]")].filter(visible);for(const d of emailDivs){const txt=(d.innerText||"").toLowerCase();if(!emailRe.test(txt))continue;if(newMail&&txt.includes(newMail))continue;const rm=[...d.querySelectorAll("#Remove,"+btnSel)].find(e=>visible(e)&&rmRe.test(getTxt(e)));if(rm){scrollClick(rm);return "clicked_remove"}}const btns=[...document.querySelectorAll(btnSel)].filter(visible);const rmBtns=btns.filter(e=>rmRe.test(getTxt(e)));for(const rm of rmBtns){let cur=rm.parentElement;for(let k=0;k<10&&cur;k++){const cnt=[...cur.querySelectorAll(btnSel)].filter(b=>visible(b)&&rmRe.test(getTxt(b))).length;if(cnt>1)break;const txt=(cur.innerText||"").toLowerCase();if(emailRe.test(txt)){if(newMail&&txt.includes(newMail))break;scrollClick(rm);return "clicked_remove"}cur=cur.parentElement}}const hasAnyEmailRow=emailDivs.length>0||[...document.querySelectorAll("button,div,li,tr,[role=listitem],[role=row]")].some(e=>visible(e)&&e.innerText&&e.innerText.length<300&&emailRe.test(e.innerText));const scroller=document.scrollingElement||document.documentElement;if(!hasAnyEmailRow&&scroller&&scroller.scrollTop+scroller.clientHeight<scroller.scrollHeight-20){const h=[...document.querySelectorAll("h1,h2,h3,div,span")].find(e=>/ways to prove who you are/i.test((e.innerText||"").trim()));if(h&&h.getBoundingClientRect().top>window.innerHeight*0.6){h.scrollIntoView({block:"start",behavior:"instant"})}else{scroller.scrollBy({top:300,behavior:"instant"})}return "scrolled"}return "none"})())')
 }
 $browser=$null;$proxy=$null;$session=$null;$recoverySession=$null
 $manualOAuth=([string]$job.mode -eq 'manual_oauth')
@@ -689,6 +790,7 @@ $ok=$false;$refresh='';$recovery=([string]$job.account.recovery_email).Trim()
 $doChangeRecovery=([string]$job.mode -in @('change_recovery','change_both')) -and [bool]$job.new_recovery_email
 $doChangePassword=([string]$job.mode -in @('change_password','change_both')) -and [bool]$job.new_password
 $needOAuth=(-not $doChangeRecovery -and -not $doChangePassword) -or $doChangePassword
+$readRecoveryAfterLogin=$verifyOAuthAccount -or ($noSavedRecovery -and -not $doChangeRecovery -and -not $doChangePassword)
 $recoveryDone=-not $doChangeRecovery
 $passwordChanged=-not $doChangePassword
 $oldRecovery=$recovery
@@ -730,7 +832,7 @@ try {
     Remove-Item -LiteralPath $activePort -Force -ErrorAction SilentlyContinue
     $browserArguments=@(('--user-data-dir="'+$profileRoot+'"'),'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--no-first-run','--no-default-browser-check',
         '--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding','--disable-background-timer-throttling',
-        '--disable-features=CalculateNativeWinOcclusion')
+        '--disable-features=CalculateNativeWinOcclusion','--hide-crash-restore-bubble')
     if($visibleLogin){
         Add-Type -AssemblyName System.Windows.Forms
         $bounds=Get-MailWindowBounds ([Windows.Forms.Screen]::PrimaryScreen.WorkingArea) ([int]$payload.window_slot) $verifyOAuthAccount
@@ -760,7 +862,6 @@ try {
         try{$session=Connect-InitialTab $cdpBase;break}
         catch{if([DateTime]::UtcNow -gt $until){throw};Heartbeat;Start-Sleep -Milliseconds 300}
     }while($true)
-    if($verifyOAuthAccount){Raise-LoginWindow $browser $visibleLogin 4}
     $script:phase='oauth_setup'
     $verifier='';$oauthState='';$query='';$nonce=''
     $scopes='openid offline_access https://graph.microsoft.com/Mail.Read'
@@ -768,14 +869,15 @@ try {
         $rng=New-Object Security.Cryptography.RNGCryptoServiceProvider
         $bytes=New-Object byte[] 48;$rng.GetBytes($bytes);$verifier=[Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
         $bytes=New-Object byte[] 32;$rng.GetBytes($bytes);$oauthState=[Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
-        if($verifyOAuthAccount){
+        if($readRecoveryAfterLogin){
             $rng.GetBytes($bytes);$nonce=[Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
             $scopes+=' profile email'
         }
         $rng.Dispose()
         $sha=[Security.Cryptography.SHA256]::Create();$challenge=[Convert]::ToBase64String($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier))).TrimEnd('=').Replace('+','-').Replace('/','_');$sha.Dispose()
         $params=@{client_id=$job.client_id;redirect_uri='https://localhost';response_type='code';scope=$scopes;code_challenge=$challenge;code_challenge_method='S256';state=$oauthState;login_hint=$job.account.email;prompt='select_account'}
-        if($verifyOAuthAccount){$params['nonce']=$nonce;$params['prompt']='login'}
+        if($readRecoveryAfterLogin){$params['nonce']=$nonce}
+        if($verifyOAuthAccount){$params['prompt']='login'}
         $query=($params.GetEnumerator()|ForEach-Object {[Uri]::EscapeDataString($_.Key)+'='+[Uri]::EscapeDataString([string]$_.Value)}) -join '&'
     }
     $script:phase='microsoft_login'
@@ -799,10 +901,15 @@ try {
             else{Stage 'Đăng nhập tay · Worker chưa nhận được mật khẩu từ bảng.'}
         }
     }
+    if($visibleLogin){
+        try{$null=Cdp $session 'Page.bringToFront'}catch{}
+        Raise-LoginWindow $browser $true 8
+    }
     $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
     $submitted=@{};$recoverySteps=@{};$callback='';$baseline=@{};$lastRecovery=[DateTime]::UtcNow.AddMinutes(-1);$codeRequested=[DateTime]::UtcNow;$manualRecovery=$false
-    $rcState=@{addedNew=$false;navigatedAdd=$false;switchedToNew=$false;removeClicks=0;lastAction=[DateTime]::UtcNow.AddSeconds(-10)}
-    $pwState=@{submitted=$false;submittedAt=[DateTime]::MinValue}
+    $rcState=@{addedNew=$false;navigatedAdd=$false;addBtnClicks=0;checkedExpand=0;switchedToNew=$false;removeClicks=0;noneCount=0;lastAction=[DateTime]::UtcNow.AddSeconds(-10);nextClicks=0;nextClickedAt=[DateTime]::MinValue}
+    $autoAddClicks=0;$autoAddClickedAt=[DateTime]::MinValue
+    $pwState=@{submitted=$false;submittedAt=[DateTime]::MinValue;saveClicks=0}
     $loginNotice=@{clicks=0;nextClick=[DateTime]::MinValue}
     $loginNoticeSeen=$false
     $termsNoticeSeen=$false
@@ -823,7 +930,7 @@ try {
             if($proxyArgument){$tokenArgs['Proxy']=$proxyArgument.Substring('--proxy-server='.Length)}
             $tokens=Invoke-RestMethod @tokenArgs
             if(-not $tokens.refresh_token){throw 'Microsoft did not grant offline access'}
-            if($verifyOAuthAccount){
+            if($readRecoveryAfterLogin){
                 $failureCode='oauth_account_mismatch'
                 $idSegments=([string]$tokens.id_token).Split('.')
                 if($idSegments.Count -ne 3){throw 'Microsoft ID token missing'}
@@ -841,9 +948,15 @@ try {
             $mailCheck=Invoke-RestMethod @graphArgs
             if($null -eq $mailCheck.value){throw 'Mail.Read verification failed'}
             $refresh=[string]$tokens.refresh_token
-            if($verifyOAuthAccount -and -not $recovery){
+            if($readRecoveryAfterLogin){
                 Stage ([regex]::Unescape('\u0110ang xem mail kh\u00f4i ph\u1ee5c tr\u00ean trang b\u1ea3o m\u1eadt Microsoft'))
-                try{$discoveredRecovery=Read-MicrosoftRecoveryAddress $session $authorizedEmail}
+                try{
+                    if($visibleLogin){
+                        $null=Cdp $session 'Page.bringToFront'
+                        Raise-LoginWindow $browser $true
+                    }
+                    $discoveredRecovery=Read-MicrosoftRecoveryAddress $session $authorizedEmail
+                }
                 catch{
                     if($_.Exception -is [OperationCanceledException] -or $_.Exception -is [UnauthorizedAccessException]){throw}
                 }
@@ -890,6 +1003,23 @@ try {
             Start-Sleep -Milliseconds 500
             continue
         }
+        $consentText=([string]$p.body).ToLowerInvariant()
+        $isMicrosoftConsent=$url.Scheme -eq 'https' -and $url.Host -in @('account.live.com','login.live.com','login.microsoftonline.com') -and $url.AbsolutePath -match '/consent(?:/|$)' -and $consentText -match 'let this app access|permissions requested|cho ph.p .ng d.ng'
+        if($isMicrosoftConsent){
+            if($consentText -match 'send mail as|delete mail'){throw 'Consent exceeds Mail.Read'}
+            if(-not $submitted.oauthConsent){
+                $consentButton=Button $p '^(accept|yes|allow|ch.p nh.n|cho ph.p|c.)$'
+                $consentPoint=Resolve-MailElement $session $consentButton
+                if($consentPoint){
+                    $submitted.oauthConsent=$true
+                    $null=$session.ClickPointAsync([double]$consentPoint.x,[double]$consentPoint.y).GetAwaiter().GetResult()
+                    Stage ([regex]::Unescape('\u0110ang x\u00e1c nh\u1eadn quy\u1ec1n OAuth ch\u1ec9 \u0111\u1ecdc th\u01b0'))
+                }
+            }
+            Start-Sleep -Milliseconds 500
+            continue
+        }
+        $submitted.oauthConsent=$false
         if($manualOAuth){
             Start-Sleep -Milliseconds 500
             continue
@@ -915,32 +1045,10 @@ try {
         $codeBoxes=@(Code-Inputs $p)
         $codeInput=@($codeBoxes|Select-Object -First 1)[0]
         $identityProof=$url.AbsolutePath -match '^/identity/confirm(?:/|$)'
-        $recoveryPrompt=$identityProof -or $codeInput -or $body -match 'help us protect your account|verify that this is your email address|confirm your email|recovery email|ways to prove'
-        if($noSavedRecovery -and -not $passwordInput -and -not $autoAddRecoveryActive -and -not $doChangeRecovery -and -not $doChangePassword -and $recoveryPrompt){
-            if(-not $submitted.waiting_for_unsupplied_recovery){
-                $submitted.waiting_for_unsupplied_recovery=$true
-                $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
-                $null=Cdp $session 'Page.bringToFront'
-                Raise-LoginWindow $browser $visibleLogin
-                Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n t\u1ef1 nh\u1eadp mail kh\u00f4i ph\u1ee5c ho\u1eb7c m\u00e3 x\u00e1c minh trong c\u1eeda s\u1ed5 Microsoft'))
-            }
-            Start-Sleep -Milliseconds 500
-            continue
-        }
-        $submitted.waiting_for_unsupplied_recovery=$false
-        if($manualRecoveryCode -and -not $passwordInput -and -not $autoAddRecoveryActive -and $codeInput -and $codeInput.id -notmatch 'proof-confirmation'){
-            if(-not $submitted.waiting_for_manual_code){
-                $submitted.waiting_for_manual_code=$true
-                $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
-                $null=Cdp $session 'Page.bringToFront'
-                Raise-LoginWindow $browser $visibleLogin
-            }
-            Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n nh\u1eadp m\u00e3 x\u00e1c minh trong c\u1eeda s\u1ed5 Microsoft'))
-            Start-Sleep -Milliseconds 500;continue
-        }
-        $submitted.waiting_for_manual_code=$false
+        $recoveryPrompt=$identityProof -or $codeInput -or $body -match 'help us protect your account|verify that this is your email address|verify your email|confirm your email|recovery email|ways to prove|almost there'
         $emailInput=@($p.inputs|Where-Object {$_.type -eq 'email' -or $_.id -in @('i0116','usernameEntry') -or $_.name -eq 'loginfmt' -or $_.label -match 'email,?\s*phone|email or phone'}|Select-Object -First 1)[0]
-        $isManualChallenge=(-not $emailInput) -and ($body -match 'captcha|prove.*human|verify.*human|authenticator|approve.*request|add (?:a |your )?phone number|enter (?:a |your )?phone number|verify (?:your )?phone number')
+        $isSecurityManagePage=($url.Host -match 'account\.live\.com|account\.microsoft\.com') -and ($url.AbsolutePath -match '/proofs/|/password/|/security')
+        $isManualChallenge=(-not $emailInput) -and (($body -match 'captcha|prove.*human|verify.*human') -or ((-not $isSecurityManagePage) -and ($body -match 'authenticator|approve.*request|add (?:a |your )?phone number|enter (?:a |your )?phone number|verify (?:your )?phone number')))
         if($isManualChallenge){
             if(-not $submitted.waiting_for_manual_challenge){Raise-LoginWindow $browser $visibleLogin;$submitted.waiting_for_manual_challenge=$true}
             Stage ([regex]::Unescape('C\u1ea7n x\u00e1c minh b\u1ea3o m\u1eadt th\u1ee7 c\u00f4ng trong tr\u00ecnh duy\u1ec7t tr\u00ean m\u00e1y kh\u00e1ch'));Start-Sleep -Milliseconds 700;continue
@@ -984,7 +1092,12 @@ try {
                     Start-Sleep -Milliseconds 200
                     $freshPw=Probe $session
                     $savePwBtn=Button $freshPw '^(save|change password|update|next|submit|l\u01b0u|\u0111\u1ed5i m\u1eadt kh\u1ea9u|ti\u1ebfp theo)$'
-                    if($savePwBtn){Click $session $savePwBtn;$pwState.submitted=$true;$pwState.submittedAt=[DateTime]::UtcNow}
+                    if($savePwBtn){Click $session $savePwBtn;$pwState.submitted=$true;$pwState.submittedAt=[DateTime]::UtcNow;$pwState.saveClicks=1}
+                    Start-Sleep -Milliseconds 600;continue
+                }elseif($pwState.saveClicks -lt 4 -and ([DateTime]::UtcNow-$pwState.submittedAt).TotalSeconds -ge 3.0){
+                    $freshPw=Probe $session
+                    $savePwBtn=Button $freshPw '^(save|change password|update|next|submit|l\u01b0u|\u0111\u1ed5i m\u1eadt kh\u1ea9u|ti\u1ebfp theo)$'
+                    if($savePwBtn){Click $session $savePwBtn;$pwState.submittedAt=[DateTime]::UtcNow;$pwState.saveClicks=$pwState.saveClicks+1}
                     Start-Sleep -Milliseconds 600;continue
                 }
                 Start-Sleep -Milliseconds 500;continue
@@ -1013,24 +1126,79 @@ try {
             Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n nh\u1eadp m\u1eadt kh\u1ea9u trong c\u1eeda s\u1ed5 Microsoft'))
             Start-Sleep -Milliseconds 500;continue
         }
-        if(Password-First $session $p $submitted $activePassword){
+        $microsoftProofPage=$url.Scheme -eq 'https' -and $url.Host -in @('login.live.com','account.live.com','account.microsoft.com','login.microsoftonline.com')
+        $mailProofChoices=@($p.buttons|Where-Object {$_.text -match '^send a code to\s+[^\s@]+@[^\s@]+$' -and -not $_.disabled -and -not $_.nestedAction})
+        $emailProofOnly=$microsoftProofPage -and -not $passwordInput -and -not $codeInput -and -not $autoAddRecoveryActive -and $mailProofChoices.Count -eq 1 -and @($p.inputs).Count -eq 0 -and $body -match 'almost there|verify it.s you|verify your identity'
+        $emailProofInProgress=$submitted.emailProofSelected -and $recoveryPrompt -and -not $passwordInput
+        $isInterruptAdd=($url.AbsolutePath -match '/interrupt/credentialaction|/proofs/add') -or ($body -match 'help protect your account|add an email so you can safely sign in|b.o v. t.i kho.n c.a b.n')
+        $alreadyPastPassword=(($isSecurityManagePage -or $isInterruptAdd -or ($body -match 'stay signed in') -or ($codeInput -and $recoverySession)) -and -not $passwordInput)
+        if(-not $emailProofInProgress -and -not $alreadyPastPassword -and (Password-First $session $p $submitted $activePassword $emailProofOnly)){
             if($script:passwordNeedsInspection){$deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)}
             continue
         }
         # Wait for Microsoft to leave the password form before recovery handling.
         if($passwordInput){Start-Sleep -Milliseconds 500;continue}
 
+        if($emailProofOnly -and (-not $recovery -or (Recovery-DestinationMatches $mailProofChoices[0].text $recovery))){
+            $proofKey=$url.AbsolutePath+'|'+$mailProofChoices[0].text
+            if(-not $recoverySteps.ContainsKey($proofKey)){
+                $point=Resolve-MailElement $session $mailProofChoices[0]
+                if($point){
+                    $recoverySteps[$proofKey]=$true
+                    $submitted.emailProofSelected=$true
+                    $null=$session.ClickPointAsync([double]$point.x,[double]$point.y).GetAwaiter().GetResult()
+                    Start-Sleep -Milliseconds 250
+                    $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
+                    Stage ([regex]::Unescape('\u0110\u00e3 ch\u1ecdn g\u1eedi m\u00e3 Microsoft. Ch\u1edd b\u1ea1n x\u00e1c nh\u1eadn email ho\u1eb7c nh\u1eadp m\u00e3 trong tr\u00ecnh duy\u1ec7t.'))
+                    continue
+                }
+            }
+        }
+        if($noSavedRecovery -and -not $passwordInput -and -not $autoAddRecoveryActive -and -not $doChangeRecovery -and -not $doChangePassword -and -not ($autoAddRecovery -and $isInterruptAdd -and -not $codeInput) -and $recoveryPrompt){
+            if(-not $submitted.waiting_for_unsupplied_recovery){
+                $submitted.waiting_for_unsupplied_recovery=$true
+                $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
+                $null=Cdp $session 'Page.bringToFront'
+                Raise-LoginWindow $browser $visibleLogin
+                Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n t\u1ef1 nh\u1eadp mail kh\u00f4i ph\u1ee5c ho\u1eb7c m\u00e3 x\u00e1c minh trong c\u1eeda s\u1ed5 Microsoft'))
+            }
+            Start-Sleep -Milliseconds 500
+            continue
+        }
+        $submitted.waiting_for_unsupplied_recovery=$false
+        if($manualRecoveryCode -and -not $passwordInput -and -not $autoAddRecoveryActive -and $codeInput -and $codeInput.id -notmatch 'proof-confirmation'){
+            if(-not $submitted.waiting_for_manual_code){
+                $submitted.waiting_for_manual_code=$true
+                $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
+                $null=Cdp $session 'Page.bringToFront'
+                Raise-LoginWindow $browser $visibleLogin
+            }
+            Stage ([regex]::Unescape('Ch\u1edd b\u1ea1n nh\u1eadp m\u00e3 x\u00e1c minh trong c\u1eeda s\u1ed5 Microsoft'))
+            Start-Sleep -Milliseconds 500;continue
+        }
+        $submitted.waiting_for_manual_code=$false
+
         if($doChangeRecovery -and -not $recoveryDone){
             $doneBtn=Button $p '^(done|looks good|ho.n t.t|xong|tr.ng .n|c. v. .n)$'
             if($doneBtn -and $url.AbsolutePath -match '/proofs/'){
                 Click $session $doneBtn;Start-Sleep -Milliseconds 500;continue
             }
-            $isManageScreen=($url.Host -match 'account\.live\.com|account\.microsoft\.com') -and ($url.AbsolutePath -match '/proofs/manage') -and (-not $codeInput) -and ($body -notmatch 'verify your identity|send a code to|enter your security code')
+            $hasManageHeading=$body -match 'ways to prove who you are|manage sign-in and verification|change password|two-step verification'
+            $isManageScreen=($url.Host -match 'account\.live\.com|account\.microsoft\.com') -and ($url.AbsolutePath -match '/proofs/manage') -and (-not $codeInput) -and ($hasManageHeading -or ($body -notmatch 'verify your identity|send a code to|enter your security code'))
             if($isManageScreen){
-                if($body -match [regex]::Escape($newRecovery.ToLowerInvariant())){$rcState.addedNew=$true}
+                if(($body -match [regex]::Escape($newRecovery.ToLowerInvariant())) -or (Recovery-DestinationMatches ([string]$p.body) $newRecovery) -or ($rcState.switchedToNew -and $submitted.code)){$rcState.addedNew=$true}
+                if(-not $rcState.addedNew -and $rcState.checkedExpand -lt 6){
+                    $didExp=Evaluate $session 'JSON.stringify((()=>{const e=[...document.querySelectorAll("[id^=Email] [aria-expanded=false]")].find(x=>{const r=x.getBoundingClientRect();return r.width>0&&r.height>0});if(!e)return false;e.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});e.click();return true})())'
+                    if($didExp -eq $true){
+                        $rcState.checkedExpand=$rcState.checkedExpand+1
+                        Start-Sleep -Milliseconds 450;continue
+                    }
+                    $rcState.checkedExpand=6
+                }
                 if(-not $rcState.addedNew){
                     $addMethodBtn=Button $p '(add a new way to sign in or verify|add security info|th.m c.ch m.i|th.m th.ng tin b.o m.t)'
-                    if($addMethodBtn){
+                    if($addMethodBtn -and $rcState.addBtnClicks -lt 2){
+                        $rcState.addBtnClicks=$rcState.addBtnClicks+1
                         Stage ([regex]::Unescape('\u0110ang m\u1edf trang th\u00eam mail kh\u00f4i ph\u1ee5c m\u1edbi'))
                         Click $session $addMethodBtn;Start-Sleep -Milliseconds 700;continue
                     }elseif(-not $rcState.navigatedAdd){
@@ -1040,15 +1208,21 @@ try {
                         Start-Sleep -Milliseconds 800;continue
                     }
                 }else{
-                    $hasOldOnPage=$oldRecovery -and ($oldRecovery.ToLowerInvariant() -ne $newRecovery.ToLowerInvariant()) -and (($body -match [regex]::Escape($oldRecovery.ToLowerInvariant())) -or (Recovery-DestinationMatches ([string]$p.body) $oldRecovery))
-                    if($hasOldOnPage -and $rcState.removeClicks -lt 5){
-                        if(([DateTime]::UtcNow-$rcState.lastAction).TotalSeconds -ge 1.2){
+                    if($rcState.removeClicks -lt 20 -and $rcState.noneCount -lt 2){
+                        if(([DateTime]::UtcNow-$rcState.lastAction).TotalSeconds -ge 0.9){
                             $rmRes=Remove-OldRecoveryProof $session $oldRecovery $newRecovery
                             $rcState.lastAction=[DateTime]::UtcNow
-                            $rcState.removeClicks=$rcState.removeClicks+1
-                            Stage ([regex]::Unescape('\u0110ang g\u1ee1 mail kh\u00f4i ph\u1ee5c c\u0169 (')+$oldRecovery+')')
+                            if($rmRes -eq 'none'){
+                                $rcState.noneCount=$rcState.noneCount+1
+                            }else{
+                                $rcState.noneCount=0
+                                if($rmRes -eq 'checked_ack'){Start-Sleep -Milliseconds 400}
+                                elseif($rmRes -eq 'confirmed'){Start-Sleep -Milliseconds 1500}
+                                if($rmRes -in @('clicked_remove','checked_ack','confirmed')){$rcState.removeClicks=$rcState.removeClicks+1}
+                            }
+                            Stage ([regex]::Unescape('\u0110ang ki\u1ec3m tra v\u00e0 g\u1ee1 mail kh\u00f4i ph\u1ee5c c\u0169 [')+$rmRes+']')
                         }
-                        Start-Sleep -Milliseconds 700;continue
+                        Start-Sleep -Milliseconds 500;continue
                     }
                     $recovery=$newRecovery;$recoveryDone=$true
                     if(-not $doChangePassword){$ok=$true;break}
@@ -1077,12 +1251,29 @@ try {
                     foreach($record in @(Recovery-Records $recoverySession $newRecovery.Split('@')[0])){$baseline[[string]$record.id]=$true}
                     $codeRequested=Recovery-RequestTime $recoverySession
                     Fill $session $newMailInput $newRecovery
+                    Start-Sleep -Milliseconds 300
+                    $freshAdd=Probe $session
+                    $freshNext=Button $freshAdd '^(next|send code|ti.p theo|g.i m.|continue|verify|save|l.u)$'
                     Stage ([regex]::Unescape('\u0110ang g\u1eedi y\u00eau c\u1ea7u m\u00e3 x\u00e1c minh t\u1edbi ')+$newRecovery)
-                    Click $session $next;Start-Sleep -Milliseconds 800;continue
+                    Click $session $(if($freshNext){$freshNext}else{$next})
+                    $rcState.nextClicks=1
+                    $rcState.nextClickedAt=[DateTime]::UtcNow
+                    Start-Sleep -Milliseconds 800;continue
+                }elseif($newMailInput -and $rcState.switchedToNew -and $rcState.nextClicks -lt 5 -and ([DateTime]::UtcNow-$rcState.nextClickedAt).TotalSeconds -ge 2.5){
+                    $retryBtn=Button $p '^(next|send code|ti.p theo|g.i m.|continue|verify|save|l.u)$'
+                    if($retryBtn){Click $session $retryBtn}
+                    if($rcState.nextClicks -ge 2){
+                        $null=Resolve-MailElement $session $newMailInput $true
+                        $null=Cdp $session 'Input.dispatchKeyEvent' @{type='keyDown';key='Enter';code='Enter';windowsVirtualKeyCode=13}
+                        $null=Cdp $session 'Input.dispatchKeyEvent' @{type='keyUp';key='Enter';code='Enter';windowsVirtualKeyCode=13}
+                    }
+                    $rcState.nextClicks=$rcState.nextClicks+1
+                    $rcState.nextClickedAt=[DateTime]::UtcNow
+                    Stage ([regex]::Unescape('\u0110ang b\u1ea5m Next g\u1eedi m\u00e3 x\u00e1c minh t\u1edbi ')+$newRecovery)
+                    Start-Sleep -Milliseconds 800;continue
                 }
             }
         }
-        $isInterruptAdd=($url.AbsolutePath -match '/interrupt/credentialaction|/proofs/add') -or ($body -match 'help protect your account|add an email so you can safely sign in|b.o v. t.i kho.n c.a b.n')
         if(-not $doChangeRecovery -and -not $doChangePassword -and $autoAddRecovery -and $isInterruptAdd -and -not $codeInput){
             $addEmailBtn=Button $p '^(add email|th.m email|add an email|add a new way to sign in or verify)$'
             $addMailInput=@($p.inputs|Where-Object {$_.type -in @('email','text') -and $_.id -notmatch 'otc|code|proof-confirmation'}|Select-Object -First 1)[0]
@@ -1104,8 +1295,26 @@ try {
                 foreach($record in @(Recovery-Records $recoverySession $autoAddRecovery.Split('@')[0])){$baseline[[string]$record.id]=$true}
                 $codeRequested=Recovery-RequestTime $recoverySession
                 Fill $session $addMailInput $autoAddRecovery
+                Start-Sleep -Milliseconds 300
+                $freshInt=Probe $session
+                $freshSubmit=Button $freshInt '^(next|send code|ti.p theo|g.i m.|continue|verify|save|l.u)$'
                 Stage ([regex]::Unescape('\u0110\u00e3 \u0111i\u1ec1n mail KP (')+$autoAddRecovery+([regex]::Unescape(') v\u00e0 y\u00eau c\u1ea7u m\u00e3 x\u00e1c minh')))
-                Click $session $submitAddBtn;Start-Sleep -Milliseconds 800;continue
+                Click $session $(if($freshSubmit){$freshSubmit}else{$submitAddBtn})
+                $autoAddClicks=1
+                $autoAddClickedAt=[DateTime]::UtcNow
+                Start-Sleep -Milliseconds 800;continue
+            }elseif($addMailInput -and $autoAddSubmitted -and $autoAddClicks -lt 5 -and ([DateTime]::UtcNow-$autoAddClickedAt).TotalSeconds -ge 2.5){
+                $retryAddBtn=Button $p '^(next|send code|ti.p theo|g.i m.|continue|verify|save|l.u)$'
+                if($retryAddBtn){Click $session $retryAddBtn}
+                if($autoAddClicks -ge 2){
+                    $null=Resolve-MailElement $session $addMailInput $true
+                    $null=Cdp $session 'Input.dispatchKeyEvent' @{type='keyDown';key='Enter';code='Enter';windowsVirtualKeyCode=13}
+                    $null=Cdp $session 'Input.dispatchKeyEvent' @{type='keyUp';key='Enter';code='Enter';windowsVirtualKeyCode=13}
+                }
+                $autoAddClicks=$autoAddClicks+1
+                $autoAddClickedAt=[DateTime]::UtcNow
+                Stage ([regex]::Unescape('\u0110ang b\u1ea5m Next g\u1eedi m\u00e3 x\u00e1c minh t\u1edbi ')+$autoAddRecovery)
+                Start-Sleep -Milliseconds 800;continue
             }
         }
         $sendCode=Button $p '(send.*code|email.*code|g.i m.)'
@@ -1145,7 +1354,7 @@ try {
             Click $recoverySession (Button $rp 'Get Email|Refresh')
             Start-Sleep -Seconds 2
             foreach($record in @(Recovery-Records $recoverySession $recovery.Split('@')[0])){
-                if([double]$record.createdAt -lt ([DateTimeOffset]$codeRequested).ToUnixTimeSeconds()-5){$baseline[[string]$record.id]=$true}
+                if((Recovery-ReceivedEpoch $record) -lt ([DateTimeOffset]$codeRequested).ToUnixTimeSeconds()-5){$baseline[[string]$record.id]=$true}
             }
             $null=Cdp $session 'Page.bringToFront'
             continue
@@ -1167,14 +1376,37 @@ try {
             Click $session $sendCode;$recoverySteps[$recoveryStep]=$true;Stage ([regex]::Unescape('\u0110ang ch\u1edd m\u00e3 Microsoft m\u1edbi g\u1eedi t\u1edbi mail kh\u00f4i ph\u1ee5c'));continue
         }
         if($codeInput -and $recoverySession -and -not $submitted.code -and ([DateTime]::UtcNow-$lastRecovery).TotalSeconds -ge 4){
-            $rp=Probe $recoverySession;Click $recoverySession (Button $rp 'Get Email|Refresh');Start-Sleep -Milliseconds 600
+            $lastRecovery=[DateTime]::UtcNow
             $records=@(Recovery-Records $recoverySession $recovery.Split('@')[0])
-            $candidates=@(Newest-RecoveryRecord $records $baseline $codeRequested ([bool]$submitted.password -and -not $rcState.switchedToNew -and -not $autoAddRecoveryActive))
+            if(-not $submitted.recoveryInboxShown){
+                Show-RecoveryInbox $recoverySession
+                $submitted.recoveryInboxShown=$true
+            }
+            # Microsoft can send a single-use sign-in message even after a
+            # password submission. Keep the stricter filter on security pages.
+            $isSignInCode=$url.Host -in @('login.live.com','login.microsoftonline.com') -and -not $doChangePassword -and -not $doChangeRecovery
+            $securityOnly=[bool]$submitted.password -and -not $isSignInCode -and -not $rcState.switchedToNew -and -not $autoAddRecoveryActive
+            if(-not $submitted.triedMessageIds){$submitted.triedMessageIds=@{}}
+            $candidates=@(Newest-RecoveryRecord $records $baseline $codeRequested $securityOnly)
+            $since=([DateTimeOffset]$codeRequested).ToUnixTimeSeconds()
+            $nowSrvEpoch=([DateTimeOffset](Recovery-RequestTime $recoverySession)).ToUnixTimeSeconds()
+            if(-not $candidates.Count -and (([DateTime]::UtcNow-$codeRequested).TotalSeconds -ge 12 -or ($nowSrvEpoch-$since) -ge 12)){
+                $recent=@($records|Where-Object {
+                    (Is-RecoveryMessage $_) -and (-not $securityOnly -or [string]$_.subject -notmatch 'single[- ]use code') -and $_.id -and -not $submitted.triedMessageIds.ContainsKey([string]$_.id) -and (Recovery-ReceivedEpoch $_) -ge ($since-900)
+                }|Sort-Object {Recovery-ReceivedEpoch $_} -Descending|Select-Object -First 1)
+                if($recent.Count){
+                    $candidates=$recent
+                    Stage ([regex]::Unescape('Kh\u00f4ng th\u1ea5y th\u01b0 m\u1edbi sau 12s; \u0111ang th\u1eed m\u00e3 Microsoft g\u1ea7n nh\u1ea5t trong h\u1ed9p th\u01b0'))
+                }
+            }
             if(-not $candidates.Count){
-                Stage ([regex]::Unescape('\u0110ang ch\u1edd th\u01b0 m\u00e3 b\u1ea3o m\u1eadt m\u1edbi sau m\u1eadt kh\u1ea9u; b\u1ecf qua m\u00e3 \u0111\u0103ng nh\u1eadp m\u1ed9t l\u1ea7n c\u0169')+'; '+[string]$records.Count+([regex]::Unescape(' th\u01b0 \u0111\u00e3 \u0111\u1ecdc t\u1eeb h\u1ed9p th\u01b0 KP')))
+                $recognized=@($records|Where-Object {Is-RecoveryMessage $_})
+                $oldCount=@($recognized|Where-Object {$baseline.ContainsKey([string]$_.id) -or (Recovery-ReceivedEpoch $_) -lt ($since-2)}).Count
+                $details="$($records.Count) th\u01b0; $($records.Count-$recognized.Count) kh\u00f4ng kh\u1edbp d\u1ea1ng; $oldCount c\u0169 ho\u1eb7c sai th\u1eddi gian"
+                Stage ([regex]::Unescape('Ch\u1edd th\u01b0 Microsoft hi\u1ec7n t\u1ea1i: '+$details))
             }
             foreach($record in $candidates){
-                $received=[DateTimeOffset]::FromUnixTimeSeconds([long]$record.createdAt).UtcDateTime
+                $received=[DateTimeOffset]::FromUnixTimeSeconds((Recovery-ReceivedEpoch $record)).UtcDateTime
                 Stage (([regex]::Unescape('\u0110ang \u0111\u1ecdc th\u01b0 Microsoft m\u1edbi nh\u1ea5t \u0111\u1ebfn l\u00fac '))+(Recovery-Time $received)+([regex]::Unescape('; y\u00eau c\u1ea7u m\u00e3 l\u00fac '))+(Recovery-Time $codeRequested))
                 Stage (([regex]::Unescape('\u0110ang \u0111\u1ecdc ti\u00eau \u0111\u1ec1 th\u01b0: '))+[string]$record.subject)
                 $code=''
@@ -1184,6 +1416,7 @@ try {
                 }catch{}
                 if($code -and (Submit-RecoveryCode $session $p $code)){
                     $baseline[[string]$record.id]=$true
+                    $submitted.triedMessageIds[[string]$record.id]=$true
                     $submitted.code=$true;Stage ([regex]::Unescape('\u0110\u00e3 nh\u1eadp m\u00e3 t\u1eeb th\u01b0 m\u1edbi nh\u1ea5t; \u0111ang ch\u1edd Microsoft x\u00e1c minh'))
                     $null=Cdp $session 'Page.bringToFront'
                     break
@@ -1191,7 +1424,7 @@ try {
                 $cache=Update-RecoveryCache $recoverySession
                 $messageId=[string]$record.id
                 if(-not $cache.messages.ContainsKey($messageId)){
-                    $button=Button $rp ([regex]::Escape([string]$record.subject))
+                    $button=Button (Probe $recoverySession) ('^'+[regex]::Escape([string]$record.subject)+'$')
                     if(-not $button){$button=Recovery-Item $recoverySession ([string]$record.subject)}
                     Click $recoverySession $button
                     $messageDeadline=[DateTime]::UtcNow.AddSeconds(6)
@@ -1203,6 +1436,7 @@ try {
                 $code=if($cache.messages.ContainsKey($messageId)){Extract-RecoveryCode $cache.messages[$messageId]}else{''}
                 if($code -and (Submit-RecoveryCode $session $p $code)){
                     $baseline[[string]$record.id]=$true
+                    $submitted.triedMessageIds[[string]$record.id]=$true
                     $submitted.code=$true;Stage ([regex]::Unescape('\u0110\u00e3 nh\u1eadp m\u00e3 t\u1eeb th\u01b0 m\u1edbi nh\u1ea5t; \u0111ang ch\u1edd Microsoft x\u00e1c minh'))
                     $null=Cdp $session 'Page.bringToFront'
                     break
@@ -1214,10 +1448,6 @@ try {
             $stayYes=Button $p '^(yes|c.|stay signed in)$'
             Click $session $(if($stayYes){$stayYes}else{Button $p '^(no|kh.ng)$'})
             Start-Sleep -Milliseconds 400;continue
-        }
-        if($body -match 'let this app access|permissions requested|cho ph.p .ng d.ng'){
-            if($body -match 'send mail as|delete mail'){throw 'Consent exceeds Mail.Read'}
-            Click $session (Button $p '^(accept|yes|ch.p nh.n|c.)$');Stage ([regex]::Unescape('\u0110ang x\u00e1c nh\u1eadn quy\u1ec1n OAuth ch\u1ec9 \u0111\u1ecdc th\u01b0'));continue
         }
         Stage ([regex]::Unescape('\u0110ang ch\u1edd Microsoft; ki\u1ec3m tra c\u1eeda s\u1ed5 tr\u00ecnh duy\u1ec7t tr\u00ean m\u00e1y kh\u00e1ch n\u1ebfu c\u1ea7n x\u00e1c minh th\u00eam'))
         Start-Sleep -Milliseconds 500
@@ -1243,7 +1473,7 @@ finally {
     }
 }
 $resultPath=Join-Path $workerRoot ('result-'+$job.id+'.bin')
-$finalRecovery=if($doChangeRecovery -and -not $recoveryDone){$oldRecovery}else{$recovery}
+$finalRecovery=if($doChangeRecovery -and -not $recoveryDone){$oldRecovery}elseif(-not $recovery -and $discoveredRecovery){$discoveredRecovery}else{$recovery}
 $resultBody=@{job_id=$job.id;lease=$job.lease;kind='result';ok=$ok;refresh_token=$refresh;authorized_email=$authorizedEmail;recovery_email=$finalRecovery;discovered_recovery_email=$discoveredRecovery;recovery_changed=$recoveryDone;password_changed=$passwordChanged;failure_code=$failureCode;failure_line=$failureLine;failure_type=$failureType;browser_exit=$browserExit;native_error=$nativeError}
 Write-Protected $resultPath $resultBody
 for($attempt=0;$attempt -lt 3;$attempt++){
