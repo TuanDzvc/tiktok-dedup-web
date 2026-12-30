@@ -863,15 +863,15 @@
                                 </div>
 
                                 <!-- Row 2: Search (Left) + Delete/Cache Checkboxes & Số luồng upload on same row (Right) -->
-                                <div class="flex flex-wrap items-center justify-between gap-2">
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <span class="text-[13px] font-extrabold text-white">Danh sách tài khoản</span>
-                                        <div class="inline-flex items-center rounded-lg bg-[#14121d] border border-[#44383a] p-0.5 text-[11px] font-bold">
-                                            <button type="button" id="tfDashViewTable" class="px-2 py-0.5 rounded-md transition cursor-pointer flex items-center gap-1"><i class="fa-solid fa-table-list text-[10px]"></i><span>Bảng</span></button>
-                                            <button type="button" id="tfDashViewMobile" class="px-2 py-0.5 rounded-md transition cursor-pointer flex items-center gap-1"><i class="fa-solid fa-mobile-screen-button text-[10px]"></i><span>Mobile</span></button>
+                                <div class="flex flex-wrap xl:flex-nowrap items-center justify-between gap-1.5">
+                                    <div class="flex flex-wrap xl:flex-nowrap items-center gap-1.5 min-w-0">
+                                        <span class="text-[12px] font-extrabold text-white whitespace-nowrap">Danh sách tài khoản</span>
+                                        <div class="inline-flex items-center rounded-lg bg-[#14121d] border border-[#44383a] p-0.5 text-[10.5px] font-bold">
+                                            <button type="button" id="tfDashViewTable" class="px-1.5 py-0.5 rounded-md transition cursor-pointer flex items-center gap-1"><i class="fa-solid fa-table-list text-[10px]"></i><span>Bảng</span></button>
+                                            <button type="button" id="tfDashViewMobile" class="px-1.5 py-0.5 rounded-md transition cursor-pointer flex items-center gap-1"><i class="fa-solid fa-mobile-screen-button text-[10px]"></i><span>Mobile</span></button>
                                         </div>
-                                        <input id="tfDashSearch" type="search" placeholder="Tìm kênh, profile hoặc folder..." class="w-56 rounded-lg bg-[#14121d] border border-[#44383a] px-2.5 py-1 text-xs text-white placeholder-slate-400 outline-none focus:border-orange-400" />
-                                        <div id="tfAutoReloadWrap" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-500/60 px-2 py-0.5 text-[11px] font-bold text-white shadow-sm whitespace-nowrap transition" style="background:linear-gradient(135deg,#334155,#1e293b);">
+                                        <input id="tfDashSearch" type="search" placeholder="Tìm kênh, folder..." class="w-36 2xl:w-44 rounded-lg bg-[#14121d] border border-[#44383a] px-2 py-0.5 text-[11px] text-white placeholder-slate-400 outline-none focus:border-orange-400" />
+                                        <div id="tfAutoReloadWrap" class="inline-flex items-center gap-1 rounded-lg border border-slate-500/60 px-1.5 py-0.5 text-[10.5px] font-bold text-white shadow-sm whitespace-nowrap transition" style="background:linear-gradient(135deg,#334155,#1e293b);">
                                             <input type="checkbox" id="tfAutoReloadChk" class="accent-emerald-400 w-3.5 h-3.5 cursor-pointer outline-none" />
                                             <button type="button" id="tfAutoReloadBtn" class="inline-flex items-center gap-1 py-0.5 text-white hover:brightness-110 cursor-pointer outline-none">
                                                 <i id="tfAutoReloadIcon" class="fa-solid fa-arrows-rotate text-[10px] text-cyan-200"></i>
@@ -879,30 +879,30 @@
                                                 <span id="tfAutoReloadLbl" class="font-extrabold text-amber-200">30p</span>
                                                 <i class="fa-solid fa-chevron-down text-[9px] text-white/85"></i>
                                             </button>
-                                            <button type="button" id="tfAutoReloadStatus" class="ml-0.5 px-1.5 py-0.5 rounded-md bg-black/30 hover:bg-black/45 font-mono text-[10.5px] text-slate-200 hover:text-white cursor-pointer transition">Tắt</button>
+                                            <button type="button" id="tfAutoReloadStatus" class="ml-0.5 px-1.5 py-0.5 rounded-md bg-black/30 hover:bg-black/45 font-mono text-[10px] text-slate-200 hover:text-white cursor-pointer transition">Tắt</button>
                                         </div>
-                                        <span id="tfDashSelectedInfo" class="hidden text-[11px] font-bold text-orange-300"></span>
+                                        <span id="tfDashSelectedInfo" class="hidden text-[11px] font-bold text-orange-300 whitespace-nowrap"></span>
                                     </div>
-                                     <div id="tfDashOptionsSlot" class="ml-auto min-w-0"><div id="tfFolderUploadOptions" class="flex flex-wrap items-center justify-end gap-2">
-                                        <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161522] border border-slate-700 text-[11.5px] font-medium text-slate-200 cursor-pointer whitespace-nowrap">
+                                     <div id="tfDashOptionsSlot" class="ml-auto min-w-0 shrink-0"><div id="tfFolderUploadOptions" class="flex flex-wrap xl:flex-nowrap items-center justify-end gap-1.5">
+                                        <label title="Xóa video sau khi đăng" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-700 text-[11px] font-medium text-slate-200 cursor-pointer whitespace-nowrap">
                                             <input type="checkbox" id="tfChkDeleteAfter" class="accent-blue-500" />
-                                            <span>Xóa video sau khi đăng</span>
+                                            <span>Xóa sau đăng</span>
                                         </label>
-                                        <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161522] border border-slate-700 text-[11.5px] font-medium text-slate-200 cursor-pointer whitespace-nowrap">
+                                        <label title="Tối ưu cache sau khi hoàn tất kênh" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-700 text-[11px] font-medium text-slate-200 cursor-pointer whitespace-nowrap">
                                             <input type="checkbox" id="tfChkOptimizeCache" class="accent-blue-500" />
-                                            <span>Tối ưu cache sau khi hoàn tất kênh</span>
+                                            <span>Tối ưu cache</span>
                                         </label>
-                                        <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#10221d] border border-emerald-500/50 text-[11.5px] font-bold text-emerald-300 cursor-pointer whitespace-nowrap">
+                                        <label title="Upload qua Mobile API" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#10221d] border border-emerald-500/50 text-[11px] font-bold text-emerald-300 cursor-pointer whitespace-nowrap">
                                             <input type="checkbox" id="tfChkMobileApiUpload" class="accent-emerald-500" />
-                                            <span>⚡ Upload qua Mobile API</span>
+                                            <span>⚡ Mobile API</span>
                                         </label>
-                                        <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161522] border border-sky-500/45 text-[11.5px] font-semibold text-sky-200 cursor-pointer whitespace-nowrap">
+                                        <label title="Hiện trình duyệt khi login/upload" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-sky-500/45 text-[11px] font-semibold text-sky-200 cursor-pointer whitespace-nowrap">
                                             <input type="checkbox" id="tfChkVisibleBrowser" class="accent-sky-400" />
-                                            <span>Hiện trình duyệt khi login/upload</span>
+                                            <span>Hiện trình duyệt</span>
                                         </label>
-                                        <div class="flex items-center gap-1.5">
-                                            <span class="text-xs font-semibold text-slate-200 whitespace-nowrap">Số luồng upload:</span>
-                                            <button type="button" id="tfSelParallelBtn" data-val="4" class="inline-flex items-center justify-between gap-2 rounded-lg bg-gradient-to-r from-[#6366f1] to-[#ea580c] border border-indigo-300/70 px-3 py-1 text-xs font-semibold text-white hover:brightness-110 transition cursor-pointer min-w-[92px]">
+                                        <div class="flex items-center gap-1">
+                                            <span title="Số luồng upload" class="text-[11px] font-semibold text-slate-200 whitespace-nowrap">Luồng:</span>
+                                            <button type="button" id="tfSelParallelBtn" data-val="4" class="inline-flex items-center justify-between gap-1.5 rounded-lg bg-gradient-to-r from-[#6366f1] to-[#ea580c] border border-indigo-300/70 px-2 py-0.5 text-[11px] font-semibold text-white hover:brightness-110 transition cursor-pointer min-w-[74px]">
                                                 <span id="tfSelParallelText">4 luồng</span>
                                                 <i class="fa-solid fa-chevron-down text-[10px] text-white/90"></i>
                                             </button>
