@@ -22,7 +22,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-ONLINE_TTL_SECONDS = 35.0
+ONLINE_TTL_SECONDS = 75.0
 MAX_PENDING_COMMANDS = 100
 
 

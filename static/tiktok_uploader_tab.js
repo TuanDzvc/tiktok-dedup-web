@@ -50,18 +50,31 @@
     let selectedAgentId = '';
     let agentSelectedManually = false;
     const channelRouteEdits = new Map();
+    const channelFolderEdits = new Map();
     const uploadSettingEdits = new Map();
+    const openingBrowsers = new Map();
+    const optimisticStartingChannels = new Map();
     const uploadCheckboxes = {
         delete_after_upload: ['tfChkDeleteAfter', 'tfMonChkDeleteAfter'],
-        open_folder_upload_monitor: ['tfChkOpenFolderMonitor'],
         cleanup_cache_after_finish: ['tfChkOptimizeCache', 'tfMonChkAutoCache'],
+        upload_via_mobile_api: ['tfChkMobileApiUpload'],
+        visible_browser: ['tfChkVisibleBrowser'],
     };
 
-    function folderMonitorEnabled(snap = latestState?.snapshot) {
-        if (uploadSettingEdits.has('open_folder_upload_monitor')) return uploadSettingEdits.get('open_folder_upload_monitor').value;
-        const saved = snap?.run_settings?.open_folder_upload_monitor;
-        if (typeof saved === 'boolean') return saved;
-        return localStorage.getItem('tf_open_folder_upload_monitor:' + workspaceOwner) !== 'false';
+    function mobileApiUploadEnabled(snap = latestState?.snapshot) {
+        if (uploadSettingEdits.has('upload_via_mobile_api')) return Boolean(uploadSettingEdits.get('upload_via_mobile_api').value);
+        const el = byId('tfChkMobileApiUpload');
+        if (el) return Boolean(el.checked);
+        return Boolean(snap?.run_settings?.upload_via_mobile_api);
+    }
+    function visibleBrowserEnabled(snap = latestState?.snapshot) {
+        if (uploadSettingEdits.has('visible_browser')) return Boolean(uploadSettingEdits.get('visible_browser').value);
+        const el = byId('tfChkVisibleBrowser');
+        if (el) return Boolean(el.checked);
+        return Boolean(snap?.run_settings?.visible_browser);
+    }
+    function folderMonitorEnabled() {
+        return false;
     }
     let monitorDrawerOpen = false;
     let logChannelFilter = 'all';
@@ -133,7 +146,7 @@
         return { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json', ...extra };
     }
 
-    function toast(msg, kind = 'info') {
+    function toast(msg, kind = 'info', isHtml = false) {
         const el = byId('tfToast');
         if (!el) return;
         const cls = {
@@ -142,8 +155,9 @@
             warn: 'border-amber-500/70 bg-[#2e1f0a] text-amber-100',
             error: 'border-rose-500/70 bg-[#320d17] text-rose-100',
         };
-        el.className = `fixed bottom-5 left-1/2 -translate-x-1/2 z-[150] px-4 py-2.5 rounded-xl border text-xs font-extrabold shadow-2xl transition ${cls[kind] || cls.info}`;
-        el.textContent = msg;
+        el.className = `fixed bottom-5 left-1/2 -translate-x-1/2 z-[150] px-4 py-2.5 rounded-xl border text-xs font-extrabold shadow-2xl transition ${isHtml ? 'inline-flex items-center gap-1.5 flex-wrap' : ''} ${cls[kind] || cls.info}`;
+        if (isHtml) el.innerHTML = msg;
+        else el.textContent = msg;
         el.classList.remove('hidden');
         clearTimeout(el._t);
         el._t = setTimeout(() => el.classList.add('hidden'), 4200);
@@ -239,6 +253,41 @@
                 transition: background-color .14s, border-color .14s, box-shadow .14s, color .14s, transform .1s;
             }
             #tiktokUploaderWorkspace .tf-btn:hover { filter: brightness(1.12); }
+            @keyframes tfTabPulseGlow {
+                0%, 100% {
+                    box-shadow: 0 0 0 2px rgba(255,255,255,0.95), 0 0 12px 2px var(--tf-tab-glow, rgba(56,189,248,0.85));
+                    border-color: #ffffff;
+                }
+                50% {
+                    box-shadow: 0 0 0 2px rgba(253,224,71,0.9), 0 0 20px 5px var(--tf-tab-glow, rgba(56,189,248,1));
+                    border-color: #fde047;
+                }
+            }
+            .tf-not-tab-active {
+                animation: tfTabPulseGlow 1.35s ease-in-out infinite;
+                transform: translateY(-1px) scale(1.03);
+                position: relative;
+                z-index: 2;
+            }
+            #tfPvGrid {
+                scrollbar-gutter: stable;
+                scrollbar-width: auto;
+                scrollbar-color: rgba(167, 139, 250, 0.65) transparent;
+            }
+            #tfPvGrid::-webkit-scrollbar {
+                width: 6px;
+                height: 6px;
+            }
+            #tfPvGrid::-webkit-scrollbar-track {
+                background: transparent !important;
+            }
+            #tfPvGrid::-webkit-scrollbar-thumb {
+                background: rgba(167, 139, 250, 0.55) !important;
+                border-radius: 9999px;
+            }
+            #tfPvGrid::-webkit-scrollbar-thumb:hover {
+                background: rgba(196, 181, 253, 0.9) !important;
+            }
             #tfAssignFolderForm button:enabled:hover {
                 filter: brightness(1.28) saturate(1.12);
                 border-color: rgba(255,255,255,.62);
@@ -379,8 +428,8 @@
             #tfDupGroupBoard .tt-cg-name { display:block; min-height:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
             #tfDupGroupBoard .tt-cg-avatar { position:relative; width:36px; height:36px; }
             #tfDupGroupBoard .tt-cg-avatar img { position:absolute; inset:0; }
-            #tiktokUploaderWorkspace:has(#tfPageCheckDup:not(.hidden)) :is(#tfTopPiaBtn,#tfTopLoginBtn,#tfTopRunGroupBtn) { display:none; }
-            #tiktokUploaderWorkspace.tf-awaiting-snapshot :is([id^="tfPage"],#tfSummaryCards,#tfSidebarHardware,#tfSidebarRunCnt,#tuNavActiveBadge,#tfTopPiaBtn,#tfTopLoginBtn,#tfTopRunGroupBtn) { display:none; }
+            #tiktokUploaderWorkspace:has(#tfPageCheckDup:not(.hidden)) :is(#tfTopPiaBtn,#tfCheckOrbitaIp,#tfTopLoginBtn,#tfTopRunGroupBtn) { display:none; }
+            #tiktokUploaderWorkspace.tf-awaiting-snapshot :is([id^="tfPage"],#tfSummaryCards,#tfSidebarHardware,#tfSidebarRunCnt,#tuNavActiveBadge,#tfTopPiaBtn,#tfCheckOrbitaIp,#tfTopLoginBtn,#tfTopRunGroupBtn) { display:none; }
             html:has(#cgChannelDetailModal:not(.hidden)) { overflow:hidden; }
             #cgChannelDetailContent .tt-cg-modal-scroll { overscroll-behavior:contain; }
             #tfCustomDropdownMenu:has([data-tf-select-option]) { max-width:calc(100vw - 16px); overscroll-behavior:contain; }
@@ -406,10 +455,18 @@
             #tiktokUploaderWorkspace .tf-table tbody tr:nth-child(even) { background: rgba(255,255,255,0.018); }
             #tiktokUploaderWorkspace .tf-table tbody tr:hover { background: rgba(56,189,248,0.09); }
             #tiktokUploaderWorkspace .tf-table tbody tr.tf-row-selected { background: rgba(249,115,22,0.22) !important; }
+            #tfDashMobileGrid [data-tf-mob-card]:has([data-tf-mob-chk]:checked) {
+                border-color: rgba(255, 255, 255, 0.92) !important;
+                box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4), 0 8px 20px rgba(6, 182, 212, 0.25);
+            }
             #tiktokUploaderWorkspace #tfDashTbody tr { height: 52px; user-select: none; }
+            #tiktokUploaderWorkspace #tfDashTable.tf-dash-merged { width: max-content; min-width: 100%; }
+            #tiktokUploaderWorkspace #tfDashTable.tf-dash-merged #tfDashTbody tr { height: 56px; }
             #tiktokUploaderWorkspace #tfDashTbody [data-tf-folder-input] { user-select: text; }
             :is(
                 #tfDashTbody .tf-row-actions > button,
+                #tfDashMobileGrid .tf-mob-actions > button,
+                #tfMobYtCfgModal .tf-mob-yt-acts > button,
                 #tfTopPiaBtn, #tfTopLoginBtn, #tfTopRunGroupBtn,
                 #tfDashGroupBtn, #tfAccountTools > button, #tfSelParallelBtn,
                 #tfPageDashboard button:is([data-tf-act="manage_groups"], [data-tf-act="assign_group"], [data-tf-act="assign_folder"], [data-tf-act="manage_proxy"]),
@@ -618,11 +675,11 @@
                     <div id="tfTopbarStudioTabsSlot" class="hidden items-center justify-center flex-shrink-0"></div>
 
                     <div class="flex flex-wrap items-center gap-2">
-                        <button type="button" id="tfTopPiaBtn" class="h-[40px] min-w-[156px] px-3.5 rounded-xl bg-gradient-to-r from-[#2563eb] to-[#1d4ed8] border border-sky-300/60 text-white flex items-center justify-center gap-2 shadow-md hover:brightness-110 transition">
+                        <button type="button" id="tfTopPiaBtn" disabled class="h-[40px] min-w-[156px] px-3.5 rounded-xl bg-gradient-to-r from-[#2563eb] to-[#1d4ed8] border border-sky-300/60 text-white flex items-center justify-center gap-2 shadow-md enabled:hover:brightness-110 disabled:cursor-default transition">
                             <span class="w-5 h-5 rounded-md bg-emerald-500/25 border border-emerald-400/60 flex items-center justify-center text-emerald-300 text-xs shrink-0"><i class="fa-solid fa-lock"></i></span>
                             <div class="text-left leading-tight">
-                                <div class="text-[11px] font-extrabold">PIA/SOCKS5</div>
-                                <div id="tfTopPiaSub" class="text-[10px] text-sky-100 font-semibold">Sẵn sàng</div>
+                                <div class="text-[11px] font-extrabold">Tách PIA</div>
+                                <div id="tfTopPiaSub" class="text-[10px] text-sky-100 font-semibold">Chưa tách</div>
                             </div>
                         </button>
                         <button type="button" id="tfTopLoginBtn" class="h-[40px] min-w-[156px] px-3.5 rounded-xl bg-gradient-to-r from-[#3b82f6] to-[#6366f1] border border-indigo-300/60 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md hover:brightness-110 transition">
@@ -794,6 +851,7 @@
                                     </div>
                                      <div id="tfDashToolsSlot" class="ml-auto min-w-0"><div id="tfAccountTools" class="flex flex-wrap items-center justify-end gap-1">
                                         <button type="button" id="tfAddAccountStats" data-tf-act="add_account" aria-controls="tfCustomDropdownMenu" aria-expanded="false" class="tf-btn !px-2 !py-1 !text-[11.5px]" style="background:linear-gradient(135deg,#f97316,#ea580c);">🪪 Thêm TK</button>
+                                        <button type="button" id="tfDashCheckBktBtn" data-tf-check="bkt" class="hidden tf-btn !px-2 !py-1 !text-[11.5px]" style="background:linear-gradient(135deg,#16a34a,#15803d);">💵 Check BKT</button>
                                         <button type="button" data-tf-check="all" class="tf-btn !px-2 !py-1 !text-[11.5px]" style="background:linear-gradient(135deg,#3b82f6,#6366f1);">⚡ Check Tất Cả</button>
                                         <button type="button" data-tf-check="post" class="tf-btn !px-2 !py-1 !text-[11.5px]" style="background:linear-gradient(135deg,#9333ea,#7e22ce);">📌 Check Post</button>
                                         <button type="button" data-tf-check="user" class="tf-btn !px-2 !py-1 !text-[11.5px]" style="background:linear-gradient(135deg,#0284c7,#0e7490);">🪪 Check User</button>
@@ -808,7 +866,21 @@
                                 <div class="flex flex-wrap items-center justify-between gap-2">
                                     <div class="flex flex-wrap items-center gap-2">
                                         <span class="text-[13px] font-extrabold text-white">Danh sách tài khoản</span>
-                                        <input id="tfDashSearch" type="search" placeholder="Tìm kênh, profile hoặc folder..." class="w-60 rounded-lg bg-[#14121d] border border-[#44383a] px-2.5 py-1 text-xs text-white placeholder-slate-400 outline-none focus:border-orange-400" />
+                                        <div class="inline-flex items-center rounded-lg bg-[#14121d] border border-[#44383a] p-0.5 text-[11px] font-bold">
+                                            <button type="button" id="tfDashViewTable" class="px-2 py-0.5 rounded-md transition cursor-pointer flex items-center gap-1"><i class="fa-solid fa-table-list text-[10px]"></i><span>Bảng</span></button>
+                                            <button type="button" id="tfDashViewMobile" class="px-2 py-0.5 rounded-md transition cursor-pointer flex items-center gap-1"><i class="fa-solid fa-mobile-screen-button text-[10px]"></i><span>Mobile</span></button>
+                                        </div>
+                                        <input id="tfDashSearch" type="search" placeholder="Tìm kênh, profile hoặc folder..." class="w-56 rounded-lg bg-[#14121d] border border-[#44383a] px-2.5 py-1 text-xs text-white placeholder-slate-400 outline-none focus:border-orange-400" />
+                                        <div id="tfAutoReloadWrap" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-500/60 px-2 py-0.5 text-[11px] font-bold text-white shadow-sm whitespace-nowrap transition" style="background:linear-gradient(135deg,#334155,#1e293b);">
+                                            <input type="checkbox" id="tfAutoReloadChk" class="accent-emerald-400 w-3.5 h-3.5 cursor-pointer outline-none" />
+                                            <button type="button" id="tfAutoReloadBtn" class="inline-flex items-center gap-1 py-0.5 text-white hover:brightness-110 cursor-pointer outline-none">
+                                                <i id="tfAutoReloadIcon" class="fa-solid fa-arrows-rotate text-[10px] text-cyan-200"></i>
+                                                <span class="font-semibold text-white/95">Tự tải lại:</span>
+                                                <span id="tfAutoReloadLbl" class="font-extrabold text-amber-200">30p</span>
+                                                <i class="fa-solid fa-chevron-down text-[9px] text-white/85"></i>
+                                            </button>
+                                            <button type="button" id="tfAutoReloadStatus" class="ml-0.5 px-1.5 py-0.5 rounded-md bg-black/30 hover:bg-black/45 font-mono text-[10.5px] text-slate-200 hover:text-white cursor-pointer transition">Tắt</button>
+                                        </div>
                                         <span id="tfDashSelectedInfo" class="hidden text-[11px] font-bold text-orange-300"></span>
                                     </div>
                                      <div id="tfDashOptionsSlot" class="ml-auto min-w-0"><div id="tfFolderUploadOptions" class="flex flex-wrap items-center justify-end gap-2">
@@ -816,13 +888,17 @@
                                             <input type="checkbox" id="tfChkDeleteAfter" class="accent-blue-500" />
                                             <span>Xóa video sau khi đăng</span>
                                         </label>
-                                         <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161522] border border-slate-700 text-[11.5px] font-medium text-slate-200 cursor-pointer whitespace-nowrap" title="Áp dụng cho video upload từ folder">
-                                             <input type="checkbox" id="tfChkOpenFolderMonitor" class="accent-blue-500" checked />
-                                             <span>Mở bảng theo dõi upload</span>
-                                         </label>
                                         <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161522] border border-slate-700 text-[11.5px] font-medium text-slate-200 cursor-pointer whitespace-nowrap">
                                             <input type="checkbox" id="tfChkOptimizeCache" class="accent-blue-500" />
                                             <span>Tối ưu cache sau khi hoàn tất kênh</span>
+                                        </label>
+                                        <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#10221d] border border-emerald-500/50 text-[11.5px] font-bold text-emerald-300 cursor-pointer whitespace-nowrap">
+                                            <input type="checkbox" id="tfChkMobileApiUpload" class="accent-emerald-500" />
+                                            <span>⚡ Upload qua Mobile API</span>
+                                        </label>
+                                        <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161522] border border-sky-500/45 text-[11.5px] font-semibold text-sky-200 cursor-pointer whitespace-nowrap">
+                                            <input type="checkbox" id="tfChkVisibleBrowser" class="accent-sky-400" />
+                                            <span>Hiện trình duyệt khi login/upload</span>
                                         </label>
                                         <div class="flex items-center gap-1.5">
                                             <span class="text-xs font-semibold text-slate-200 whitespace-nowrap">Số luồng upload:</span>
@@ -837,30 +913,42 @@
 
                             <!-- EXACT 14-Column Dashboard Table (exact 10 rows = 32px head + 10*52px = 552px) -->
                             <div class="overflow-x-auto overflow-y-auto max-h-[660px] custom-scrollbar rounded-lg border border-[#3c2f2a] bg-[#1b1514]">
-                                <table class="tf-table w-full text-left border-collapse">
+                                <table id="tfDashTable" class="tf-table w-full text-left border-collapse">
                                     <thead class="sticky top-0 z-10">
                                         <tr>
-                                            <th id="tfDashSelAllTh" title="Click để chọn / bỏ chọn tất cả (hoặc giữ chuột kéo bôi đen nhiều dòng)" class="w-9 text-center cursor-pointer hover:text-amber-300 select-none">STT</th>
-                                            <th class="w-11 text-center">Avatar</th>
-                                            <th class="text-center">Kênh / Folder upload</th>
-                                            <th class="text-center">Email</th>
-                                            <th class="text-center">Trạng thái</th>
-                                            <th class="text-center">PIA / Proxy: <span class="text-amber-300">Proxy</span></th>
-                                            <th class="text-center">Follow</th>
-                                            <th class="text-center">View 30d</th>
-                                            <th class="text-center">Tổng View</th>
-                                            <th class="text-center">Tổng Like</th>
-                                            <th class="text-center">Tổng Video</th>
-                                            <th class="text-center">File chờ up</th>
-                                            <th class="text-center">Đăng hôm nay</th>
-                                            <th class="text-center">Hành động</th>
+                                            <th id="tfDashSelAllTh" title="Click để chọn / bỏ chọn tất cả (hoặc giữ chuột kéo bôi đen nhiều dòng)" class="w-9 min-w-[36px] text-center cursor-pointer hover:text-amber-300 select-none">STT</th>
+                                            <th class="w-11 min-w-[44px] text-center">Avatar</th>
+                                            <th class="text-center min-w-[200px]">Kênh / Folder upload</th>
+                                            <th class="text-center min-w-[140px]">Email</th>
+                                            <th class="text-center min-w-[116px]">Trạng thái</th>
+                                            <th class="text-center min-w-[132px]">PIA / Proxy: <span class="text-amber-300">PIA</span></th>
+                                            <th class="text-center min-w-[54px]">QG</th>
+                                            <th class="text-center min-w-[68px]">Follow</th>
+                                            <th class="text-center min-w-[90px]">View 30d</th>
+                                            <th class="text-center min-w-[82px]">Tổng View</th>
+                                            <th class="text-center min-w-[78px]">Tổng Like</th>
+                                            <th class="text-center min-w-[76px]">Tổng Video</th>
+                                            <th class="text-center min-w-[76px]">File chờ up</th>
+                                            <th class="text-center min-w-[118px]">Đăng hôm nay</th>
+                                            <th class="text-center min-w-[76px]">Thông báo</th>
+                                            <th class="text-center min-w-[118px]">Hành động</th>
+                                            <th class="tf-dash-merged-col hidden text-center min-w-[78px]">Vi phạm</th>
+                                            <th class="tf-dash-merged-col hidden text-center min-w-[72px]">$Earned</th>
+                                            <th class="tf-dash-merged-col hidden text-center min-w-[62px]">RPM</th>
+                                            <th class="tf-dash-merged-col hidden text-center min-w-[76px]">$Balance</th>
+                                            <th class="tf-dash-merged-col hidden text-center min-w-[104px]">XMDT</th>
+                                            <th class="tf-dash-merged-col hidden text-center min-w-[135px]">Note</th>
+                                            <th class="tf-dash-merged-col hidden text-center w-[80px] min-w-[80px] max-w-[80px]">Kháng BKT</th>
+                                            <th class="tf-dash-merged-col hidden text-center min-w-[105px]">Re.Apply</th>
+                                            <th class="tf-dash-merged-col hidden text-center min-w-[104px]">Paypal</th>
                                         </tr>
                                     </thead>
                                     <tbody id="tfDashTbody"></tbody>
                                 </table>
+                                <div id="tfDashMobileGrid" style="grid-auto-rows:100%;" class="hidden h-full box-border grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-1.5 p-1.5"></div>
                             </div>
-                            <div id="tfDashHiddenUploadLog" class="hidden mt-2 rounded-lg border border-[#414868] bg-[#11182b] px-2.5 py-1.5 font-mono text-[11px]">
-                                <div id="tfDashHiddenUploadLogScroll" aria-label="Log upload ẩn" class="overflow-y-auto overflow-x-hidden custom-scrollbar"></div>
+                            <div id="tfDashHiddenUploadLog" class="hidden">
+                                <div id="tfDashHiddenUploadLogScroll" aria-label="Log upload ẩn" class="hidden"></div>
                             </div>
                         </div>
 
@@ -903,8 +991,8 @@
                                             <th class="text-center min-w-[78px]">Vi phạm</th>
                                             <th class="text-center min-w-[96px]">View 30d</th>
                                             <th class="text-center min-w-[72px]">$Earned</th>
-                                            <th class="text-center min-w-[76px]">$Balance</th>
                                             <th class="text-center min-w-[62px]">RPM</th>
+                                            <th class="text-center min-w-[76px]">$Balance</th>
                                             <th class="text-center min-w-[66px]">QG</th>
                                             <th class="text-center min-w-[104px]">XMDT</th>
                                             <th class="text-center min-w-[135px]">Note</th>
@@ -1107,6 +1195,7 @@
                             <div class="w-44 shrink-0 bg-[#111322] border-r border-slate-800 p-2.5 flex flex-col gap-1.5">
                                 <div class="text-[11px] font-extrabold text-amber-300 px-2 py-1 uppercase tracking-wider">Cài đặt hệ thống</div>
                                 <button type="button" data-tf-settab="download" class="tf-set-tab w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition bg-cyan-700/80 text-white">📥 Tải video</button>
+                                <button type="button" data-tf-settab="ui" class="tf-set-tab w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition text-slate-300 hover:bg-slate-800">🖥️ Giao diện</button>
                                 <button type="button" data-tf-settab="proxy" class="tf-set-tab w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition text-slate-300 hover:bg-slate-800">🌐 Proxy / Tải</button>
                                 <button type="button" data-tf-settab="backup" class="tf-set-tab w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition text-slate-300 hover:bg-slate-800">💾 Backup tự động</button>
                                 <button type="button" data-tf-settab="update" class="tf-set-tab w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition text-slate-300 hover:bg-slate-800">🔄 Cập nhật</button>
@@ -1171,6 +1260,28 @@
                                                 <input id="tfSetTgChat" placeholder="Chat ID..." class="rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white" />
                                             </div>
                                         </div>
+                                    </div>
+                                </div>
+
+                                <!-- SUB-TAB UI: 🖥️ Giao diện -->
+                                <div id="tfSetPanel_ui" class="hidden space-y-4">
+                                    <div>
+                                        <h3 class="text-base font-extrabold text-white">🖥️ Giao diện hiển thị bảng</h3>
+                                        <p class="text-xs text-slate-400">Tùy chọn gộp bảng Thống kê vào Dashboard để xem toàn bộ chỉ số trên 1 bảng duy nhất hoặc tách 2 tab riêng như mặc định.</p>
+                                    </div>
+                                    <div class="rounded-xl bg-[#131424] border border-slate-700/80 p-4 space-y-3">
+                                        <label class="flex items-start gap-3 cursor-pointer select-none">
+                                            <input type="checkbox" id="tfSetMergeDashStats" class="accent-amber-500 w-4 h-4 mt-0.5 shrink-0 cursor-pointer" />
+                                            <div class="space-y-1">
+                                                <div class="text-sm font-extrabold text-amber-300">Gộp tab Thống kê vào tab Dashboard (1 bảng đầy đủ 25 cột, cuộn ngang)</div>
+                                                <div class="text-[11.5px] text-slate-300 leading-relaxed">
+                                                    • Giữ nguyên tab <b class="text-white">Thống kê</b> ở thanh bên trái và thêm nút <b class="text-emerald-300">Check BKT</b> lên Dashboard.<br/>
+                                                    • Cột <b class="text-white">Trạng thái</b>: khi tài khoản đã đăng nhập có cookie sẽ tự động hiển thị trạng thái BKT (<span class="text-emerald-300">Bật kiếm tiền</span>, <span class="text-rose-300">Tắt kiếm tiền</span>, <span class="text-amber-300">Chưa BKT / thiếu view</span>...).<br/>
+                                                    • Giữ nguyên 100% kích thước 15 cột cũ của Dashboard (cột <b class="text-white">Hành động</b> nằm sát mép phải màn hình), 10 cột còn lại của Thống kê (<b class="text-cyan-300">Vi phạm, $Earned, $Balance, RPM, QG, XMDT, Note, Kháng BKT, Re.Apply, Paypal</b>) nằm phía sau và cuộn ngang để xem.<br/>
+                                                    • Bỏ tích để quay lại chế độ tách riêng 2 tab <b class="text-white">Dashboard</b> và <b class="text-white">Thống kê</b> như cũ.
+                                                </div>
+                                            </div>
+                                        </label>
                                     </div>
                                 </div>
 
@@ -1333,8 +1444,12 @@
                 <button type="button" data-tf-util="payout_threshold" class="tf-util-item">💵 Đặt Payout tối thiểu</button>
                 <button type="button" data-tf-util="transactions" class="tf-util-item">💳 Lịch sử GD &amp; Payout</button>
                 <button type="button" data-tf-util="kyc_link" class="tf-util-item">🪪 Link KYC (Xác minh)</button>
-                <button type="button" data-tf-util="vpcs2" class="tf-util-item">🛡️ VPCS 2 · ĐK thưởng</button>
+                <button type="button" data-tf-util="tax_setup" class="tf-util-item">🧾 Xác nhận thuế (Tax)</button>
                 <button type="button" data-tf-util="appeal" class="tf-util-item">🔍 Xem / Kháng vi phạm</button>
+                <div class="h-px bg-slate-400/30 my-1"></div>
+                <button type="button" data-tf-util="change_username" class="tf-util-item">✏️ Đổi ID TikTok (@username)</button>
+                <button type="button" data-tf-util="update_channel_email" class="tf-util-item">📧 Cập nhật Email (Hotmail)</button>
+                <button type="button" data-tf-util="manage_2fa" class="tf-util-item">🔐 Bật 2FA (Authenticator)</button>
                 <div class="h-px bg-slate-400/30 my-1"></div>
                 <button type="button" data-tf-util="apply_crp" class="tf-util-item">🚀 Gửi duyệt BKT</button>
                 <button type="button" data-tf-util="opt_out_crp" class="tf-util-item">🚪 Thoát quỹ BKT</button>
@@ -1347,7 +1462,7 @@
             </div>
 
             <!-- MODAL: THÊM KÊNH MỚI + THÊM HÀNG LOẠT (1:1 DESKTOP APP) -->
-            <div id="tfModalAccount" class="hidden fixed inset-0 z-[125] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this)this.classList.add('hidden')">
+            <div id="tfModalAccount" class="hidden fixed inset-0 z-[125] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
                 <div class="w-full max-w-2xl rounded-2xl border border-indigo-500/50 text-xs text-slate-200 shadow-2xl overflow-hidden" style="background:linear-gradient(155deg,#1d1452 0%,#151b45 55%,#122845 100%);">
                     <div class="px-5 pt-4 pb-2 flex items-center justify-between border-b border-white/10">
                         <div class="flex items-center gap-2">
@@ -1383,14 +1498,6 @@
                                 </button>
                             </div>
                             <div class="space-y-1">
-                                <span class="text-sky-300 font-semibold block">Server PIA/SOCKS5 riêng *</span>
-                                <input type="hidden" id="tfAccRegion" value="us-new-york" />
-                                <button type="button" id="tfAccRegionBtn" class="w-full rounded-xl bg-[#1a2b4d] hover:bg-[#223863] border border-sky-400/50 px-3 py-2.5 text-white font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
-                                    <span id="tfAccRegionDisp" class="inline-flex items-center gap-2 min-w-0 truncate"></span>
-                                    <i class="fa-solid fa-chevron-down text-[10px] text-sky-300 shrink-0"></i>
-                                </button>
-                            </div>
-                            <div class="space-y-1">
                                 <span class="text-sky-300 font-semibold block">Proxy riêng (SOCKS5 / HTTP)</span>
                                 <input type="hidden" id="tfAccProxySelect" value="" />
                                 <button type="button" id="tfAccProxyBtn" class="w-full rounded-xl bg-[#1a2b4d] hover:bg-[#223863] border border-sky-400/40 px-3 py-2.5 text-white font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
@@ -1398,7 +1505,7 @@
                                     <i class="fa-solid fa-chevron-down text-[10px] text-sky-300 shrink-0"></i>
                                 </button>
                             </div>
-                            <div class="space-y-1">
+                            <div class="sm:col-span-2 space-y-1">
                                 <span class="text-sky-300 font-semibold block">Folder video riêng</span>
                                 <div class="flex gap-2">
                                     <input id="tfAccFolder" autocomplete="off" spellcheck="false" placeholder="E:\\TikTok\\username hoặc đường dẫn folder ..." class="flex-1 min-w-0 rounded-xl bg-[#272048]/85 border border-amber-300/50 px-3 py-2.5 text-white font-mono text-[11px] outline-none" />
@@ -1494,8 +1601,8 @@
                             <div>4) user TikTok | pass TikTok | email | pass mail | cookie TikTok</div>
                             <div class="text-slate-300">Mật khẩu, khóa 2FA, OAuth2 và cookie được mã hóa theo tài khoản Windows hiện tại.</div>
                         </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div class="space-y-1">
+                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                            <div class="sm:col-span-4 space-y-1">
                                 <span class="text-sky-300 font-semibold block">Nhóm kênh</span>
                                 <input type="hidden" id="tfBulkGroup" value="" />
                                 <button type="button" id="tfBulkGroupBtn" class="w-full rounded-xl bg-[#1a2b4d] hover:bg-[#223863] border border-sky-400/50 px-3 py-2 text-white font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
@@ -1503,26 +1610,64 @@
                                     <i class="fa-solid fa-chevron-down text-[10px] text-sky-300 shrink-0"></i>
                                 </button>
                             </div>
-                            <div class="space-y-1">
-                                <span class="text-sky-300 font-semibold block">Server PIA</span>
-                                <input type="hidden" id="tfBulkRegion" value="us-new-york" />
-                                <button type="button" id="tfBulkRegionBtn" class="w-full rounded-xl bg-[#1a2b4d] hover:bg-[#223863] border border-sky-400/50 px-3 py-2 text-white font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
-                                    <span id="tfBulkRegionDisp" class="inline-flex items-center gap-2 min-w-0 truncate"></span>
+                            <div class="sm:col-span-5 space-y-1">
+                                <span class="text-sky-300 font-semibold block">Proxy</span>
+                                <input type="hidden" id="tfBulkProxy" value="" />
+                                <button type="button" id="tfBulkProxyBtn" class="w-full rounded-xl bg-[#1a2b4d] hover:bg-[#223863] border border-sky-400/40 px-3 py-2 text-white font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
+                                    <span id="tfBulkProxyDisp" class="inline-flex items-center gap-2 min-w-0 truncate"></span>
                                     <i class="fa-solid fa-chevron-down text-[10px] text-sky-300 shrink-0"></i>
+                                </button>
+                            </div>
+                            <label class="sm:col-span-3 space-y-1">
+                                <span class="text-sky-300 font-semibold block">Giới hạn / ngày</span>
+                                <input id="tfBulkLimit" type="number" min="1" max="100" value="3" class="w-full rounded-xl bg-[#1a2b4d] border border-sky-400/40 px-3 py-2 text-white font-semibold outline-none focus:border-amber-400" />
+                            </label>
+                        </div>
+                        <div class="space-y-1.5">
+                            <div class="text-sky-300 font-semibold">Chế độ tiêu đề</div>
+                            <input type="hidden" id="tfBulkTitleMode" value="smart" />
+                            <div id="tfBulkTitleModeGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <button type="button" data-tf-bulk-tmode="smart" class="tf-bulk-tmode-card text-left p-2.5 rounded-xl border-2 border-emerald-400/70 bg-emerald-900/45 transition cursor-pointer">
+                                    <div class="flex items-start gap-2">
+                                        <span class="tf-bulk-tmode-dot mt-0.5 w-3.5 h-3.5 rounded-full border-4 border-sky-400 bg-white shrink-0"></span>
+                                        <div>
+                                            <div class="font-extrabold text-white text-[11.5px]">Smart tiêu đề</div>
+                                            <div class="text-[10px] text-slate-300 leading-snug">Ưu tiên hashtag từ TXT, rồi tên file.</div>
+                                        </div>
+                                    </div>
+                                </button>
+                                <button type="button" data-tf-bulk-tmode="none" class="tf-bulk-tmode-card text-left p-2.5 rounded-xl border border-indigo-400/35 bg-[#202658]/70 hover:bg-[#272f6a] transition cursor-pointer">
+                                    <div class="flex items-start gap-2">
+                                        <span class="tf-bulk-tmode-dot mt-0.5 w-3.5 h-3.5 rounded-full border-2 border-slate-400 bg-slate-200 shrink-0"></span>
+                                        <div>
+                                            <div class="font-extrabold text-white text-[11.5px]">Không tiêu đề</div>
+                                            <div class="text-[10px] text-slate-300 leading-snug">Xóa sạch ô caption trước khi đăng.</div>
+                                        </div>
+                                    </div>
+                                </button>
+                                <button type="button" data-tf-bulk-tmode="txt" class="tf-bulk-tmode-card text-left p-2.5 rounded-xl border border-indigo-400/35 bg-[#202658]/70 hover:bg-[#272f6a] transition cursor-pointer">
+                                    <div class="flex items-start gap-2">
+                                        <span class="tf-bulk-tmode-dot mt-0.5 w-3.5 h-3.5 rounded-full border-2 border-slate-400 bg-slate-200 shrink-0"></span>
+                                        <div>
+                                            <div class="font-extrabold text-white text-[11.5px]">Lấy từ TXT</div>
+                                            <div class="text-[10px] text-slate-300 leading-snug">Thiếu hoặc rỗng TXT sẽ về không tiêu đề.</div>
+                                        </div>
+                                    </div>
+                                </button>
+                                <button type="button" data-tf-bulk-tmode="file" class="tf-bulk-tmode-card text-left p-2.5 rounded-xl border border-indigo-400/35 bg-[#202658]/70 hover:bg-[#272f6a] transition cursor-pointer">
+                                    <div class="flex items-start gap-2">
+                                        <span class="tf-bulk-tmode-dot mt-0.5 w-3.5 h-3.5 rounded-full border-2 border-slate-400 bg-slate-200 shrink-0"></span>
+                                        <div>
+                                            <div class="font-extrabold text-white text-[11.5px]">Lấy tiêu đề từ file</div>
+                                            <div class="text-[10px] text-slate-300 leading-snug">Bỏ [tên kênh], (ID video) và đuôi file.</div>
+                                        </div>
+                                    </div>
                                 </button>
                             </div>
                         </div>
                         <div class="space-y-1">
-                            <span class="text-sky-300 font-semibold block">Proxy</span>
-                            <input type="hidden" id="tfBulkProxy" value="" />
-                            <button type="button" id="tfBulkProxyBtn" class="w-full rounded-xl bg-[#1a2b4d] hover:bg-[#223863] border border-sky-400/40 px-3 py-2 text-white font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
-                                <span id="tfBulkProxyDisp" class="inline-flex items-center gap-2 min-w-0 truncate"></span>
-                                <i class="fa-solid fa-chevron-down text-[10px] text-sky-300 shrink-0"></i>
-                            </button>
-                        </div>
-                        <div class="space-y-1">
                             <span class="text-amber-300 font-bold block">Danh sách tài khoản</span>
-                            <textarea id="tfBulkTextarea" autocomplete="off" spellcheck="false" rows="8" placeholder="idTiktok|password|auth2fa|cookie&#10;user01|passTikTok01|mail01@outlook.com|passMail01|BASE32_2FA&#10;user02|passTikTok02|mail02@outlook.com|passMail02|REFRESH_TOKEN::CLIENT_ID&#10;user03|passTikTok03|mail03@outlook.com|passMail03|sessionid=...; sid_tt=..." class="w-full rounded-xl bg-[#142347] border border-amber-400/60 p-3 font-mono text-[11px] text-white placeholder-slate-400 outline-none"></textarea>
+                            <textarea id="tfBulkTextarea" autocomplete="off" spellcheck="false" rows="6" placeholder="idTiktok|password|auth2fa|cookie&#10;user01|passTikTok01|mail01@outlook.com|passMail01|BASE32_2FA&#10;user02|passTikTok02|mail02@outlook.com|passMail02|REFRESH_TOKEN::CLIENT_ID&#10;user03|passTikTok03|mail03@outlook.com|passMail03|sessionid=...; sid_tt=..." class="w-full rounded-xl bg-[#142347] border border-amber-400/60 p-3 font-mono text-[11px] text-white placeholder-slate-400 outline-none"></textarea>
                         </div>
                         <div class="flex items-center justify-between pt-1">
                             <span id="tfBulkValidCount" class="text-emerald-300 font-bold">0 tài khoản hợp lệ</span>
@@ -1648,7 +1793,7 @@
 
             <!-- MODAL: STUDIO CHECK POST (BÊ NGUYÊN 1:1 TỪ CHECK POST CỦA CHECKTIKTOK.SITE) -->
             <div id="tfModalCheckPost" class="hidden fixed inset-0 z-[135] bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4" onclick="if(event.target===this)this.classList.add('hidden')">
-                <div id="tfCpDialogBody" class="w-full max-w-[96vw] xl:max-w-[1480px] rounded-2xl border border-slate-700/80 bg-[#0b1021] text-xs text-slate-200 shadow-2xl flex flex-col overflow-hidden">
+                <div id="tfCpDialogBody" class="w-full max-w-[98vw] xl:max-w-[1680px] rounded-2xl border border-slate-700/80 bg-[#0b1021] text-xs text-slate-200 shadow-2xl flex flex-col overflow-hidden">
                     <!-- Header (1:1 index.html L1730-1811) -->
                     <div class="px-4 py-2.5 bg-slate-950/95 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
                         <div class="flex items-center gap-3 min-w-0">
@@ -1657,7 +1802,7 @@
                             </div>
                             <div class="leading-tight min-w-0">
                                 <div class="flex items-center gap-2 flex-wrap">
-                                    <span id="tfCpDisplay" class="min-w-0 [overflow-wrap:anywhere] font-extrabold text-base text-white leading-tight"></span>
+                                    <span id="tfCpDisplay" title="Click để copy username" class="min-w-0 [overflow-wrap:anywhere] font-extrabold text-base text-white hover:text-amber-300 transition cursor-pointer leading-tight"></span>
                                     <span id="tfCpFlag" class="inline-block"></span>
                                     <span class="px-1.5 py-0.5 rounded-md bg-cyan-950 text-cyan-400 border border-cyan-800/60 text-[10px] font-black uppercase">STUDIO</span>
 
@@ -1678,7 +1823,7 @@
                                     </div>
                                 </div>
                                 <div class="flex items-center gap-2 text-xs text-slate-400 mt-0.5 flex-wrap">
-                                    <span id="tfCpUsername" class="min-w-0 [overflow-wrap:anywhere] text-cyan-400 font-semibold font-mono"></span>
+                                    <span id="tfCpUsername" title="Click để copy username" class="min-w-0 [overflow-wrap:anywhere] text-cyan-400 hover:text-amber-300 transition cursor-pointer font-semibold font-mono"></span>
                                     <span class="text-slate-400">•</span>
                                     <span id="tfCpUid" class="font-mono text-xs text-slate-100 font-semibold">UID: -</span>
                                     <span class="text-slate-400">•</span>
@@ -1691,9 +1836,9 @@
                                 <i class="fa-solid fa-globe"></i>
                                 <span>Mở kênh</span>
                             </button>
-                            <button type="button" id="tfCpVpcs2Btn" class="px-3 py-1.5 rounded-lg bg-[#dc2646] hover:bg-[#e11d48] border border-rose-300/50 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow active:scale-95">
-                                <i class="fa-solid fa-shield-halved"></i>
-                                <span>VPCS 2</span>
+                            <button type="button" id="tfCpTrashBinBtn" class="px-3 py-1.5 rounded-lg bg-[#d97706] hover:bg-[#b45309] border border-amber-300/50 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow active:scale-95 cursor-pointer" title="Xem và khôi phục video đã xóa gần đây (Thùng rác 30 ngày)">
+                                <i class="fa-solid fa-trash-arrow-up text-amber-100"></i>
+                                <span>Thùng rác</span>
                             </button>
                             <button type="button" id="tfCpAppealBtn" class="px-3 py-1.5 rounded-lg bg-[#7c3aed] hover:bg-[#6d28d9] border border-purple-300/50 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow active:scale-95">
                                 <i class="fa-solid fa-scale-balanced text-amber-300"></i>
@@ -1740,7 +1885,7 @@
                                     <span>Thao Tác Toàn Kênh</span>
                                     <i class="fa-solid fa-chevron-down text-[9px] ml-0.5"></i>
                                 </button>
-                                <div id="tfCpBulkMenu" class="hidden absolute right-0 mt-1.5 w-60 bg-[#080d1a] border border-slate-700/90 rounded-2xl shadow-2xl p-2 z-50 space-y-1 text-left">
+                                <div id="tfCpBulkMenu" class="hidden absolute right-0 mt-1.5 w-64 bg-[#080d1a] border border-slate-700/90 rounded-2xl shadow-2xl p-2 z-50 space-y-1 text-left">
                                     <div class="px-2 py-1 text-[11px] font-extrabold text-cyan-400 uppercase tracking-wider flex items-center gap-1.5 border-b border-slate-800 pb-1.5 mb-1">
                                         <i class="fa-solid fa-wand-magic-sparkles text-xs"></i>
                                         <span>Chạy Full Toàn Kênh</span>
@@ -1748,7 +1893,14 @@
                                     <button type="button" data-tf-cp-full="1" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-emerald-300 hover:bg-emerald-950/80 flex items-center gap-2 transition cursor-pointer"><i class="fa-solid fa-earth-americas text-emerald-400 w-4 text-center"></i><span>Công khai toàn bộ video</span></button>
                                     <button type="button" data-tf-cp-full="2" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-rose-300 hover:bg-rose-950/80 flex items-center gap-2 transition cursor-pointer"><i class="fa-solid fa-lock text-rose-400 w-4 text-center"></i><span>Riêng tư (Ẩn) toàn bộ video</span></button>
                                     <button type="button" data-tf-cp-full="3" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-amber-300 hover:bg-amber-950/80 flex items-center gap-2 transition cursor-pointer"><i class="fa-solid fa-user-group text-amber-400 w-4 text-center"></i><span>Bạn bè toàn bộ video</span></button>
-                                    <button type="button" data-tf-cp-full="4" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-red-400 hover:bg-red-950/80 flex items-center gap-2 transition cursor-pointer border-t border-slate-800/80 pt-1.5 mt-1"><i class="fa-solid fa-trash-can text-red-500 w-4 text-center"></i><span>Xóa sạch toàn bộ video</span></button>
+                                    <div class="px-2 pt-1.5 pb-0.5 text-[10px] font-extrabold text-amber-400 uppercase tracking-wider border-t border-slate-800/80 mt-1">Xử lý video vi phạm</div>
+                                    <button type="button" data-tf-cp-viol="hide" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-rose-300 hover:bg-rose-950/80 flex items-center gap-2 transition cursor-pointer"><i class="fa-solid fa-eye-slash text-rose-400 w-4 text-center"></i><span>Ẩn toàn bộ video vi phạm</span></button>
+                                    <button type="button" data-tf-cp-viol="show" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-emerald-300 hover:bg-emerald-950/80 flex items-center gap-2 transition cursor-pointer"><i class="fa-solid fa-eye text-emerald-400 w-4 text-center"></i><span>Hiện toàn bộ video vi phạm</span></button>
+                                    <button type="button" data-tf-cp-viol="del_trash" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-orange-300 hover:bg-orange-950/80 flex items-center gap-2 transition cursor-pointer"><i class="fa-solid fa-recycle text-orange-400 w-4 text-center"></i><span>Xóa video vi phạm (Thùng rác)</span></button>
+                                    <button type="button" data-tf-cp-viol="del_perm" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-red-400 hover:bg-red-950/80 flex items-center gap-2 transition cursor-pointer"><i class="fa-solid fa-trash-can text-red-500 w-4 text-center"></i><span>Xóa video vi phạm (Vĩnh viễn)</span></button>
+                                    <div class="px-2 pt-1.5 pb-0.5 text-[10px] font-extrabold text-rose-400 uppercase tracking-wider border-t border-slate-800/80 mt-1">Xóa toàn bộ kênh</div>
+                                    <button type="button" data-tf-cp-full="5" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-orange-300 hover:bg-orange-950/80 flex items-center gap-2 transition cursor-pointer"><i class="fa-solid fa-recycle text-orange-400 w-4 text-center"></i><span>Xóa toàn bộ (Vào Thùng rác)</span></button>
+                                    <button type="button" data-tf-cp-full="4" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-red-400 hover:bg-red-950/80 flex items-center gap-2 transition cursor-pointer"><i class="fa-solid fa-trash-can text-red-500 w-4 text-center"></i><span>Xóa sạch toàn bộ (Vĩnh viễn)</span></button>
                                 </div>
                             </div>
                             <div class="relative w-56 flex-shrink-0">
@@ -1768,14 +1920,15 @@
                             <button type="button" data-tf-cp-batch="vis:2" class="px-2.5 py-1 rounded-lg bg-rose-900 hover:bg-rose-800 text-rose-200 font-bold transition flex items-center gap-1 shadow-sm"><i class="fa-solid fa-lock"></i><span id="tfCpBatchHideLbl">Ẩn 0 video</span></button>
                             <button type="button" data-tf-cp-batch="vis:3" class="px-2.5 py-1 rounded-lg bg-amber-900 hover:bg-amber-800 text-amber-200 font-bold transition flex items-center gap-1 shadow-sm"><i class="fa-solid fa-user-group"></i><span id="tfCpBatchFriLbl">Chuyển bạn bè (0)</span></button>
                             <button type="button" data-tf-cp-batch="vis:1" class="px-2.5 py-1 rounded-lg bg-emerald-900 hover:bg-emerald-800 text-emerald-200 font-bold transition flex items-center gap-1 shadow-sm"><i class="fa-solid fa-earth-americas"></i><span id="tfCpBatchPubLbl">Công khai 0 video</span></button>
-                            <button type="button" data-tf-cp-batch="delete" class="px-2.5 py-1 rounded-lg bg-red-700 hover:bg-red-600 text-white font-bold transition flex items-center gap-1 shadow-sm"><i class="fa-solid fa-trash-can"></i><span id="tfCpBatchDelLbl">Xóa 0 video</span></button>
+                            <button type="button" data-tf-cp-batch="delete_trash" class="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-bold transition flex items-center gap-1 shadow-sm" title="Xóa mềm vào Thùng rác (khôi phục được trong 30 ngày)"><i class="fa-solid fa-recycle"></i><span id="tfCpBatchDelLbl">Thùng rác (0)</span></button>
+                            <button type="button" data-tf-cp-batch="delete_perm" class="px-2.5 py-1 rounded-lg bg-red-700 hover:bg-red-600 text-white font-bold transition flex items-center gap-1 shadow-sm" title="Xóa vĩnh viễn khỏi kênh (không khôi phục được)"><i class="fa-solid fa-trash-can"></i><span>Vĩnh viễn</span></button>
                             <button type="button" id="tfCpBatchClear" class="text-slate-400 hover:text-white px-2 py-1 text-[11px] underline">Bỏ chọn</button>
                         </div>
                     </div>
 
                     <!-- Table Body (AUTO-FIT THEO SỐ DÒNG, KHÔNG ĐỂ KHOẢNG TRỐNG THỪA) -->
                     <div id="tfCpTableScroll" class="overflow-y-auto overflow-x-auto relative custom-scrollbar">
-                        <table class="w-full text-left border-collapse text-xs whitespace-nowrap table-fixed min-w-[1340px]">
+                        <table class="w-full text-left border-collapse text-xs whitespace-nowrap table-fixed min-w-[1448px]">
                             <thead class="bg-slate-950 sticky top-0 z-10 border-b border-slate-800 text-slate-300 font-bold text-[11px] uppercase tracking-wider select-none shadow-sm">
                                 <tr>
                                     <th class="py-1.5 px-2 w-16 text-center border-r border-slate-800">
@@ -1787,13 +1940,15 @@
                                     <th class="py-1.5 px-1 w-9 text-center border-r border-slate-800">#</th>
                                     <th class="py-1.5 px-1 w-16 text-center border-r border-slate-800">Ảnh bìa</th>
                                     <th class="py-1.5 px-3 w-[270px] text-center border-r border-slate-800">Mô tả &amp; Thời gian</th>
+                                    <th class="py-1.5 px-1.5 w-[108px] text-center border-r border-slate-800 leading-tight">Thiết bị<br>Bản phát</th>
                                     <th class="py-1.5 px-1.5 w-24 text-center border-r border-slate-800">Views</th>
                                     <th class="py-1.5 px-1 w-28 text-center border-r border-slate-800">Chỉ số phụ</th>
-                                    <th class="py-1.5 px-1 w-16 text-center border-r border-slate-800">Quốc gia</th>
+                                    <th class="py-1.5 px-1.5 w-[88px] text-center border-r border-slate-800 leading-tight"><span class="text-amber-300">Doanh thu</span><br><span class="text-white">RPM</span></th>
+                                    <th class="py-1.5 px-1.5 w-[78px] text-center border-r border-slate-800 leading-tight">View<br>phân phối</th>
                                     <th class="py-1.5 px-1 w-20 text-center border-r border-slate-800">Shadowban</th>
                                     <th class="py-1.5 px-2 w-36 text-center border-r border-slate-800">Án phạt</th>
                                     <th class="py-1.5 px-2 w-28 text-center border-r border-slate-800">Trạng thái</th>
-                                    <th class="py-1.5 px-1 w-40 text-center border-r border-slate-800">aweme_id</th>
+                                    <th class="py-1.5 px-1 w-[108px] text-center border-r border-slate-800">Phân tích</th>
                                     <th class="py-1.5 px-2 w-32 text-center">Thao tác</th>
                                 </tr>
                             </thead>
@@ -1832,7 +1987,8 @@
                                     <button type="button" data-tf-cp-batch="vis:1" class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-bold text-emerald-300 hover:bg-emerald-950/80 flex items-center gap-2"><i class="fa-solid fa-earth-americas w-4 text-center"></i><span>Công khai video đã chọn</span></button>
                                     <button type="button" data-tf-cp-batch="vis:2" class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-bold text-rose-300 hover:bg-rose-950/80 flex items-center gap-2"><i class="fa-solid fa-lock w-4 text-center"></i><span>Ẩn (Riêng tư) video đã chọn</span></button>
                                     <button type="button" data-tf-cp-batch="vis:3" class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-bold text-amber-300 hover:bg-amber-950/80 flex items-center gap-2"><i class="fa-solid fa-user-group w-4 text-center"></i><span>Chuyển Bạn bè đã chọn</span></button>
-                                    <button type="button" data-tf-cp-batch="delete" class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-400 hover:bg-red-950/80 flex items-center gap-2 border-t border-slate-800 pt-1.5 mt-1"><i class="fa-solid fa-trash-can w-4 text-center"></i><span>Xoá video đã chọn</span></button>
+                                    <button type="button" data-tf-cp-batch="delete_trash" class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-bold text-orange-300 hover:bg-orange-950/80 flex items-center gap-2 border-t border-slate-800 pt-1.5 mt-1"><i class="fa-solid fa-recycle w-4 text-center"></i><span>Xóa vào Thùng rác (Mobile)</span></button>
+                                    <button type="button" data-tf-cp-batch="delete_perm" class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-400 hover:bg-red-950/80 flex items-center gap-2"><i class="fa-solid fa-trash-can w-4 text-center"></i><span>Xóa vĩnh viễn (Web)</span></button>
                                 </div>
                             </div>
                             <button type="button" id="tfCpLoadMoreBtn" class="px-3 py-2 rounded-xl bg-cyan-700 hover:bg-cyan-600 text-white font-bold transition flex items-center gap-1.5 shadow-sm active:scale-95">
@@ -1922,7 +2078,7 @@
         if (trigger?.hasAttribute('aria-expanded')) trigger.setAttribute('aria-expanded', 'false');
         customDropKey = '';
     }
-    function openCustomDropdown(anchorEl, itemsHtml, { align = 'center', minWidth = 0, key = '' } = {}) {
+    function openCustomDropdown(anchorEl, itemsHtml, { align = 'center', minWidth = 0, key = '', compact = false, centerEl = null } = {}) {
         const menu = byId('tfCustomDropdownMenu');
         if (!menu || !anchorEl) return;
         const dropKey = key || anchorEl.id || anchorEl.getAttribute('data-tf-route-btn') || '';
@@ -1931,15 +2087,18 @@
         if (alreadyOpenForSame) return;
         customDropKey = dropKey;
         menu.innerHTML = itemsHtml;
+        menu.style.padding = compact ? '4px' : '';
+        menu.style.maxHeight = compact ? '230px' : '';
         menu.style.visibility = 'hidden';
         menu.classList.remove('hidden');
         const rect = anchorEl.getBoundingClientRect();
+        const hRect = centerEl ? centerEl.getBoundingClientRect() : rect;
         menu.style.minWidth = `${Math.max(Math.round(rect.width), minWidth)}px`;
         const mw = menu.offsetWidth;
         const mh = menu.offsetHeight;
         let left = align === 'right'
-            ? (rect.right - mw)
-            : (align === 'left' ? rect.left : (rect.left + rect.width / 2 - mw / 2));
+            ? (hRect.right - mw)
+            : (align === 'left' ? hRect.left : (hRect.left + hRect.width / 2 - mw / 2));
         left = Math.max(8, Math.min(window.innerWidth - mw - 8, left));
         let top = rect.bottom + 4;
         if (top + mh > window.innerHeight - 8 && rect.top - mh - 4 >= 8) {
@@ -2028,7 +2187,7 @@
 
     async function apiCmd(action, payload = {}, waitSec = undefined, agentId = undefined, signal = undefined) {
         if (action === 'start_channels' || action === 'start_group_upload') {
-            payload = { ...payload, overrides: { open_folder_upload_monitor: folderMonitorEnabled(), ...payload.overrides } };
+            payload = { ...payload, overrides: { open_folder_upload_monitor: folderMonitorEnabled(), upload_via_mobile_api: mobileApiUploadEnabled(), ...payload.overrides } };
         }
         const body = { action, payload };
         if (waitSec !== undefined) body.wait_sec = waitSec;
@@ -2109,7 +2268,100 @@
         const raw = (ch.display_name || ch.username || 'TK').replace(/^@/, '').trim();
         const letters = raw.slice(0, 2).toUpperCase();
         const bg = AVATAR_COLORS[idx % AVATAR_COLORS.length];
-        return `<div class="w-7 h-7 rounded-full mx-auto flex items-center justify-center font-black text-[10px] text-white border border-white/30 shadow" style="background:${bg}">${esc(letters)}</div>`;
+        const image = /^https:\/\//i.test(ch.avatar_url || '')
+            ? `<img src="/api/proxy/image?url=${encodeURIComponent(ch.avatar_url)}" class="absolute inset-0 w-full h-full object-cover" alt="" loading="lazy" onerror="this.remove()">`
+            : '';
+        return `<div class="relative overflow-hidden w-7 h-7 rounded-full mx-auto flex items-center justify-center font-black text-[10px] text-white border border-white/30 shadow" style="background:${bg}">${esc(letters)}${image}</div>`;
+    }
+
+    const MERGE_DASH_STATS_KEY = 'tf_merge_dash_stats_v1';
+    const MERGE_DASH_WIDTHS_KEY = 'tf_merge_dash_widths_v2';
+    const DASH_BASE_COL_COUNT = 16;
+    let _cachedMergedWrapW = 0;
+    let _cachedMergedBaseWidths = null;
+    try {
+        const savedW = JSON.parse(localStorage.getItem(MERGE_DASH_WIDTHS_KEY) || 'null');
+        if (savedW && Number(savedW.wrapW) >= 200 && Array.isArray(savedW.widths) && savedW.widths.length === DASH_BASE_COL_COUNT) {
+            _cachedMergedWrapW = Number(savedW.wrapW);
+            _cachedMergedBaseWidths = savedW.widths.map((n) => Number(n) || 0);
+        }
+    } catch (_) {}
+    function isMergeDashStats() {
+        try { return localStorage.getItem(MERGE_DASH_STATS_KEY) === '1'; } catch (_) { return false; }
+    }
+    function isAnyTfModalOpen() {
+        return Boolean(document.querySelector('[id^="tfModal"]:not(.hidden), #tfCtxMenu:not(.hidden)'));
+    }
+    function applyCachedBaseWidths(baseThs, widths) {
+        if (!Array.isArray(widths) || widths.length !== DASH_BASE_COL_COUNT) return;
+        baseThs.forEach((th, idx) => {
+            const w = widths[idx];
+            if (w > 0) {
+                const px = `${w}px`;
+                if (th.style.width !== px) th.style.width = px;
+                if (th.style.minWidth !== px) th.style.minWidth = px;
+                if (th.style.maxWidth !== px) th.style.maxWidth = px;
+            }
+        });
+    }
+    function syncMergedDashColWidths(forceRemeasure = false) {
+        const table = byId('tfDashTable');
+        if (!table) return;
+        const merged = isMergeDashStats();
+        const ths = Array.from(table.querySelectorAll('thead th'));
+        const baseThs = ths.slice(0, DASH_BASE_COL_COUNT);
+        const extraThs = ths.slice(DASH_BASE_COL_COUNT);
+        if (!merged) {
+            table.classList.remove('tf-dash-merged');
+            baseThs.forEach((th) => { th.style.width = ''; th.style.minWidth = ''; th.style.maxWidth = ''; });
+            extraThs.forEach((th) => th.classList.add('hidden'));
+            return;
+        }
+        const scrollWrap = table.parentElement;
+        const wrapW = scrollWrap ? scrollWrap.clientWidth : 0;
+        const extraVisible = () => {
+            extraThs.forEach((th) => th.classList.remove('hidden'));
+            table.classList.add('tf-dash-merged');
+        };
+        // Nếu tab chưa hiển thị hoặc đang mở bất kỳ modal nào → giữ nguyên tuyệt đối, không đo lại gây nháy cột!
+        if (wrapW < 200 || (!forceRemeasure && _cachedMergedBaseWidths && isAnyTfModalOpen())) {
+            if (_cachedMergedBaseWidths) applyCachedBaseWidths(baseThs, _cachedMergedBaseWidths);
+            extraVisible();
+            return;
+        }
+        // Đã chốt kích thước cho bề rộng khung hiện tại (dung sai 40px để không bao giờ nháy khi bật/tắt thanh cuộn)
+        if (!forceRemeasure && _cachedMergedBaseWidths && Math.abs(_cachedMergedWrapW - wrapW) <= 40) {
+            applyCachedBaseWidths(baseThs, _cachedMergedBaseWidths);
+            extraVisible();
+            return;
+        }
+        // Chỉ đo 1 lần duy nhất cho mỗi bề rộng màn hình rồi lưu vào localStorage
+        const prevScroll = scrollWrap.scrollLeft;
+        table.classList.remove('tf-dash-merged');
+        baseThs.forEach((th) => { th.style.width = ''; th.style.minWidth = ''; th.style.maxWidth = ''; });
+        extraThs.forEach((th) => th.classList.add('hidden'));
+        const extraTds = Array.from(table.querySelectorAll('tbody td.tf-dash-merged-td'));
+        extraTds.forEach((td) => td.classList.add('hidden'));
+        const measured = baseThs.map((th) => Math.round(th.getBoundingClientRect().width));
+        const totalMeasured = measured.reduce((a, b) => a + b, 0);
+        if (totalMeasured > 0 && Math.abs(wrapW - totalMeasured) > 0) {
+            measured[2] = Math.max(200, measured[2] + (wrapW - totalMeasured));
+        }
+        _cachedMergedWrapW = wrapW;
+        _cachedMergedBaseWidths = measured;
+        try { localStorage.setItem(MERGE_DASH_WIDTHS_KEY, JSON.stringify({ wrapW, widths: measured })); } catch (_) {}
+        applyCachedBaseWidths(baseThs, measured);
+        extraThs.forEach((th) => th.classList.remove('hidden'));
+        extraTds.forEach((td) => td.classList.remove('hidden'));
+        table.classList.add('tf-dash-merged');
+        scrollWrap.scrollLeft = prevScroll;
+    }
+    function applyMergeDashStatsMode() {
+        const merged = isMergeDashStats();
+        byId('tfDashCheckBktBtn')?.classList.toggle('hidden', !merged);
+        const chk = byId('tfSetMergeDashStats');
+        if (chk) chk.checked = merged;
+        syncMergedDashColWidths();
     }
 
     function switchLeftNav(nav) {
@@ -2144,7 +2396,11 @@
             loadPreset(latestState.snapshot.presets[0].name);
         }
         renderAll();
+        if (nav === 'dashboard') requestAnimationFrame(() => syncMergedDashColWidths());
     }
+    window.addEventListener('resize', () => {
+        if (isMergeDashStats() && activeNav === 'dashboard' && !isAnyTfModalOpen()) syncMergedDashColWidths();
+    });
 
     // ── Render All ──────────────────────────────────────────────────────
     function renderAll() {
@@ -2180,6 +2436,7 @@
                 selectedChannelIds.clear();
                 uploadSettingEdits.clear();
                 channelRouteEdits.clear();
+                channelFolderEdits.clear();
                 refreshState();
             };
         }
@@ -2522,6 +2779,14 @@
                 tr.classList.toggle('tf-row-selected', selectedChannelIds.has(id));
             });
         }
+        const mobGrid = byId('tfDashMobileGrid');
+        if (mobGrid) {
+            mobGrid.querySelectorAll('[data-tf-mob-chk]').forEach((chk) => {
+                const id = chk.getAttribute('data-tf-mob-chk');
+                const want = selectedChannelIds.has(id);
+                if (chk.checked !== want) chk.checked = want;
+            });
+        }
         const info = byId('tfDashSelectedInfo');
         if (info) {
             if (selectedChannelIds.size > 0) {
@@ -2597,14 +2862,9 @@
         if (!channel) return;
         event.preventDefault();
         closeFloatingMenus();
-        if (!selectedChannelIds.has(channelId)) {
-            selectedChannelIds.clear();
-            selectedChannelIds.add(channelId);
-            const rowAttr = row.hasAttribute('data-tf-row') ? 'data-tf-row' : 'data-tf-stats-row';
-            selectionAnchors.set(row.parentElement, channelId);
-            syncSelectedRowsVisual(row.parentElement, rowAttr);
-        }
-        const targets = [channel, ...snap.channels.filter((ch) => ch.id !== channelId && selectedChannelIds.has(ch.id))];
+        const targets = selectedChannelIds.has(channelId)
+            ? [channel, ...snap.channels.filter((ch) => ch.id !== channelId && selectedChannelIds.has(ch.id))]
+            : [channel];
         const ids = targets.map((ch) => ch.id);
         const single = ids.length === 1;
         const ownLabel = channel.username || channel.email;
@@ -2646,24 +2906,26 @@
             const label = isPrivate ? 'Riêng tư' : 'Công khai';
             if (!window.confirm(`Chuyển tài khoản ${ownLabel} sang ${label}?`)) return;
             await withOverlay('Đang cập nhật quyền riêng tư tài khoản…', ownLabel, () => apiCmd('set_account_privacy', { channel_id: channelId, is_private: isPrivate }, 120));
+            if (channel) {
+                channel.monetize = channel.monetize || {};
+                channel.monetize.privacy = isPrivate ? '🔒 Riêng tư' : '🌐 Công khai';
+            }
             toast(`Đã chuyển tài khoản sang ${label}.`, 'success');
             await refreshState(false);
         };
+        const privRawMenu = String(channel?.monetize?.privacy || channel?.privacy || '').toLowerCase();
+        const isAcctPrivMenu = privRawMenu.includes('riêng tư') || privRawMenu.includes('private');
         const editSelected = () => single ? openAccountModal(channelId) : openBulkAccountEdit(targets);
-        const copyValues = (values, label) => copyQuick([...new Set(values.filter(Boolean))].join('\n'), label);
+        const isYtModeMenu = single && Boolean(String(channel?.youtube_watch_url || '').trim());
         const items = [
             item('🛠️', single ? 'Chỉnh sửa kênh' : `Chỉnh sửa ${ids.length} kênh đã chọn`, editSelected),
             item('▶️', single ? 'Mở bảng theo dõi' : `Mở bảng theo dõi (${ids.length} kênh)`, async () => {
                 const monitorIds = ids.slice(0, 4);
-                await apiCmd('monitor_open', { channel_ids: monitorIds, selected_channel_id: channelId });
-                openUploadMonitorModal(channelId, [], monitorIds);
-                const runningIds = new Set([...(snap.active_upload_ids || []), ...(snap.open_browser_ids || []), ...(snap.queued_upload_ids || [])]);
-                const unopened = monitorIds.filter((id) => !runningIds.has(id));
-                if (!unopened.length) return;
-                showMonitorBrowserFeedback('Đang mở Orbita 146 trong bảng theo dõi…');
-                const outcomes = await Promise.allSettled(unopened.map((id) => apiCmd('open_browser', { channel_id: id, monitor_only: true }, 45)));
+                toast(`Đang mở App bảng theo dõi cho ${monitorIds.length} kênh…`, 'info');
+                const outcomes = await Promise.allSettled(monitorIds.map((id) => apiCmd('open_browser', { channel_id: id, monitor_only: true }, 45)));
                 const failed = outcomes.find((result) => result.status === 'rejected');
-                if (failed) showMonitorBrowserFeedback(failed.reason.message, true);
+                if (failed) toast(failed.reason?.message || 'Không mở được bảng theo dõi.', 'error');
+                else toast(`Đã mở App bảng theo dõi (${monitorIds.length} kênh) qua Proxy!`, 'success');
                 await refreshState(true);
             }),
             submenu('🪪', 'TikTok Manager', [
@@ -2673,23 +2935,24 @@
                 utility('💵', 'Mức payout tối thiểu', 'payout_threshold'),
                 utility('💳', 'Lịch sử GD & Payout', 'transactions'),
                 utility('🪪', 'Tạo Link KYC', 'kyc_link'),
-                item('🛡️', 'VPCS 2 · ĐK thưởng', () => renderVpcs2Modal(channelId), !hasCookie),
+                utility('🧾', 'Xác nhận thuế (Tax)', 'tax_setup'),
                 utility('🔍', 'Xem / Kháng vi phạm', 'appeal'),
+                utility('✏️', 'Đổi ID TikTok (@username)', 'change_username'),
+                utility('📧', 'Cập nhật Email (Hotmail)', 'update_channel_email'),
+                utility('🔐', 'Bật 2FA (Authenticator)', 'manage_2fa'),
                 utility('🚀', 'Gửi duyệt BKT (Apply CRP)', 'apply_crp'),
                 utility('🚪', 'Thoát quỹ BKT (Opt-out)', 'opt_out_crp'),
             ]),
-            item('🖊️', 'Xem/Kháng vi phạm', () => renderAppealModal(channelId), !single || !hasCookie || !(channel.stats?.violations || channel.monetize?.has_violation)),
+            item('🖊️', 'Xem/Kháng vi phạm', () => renderAppealModal(channelId), !single || !hasCookie),
             item('📱', 'Hồ sơ & Videos', () => openContextChannelProfile(channel), !single),
-            item('📋', 'Copy user', () => copyValues(targets.map((ch) => ch.username && '@' + ch.username.replace(/^@+/, '')), 'user'), !targets.some((ch) => ch.username)),
-            item('✅', 'Copy profile', () => copyValues(targets.map((ch) => ch.email), 'profile'), !targets.some((ch) => ch.email)),
             item('🔄', single ? 'Đổi profile' : `Đổi profile (${ids.length} kênh)`, async () => {
                 if (!window.confirm(`Đổi profile Orbita 146 cho ${targetLabel}? Profile cũ và phiên đăng nhập của nó sẽ bị xóa.`)) return;
                 await withOverlay('Đang đổi profile Orbita 146…', targetLabel, () => updateMany('replace_channel_profile', (ch) => ({ channel_id: ch.id }), 120));
             }, !targets.every((ch) => ch.ht_profile_id)),
             submenu('🔐', 'Privacy tài khoản', [
-                item('⛔', '15. Chuyển sang Riêng tư', () => accountPrivacy(true)),
-                item('✅', '16. Chuyển sang Công khai', () => accountPrivacy(false)),
-            ], !single || !channel.ht_profile_id),
+                item('⛔', '15. Chuyển sang Riêng tư', () => accountPrivacy(true), isAcctPrivMenu),
+                item('✅', '16. Chuyển sang Công khai', () => accountPrivacy(false), !isAcctPrivMenu),
+            ], !single || !hasCookie),
             submenu('🔐', 'Privacy video', [
                 item('⛔', '10. Tất cả → Chỉ mình tôi', () => videoPrivacy(2, 'Chuyển tất cả video sang Chỉ mình tôi')),
                 item('🤝', '11. Tất cả → Bạn bè', () => videoPrivacy(3, 'Chuyển tất cả video sang Bạn bè')),
@@ -2704,22 +2967,32 @@
                 }))),
             submenu('🔀', 'Gán Proxy', [
                 item(shared('network_mode', 'direct') ? '✓' : '⛔', 'Không dùng Proxy', () => assignProxy('')),
-                ...(snap.proxies || []).map((proxy) => item(shared('proxy_id', proxy.id) ? '✓' : '🌐',
-                    `${String(proxy.protocol || 'HTTP').toUpperCase()} · ${proxy.host}:${proxy.port}`, () => assignProxy(proxy.id))),
+                ...(snap.proxies || []).map((proxy) => {
+                    const nm = String(proxy.name || '').replace(/^DataImpulse\s*[·•-]\s*/i, '').trim();
+                    const lbl = nm || (proxy.country ? `${proxy.country}${proxy.region ? ' - ' + proxy.region : ''}` : `${String(proxy.protocol || 'HTTP').toUpperCase()} · ${proxy.host}:${proxy.port}`);
+                    const ccRaw = String(proxy.country || '').trim().toLowerCase();
+                    const ccM = String(proxy.username || '').toLowerCase().match(/cr\.([a-z]{2})/);
+                    const cc = (ccRaw && ccRaw.length === 2 ? (ccRaw === 'uk' ? 'gb' : ccRaw) : (ccM ? (ccM[1] === 'uk' ? 'gb' : ccM[1]) : 'none'));
+                    const flagHtml = regionFlagImg(cc, 'w-4 h-3 inline-block rounded-[2px]');
+                    const isPicked = shared('proxy_id', proxy.id);
+                    return item(flagHtml, isPicked ? `${lbl} ✓` : lbl, () => assignProxy(proxy.id));
+                }),
             ]),
             item('📁', 'Gán folder upload…', () => openAssignFolderModal(ids, single ? channel : null)),
             submenu('✏️', 'Chế độ tiêu đề', [['smart', 'Smart tiêu đề'], ['none', 'Không tiêu đề'], ['txt', 'Lấy từ TXT'], ['file', 'Lấy tiêu đề từ file']].map(([value, label]) =>
                 item(shared('title_mode', value) ? '✓' : '', label, () => saveSettings({ title_mode: value })))),
-            submenu('🔢', 'Số video đăng', [
-                ...[1, 2, 3].map((n) => item(shared('daily_upload_limit', n) ? '✓' : '', `${n} video/ngày`, () => saveSettings({ daily_upload_limit: n }))),
-                item('➕', 'Nhập số video riêng', () => {
-                    const raw = window.prompt('Nhập số video mỗi ngày (1–100)', String(channel.daily_upload_limit || 3));
-                    if (raw === null) return;
-                    const n = Number(raw);
-                    if (!Number.isInteger(n) || n < 1 || n > 100) throw new Error('Số video phải từ 1 đến 100.');
-                    return saveSettings({ daily_upload_limit: n });
-                }),
-            ]),
+            isYtModeMenu
+                ? item('⚙️', 'Cài đặt kênh', () => openMobileYoutubeConfigModal(channelId))
+                : submenu('🔢', 'Số video đăng', [
+                    ...[1, 2, 3].map((n) => item(shared('daily_upload_limit', n) ? '✓' : '', `${n} video/ngày`, () => saveSettings({ daily_upload_limit: n }))),
+                    item('➕', 'Nhập số video riêng', () => {
+                        const raw = window.prompt('Nhập số video mỗi ngày (1–100)', String(channel.daily_upload_limit || 3));
+                        if (raw === null) return;
+                        const n = Number(raw);
+                        if (!Number.isInteger(n) || n < 1 || n > 100) throw new Error('Số video phải từ 1 đến 100.');
+                        return saveSettings({ daily_upload_limit: n });
+                    }),
+                ]),
             item('🗑️', single ? 'Xóa kênh' : `Xóa ${ids.length} kênh`, async () => {
                 if (!window.confirm(`Xóa ${targetLabel} khỏi TikFlow? Profile Orbita 146 và file video trên PC sẽ được giữ lại.`)) return;
                 await updateMany('delete_channel', (ch) => ({ channel_id: ch.id }));
@@ -2754,7 +3027,11 @@
                 const icon = document.createElement('span');
                 icon.className = 'tf-channel-menu-icon';
                 icon.setAttribute('aria-hidden', 'true');
-                icon.textContent = entry.icon;
+                if (typeof entry.icon === 'string' && entry.icon.trim().startsWith('<')) {
+                    icon.innerHTML = entry.icon;
+                } else {
+                    icon.textContent = entry.icon;
+                }
                 const label = document.createElement('span');
                 label.textContent = entry.label;
                 button.append(icon, label);
@@ -2766,8 +3043,8 @@
                     const rect = button.getBoundingClientRect();
                     const parentRect = main.getBoundingClientRect();
                     sub.hidden = false;
-                    const right = parentRect.right - 3;
-                    position(sub, right + sub.offsetWidth <= innerWidth - 8 ? right : parentRect.left - sub.offsetWidth + 3, rect.top - 4);
+                    const right = parentRect.right + 6;
+                    position(sub, right + sub.offsetWidth <= innerWidth - 8 ? right : parentRect.left - sub.offsetWidth - 6, rect.top - 4);
                     if (focus) sub.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
                 };
                 if (entry.items) {
@@ -2778,7 +3055,7 @@
                     button.append(arrow);
                     button.setAttribute('aria-haspopup', 'menu');
                     button.setAttribute('aria-expanded', 'false');
-                    button.onclick = () => showSubmenu(true);
+                    button.onclick = () => showSubmenu(false);
                     button.onkeydown = (e) => {
                         if (e.key === 'ArrowRight') { e.preventDefault(); showSubmenu(true); }
                     };
@@ -2794,35 +3071,1873 @@
         }
         renderMenu(main, items);
         position(main, event.clientX, event.clientY);
-        main.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+        if (document.activeElement && main.contains(document.activeElement)) document.activeElement.blur();
     }
 
-    function openContextChannelProfile(channel) {
+    async function openContextChannelProfile(channel) {
+        await _tfMobIdb.ready;
         const stats = channel.stats || {};
-        showDesktopModal('max-w-sm', `
-            <div class="rounded-2xl border border-indigo-400/60 bg-[#192344] p-5 text-center text-white">
-                <div class="flex justify-center">${avatarHtml(channel, 0)}</div>
-                <h3 class="mt-2 text-lg font-bold text-amber-300">${esc(channel.display_name || channel.username)}</h3>
-                <p class="text-sm text-sky-300">${esc(channel.username)}</p>
-                <div class="grid grid-cols-3 gap-2 py-4 text-xs">
-                    <div><b>${stats.scanned ? fmtNum(stats.followers) : '—'}</b><div>Follow</div></div>
-                    <div><b>${stats.scanned ? fmtNum(stats.total_likes) : '—'}</b><div>Thích</div></div>
-                    <div><b>${stats.scanned ? fmtNum(stats.total_videos) : '—'}</b><div>Video</div></div>
+        const handleClean = String(channel.username || '').replace(/^@+/, '');
+        const handleText = handleClean ? `@${handleClean}` : '—';
+        const displayName = channel.display_name || handleText;
+        const fmtCompact = (n) => {
+            const v = Number(n);
+            if (!Number.isFinite(v) || v < 0) return '—';
+            if (v >= 1e6) return `${(v / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
+            if (v >= 1e3) return `${(v / 1e3).toFixed(1).replace(/\.0$/, '')}K`;
+            return String(Math.round(v));
+        };
+        const fmtShortDate = (ts) => {
+            const s = Number(ts);
+            if (!Number.isFinite(s) || s < 100000) return '—';
+            return new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric',
+            }).format(new Date(s * 1000));
+        };
+        const avatarSrc = channel.avatar_b64
+            ? `data:image/jpeg;base64,${channel.avatar_b64}`
+            : (channel.avatar_url || '');
+        const avatarInner = avatarSrc
+            ? `<img src="${esc(avatarSrc)}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" />`
+            : `<span class="text-xl font-black text-white">${esc((handleClean || 'TK').slice(0, 2).toUpperCase())}</span>`;
+        const profileUrl = handleClean ? `https://www.tiktok.com/@${encodeURIComponent(handleClean)}` : 'https://www.tiktok.com/';
+        const globe3dSvg = (sz = 16) => `<img src="/static/icons/privacy_public.png?v=1" width="${sz}" height="${sz}" alt="" class="inline-block shrink-0 object-contain align-middle" />`;
+        const friendsSvg = (sz = 14) => `<i class="fa-solid fa-user-group text-amber-400 inline-block shrink-0" style="font-size:${Math.max(9.5, sz - 4)}px;line-height:1;"></i>`;
+        const lockSvg = (sz = 16) => `<img src="/static/icons/privacy_private.png?v=1" width="${sz}" height="${sz}" alt="" class="inline-block shrink-0 object-contain align-middle" />`;
+        const visSvg = (vis, sz = 16) => (Number(vis) === 2 ? lockSvg(sz) : (Number(vis) === 3 ? friendsSvg(sz) : globe3dSvg(sz)));
+        const visLabel = (vis) => (Number(vis) === 2 ? 'Chỉ mình tôi' : (Number(vis) === 3 ? 'Bạn bè' : 'Công khai'));
+        const acctCc = String(channel.monetize?.country || channel.country || '').trim().toUpperCase();
+        const acctFlagHtml = (acctCc && acctCc !== '—')
+            ? `<span class="inline-flex items-center ml-0.5 shrink-0">${regionFlagImg(acctCc, 'w-4 h-3', '')}</span>`
+            : '';
+        const privRaw = String(channel.monetize?.privacy || channel.privacy || '').toLowerCase();
+        const mcViolText = String(channel.monetize?.violation_text || '').trim();
+        const mcHasViol = Boolean(channel.monetize?.has_violation);
+        const statViol = Number(stats.violations || 0);
+        const violNumMatch = mcViolText.match(/\d+/);
+        const violCount = Math.max(statViol, violNumMatch ? Number(violNumMatch[0]) : 0);
+        const hasStrikes = violCount > 0 || (mcHasViol && mcViolText && !/^0\b|không|^—$/i.test(mcViolText));
+        const violBadgeHtml = hasStrikes
+            ? `<button type="button" id="tfPvStrikeBadge" class="h-[22px] inline-flex items-center justify-center gap-1 px-2.5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 text-white text-[10px] font-extrabold leading-none shadow-sm transition-all duration-150 cursor-pointer">⚠ ${esc(violCount > 0 ? `${violCount} gậy` : mcViolText)}</button>`
+            : `<span id="tfPvStrikeBadge" class="h-[22px] inline-flex items-center justify-center gap-1 px-2.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 border border-emerald-300/60 text-white text-[10px] font-bold leading-none shadow-sm">✓ 0 gậy</span>`;
+        const quickDis = !channel.has_cookie ? 'disabled' : '';
+        const pvCacheStore = (window._tfPvChannelCache = window._tfPvChannelCache || new Map());
+        const PV_CACHE_TTL_MS = 180000;
+        const cachedEntry = pvCacheStore.get(channel.id);
+        const hasFreshCache = Boolean(cachedEntry && (Date.now() - cachedEntry.fetchedAt < PV_CACHE_TTL_MS) && Array.isArray(cachedEntry.items));
+        const previewEntry = cachedEntry || window._tfPvMiniCache?.get(channel.id);
+        const pState = {
+            items: previewEntry?.items || [],
+            cursor: hasFreshCache ? cachedEntry.cursor : 0,
+            hasMore: hasFreshCache ? cachedEntry.hasMore : false,
+            loading: false,
+            closed: false,
+            isPrivate: privRaw.includes('riêng tư') || privRaw.includes('private'),
+            coverCache: previewEntry?.coverCache || new Map(),
+        };
+
+        const mcBktText = String(channel.monetize?.bkt_status || '').trim();
+        const mcBktState = String(channel.monetize?.bkt_state || '').trim() || (mcBktText ? 'warning' : 'unchecked');
+        const mcBktFirst = mcBktText.split('\n')[0].trim();
+        let bktPillHtml = '';
+        if (mcBktState === 'ready') {
+            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-emerald-500 to-green-600 border border-emerald-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm">${esc(mcBktFirst || 'Bật kiếm tiền')}</span>`;
+        } else if (mcBktState === 'ready_to_apply') {
+            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-teal-500 to-cyan-600 border border-teal-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm">${esc(mcBktFirst || 'Đủ ĐK BKT')}</span>`;
+        } else if (mcBktState === 'apply_pending') {
+            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 border border-sky-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm">${esc(mcBktFirst || 'Chờ duyệt BKT')}</span>`;
+        } else if (mcBktState === 'error') {
+            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm">${esc(mcBktFirst || 'Tắt kiếm tiền')}</span>`;
+        } else {
+            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm">${esc(mcBktFirst || 'Chưa bật kiếm tiền')}</span>`;
+        }
+
+        byId('tfModalProfileVideos')?.remove();
+        const pvOverlay = document.createElement('div');
+        pvOverlay.id = 'tfModalProfileVideos';
+        pvOverlay.className = 'fixed inset-0 z-[140] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4';
+        pvOverlay.innerHTML = `<div class="w-full max-w-[420px]">
+            <div class="rounded-2xl overflow-hidden border-2 border-cyan-400/70 shadow-2xl text-white" style="background:linear-gradient(180deg,#232946 0%,#1f2547 100%);">
+                <div class="flex items-center justify-between px-3.5 py-1.5 bg-[#181c33] border-b border-white/10">
+                    <div class="flex items-center gap-1.5 text-[11.5px] font-bold text-slate-100 truncate">
+                        <span class="text-[11px]">📱</span><span class="truncate">TikFlow · Hồ sơ &amp; Videos · <span class="text-sky-300">${esc(handleText)}</span></span>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button type="button" id="tfPvRefresh" title="Tải lại từ API" class="w-6 h-6 rounded-md bg-white/10 hover:bg-sky-600 text-slate-200 hover:text-white text-[10px] flex items-center justify-center transition cursor-pointer"><i class="fa-solid fa-arrows-rotate"></i></button>
+                        <button type="button" id="tfPvClose" class="w-6 h-6 rounded-md bg-white/10 hover:bg-rose-600 text-white font-bold text-xs flex items-center justify-center transition cursor-pointer">×</button>
+                    </div>
                 </div>
-                <div class="flex flex-wrap justify-center gap-2">
-                    <button type="button" id="tfContextProfileUser" class="tf-btn bg-sky-700">Hồ sơ</button>
-                    <button type="button" id="tfContextProfileVideos" class="tf-btn bg-indigo-700">Videos</button>
-                    <button type="button" id="tfContextProfileClose" class="tf-btn bg-slate-700">Đóng</button>
+                <div class="p-2.5">
+                    <div class="rounded-2xl border border-indigo-400/50 px-3 py-2.5 space-y-2" style="background:linear-gradient(160deg,#4c3575 0%,#2d285c 45%,#1d2754 100%);">
+                        <div class="flex flex-col items-center">
+                            <div class="w-full grid grid-cols-[1fr_auto_1fr] items-start gap-2">
+                                <div class="flex flex-col items-start gap-1.5">
+                                    <button type="button" id="tfPvBtnChangeId" ${quickDis} class="h-7 px-2.5 rounded-lg bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] border border-blue-300/60 enabled:hover:border-white enabled:hover:brightness-125 enabled:hover:scale-105 enabled:hover:shadow-lg enabled:hover:shadow-blue-500/40 active:scale-95 disabled:opacity-45 text-[11px] font-extrabold text-white inline-flex items-center justify-center gap-1 whitespace-nowrap shadow transition-all duration-150 cursor-pointer disabled:cursor-not-allowed">✏️ <span>Đổi ID</span></button>
+                                </div>
+                                <div class="relative group">
+                                    <input type="file" id="tfPvAvatarInput" accept="image/*" class="hidden" />
+                                    <button type="button" id="tfPvAvatarBtn" ${quickDis} class="relative w-[62px] h-[62px] rounded-full overflow-hidden border-[2.5px] border-amber-300/90 hover:border-white bg-slate-800 shadow-lg flex items-center justify-center cursor-pointer disabled:cursor-default transition">
+                                        <span id="tfPvAvatarInner" class="w-full h-full flex items-center justify-center">${avatarInner}</span>
+                                        ${channel.has_cookie ? `<span class="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-sm transition"><i class="fa-solid fa-camera"></i></span>` : ''}
+                                    </button>
+                                </div>
+                                <div class="flex flex-col items-end gap-1.5">
+                                    <button type="button" id="tfPvBtnBalance" ${quickDis} class="h-7 px-2.5 rounded-lg bg-gradient-to-br from-emerald-600 to-teal-700 border border-emerald-300/60 enabled:hover:border-white enabled:hover:brightness-125 enabled:hover:scale-105 enabled:hover:shadow-lg enabled:hover:shadow-emerald-500/35 active:scale-95 disabled:opacity-45 text-[11px] font-extrabold text-white inline-flex items-center justify-center gap-1 whitespace-nowrap shadow transition-all duration-150 cursor-pointer disabled:cursor-not-allowed">💰 <span>${esc(channel.monetize?.balance_text || stats.balance_text || (stats.balance != null ? `$${Number(stats.balance).toFixed(2)}` : 'Số dư'))}</span></button>
+                                </div>
+                            </div>
+                            <div class="mt-1.5 text-[12.5px] font-extrabold text-amber-300 text-center truncate max-w-full leading-tight">${esc(displayName)}</div>
+                            <div class="mt-0.5 inline-flex items-center gap-0.5 leading-tight">
+                                <button type="button" id="tfPvAcctPrivBtn" class="inline-flex items-center justify-center w-4 h-4 rounded-full hover:bg-white/15 hover:scale-110 transition cursor-pointer">${pState.isPrivate ? lockSvg(14) : globe3dSvg(14)}</button>
+                                <button type="button" id="tfPvCopyHandle" class="text-[10.5px] font-bold text-sky-300 hover:text-cyan-200 cursor-pointer transition">${esc(handleText)}</button>${acctFlagHtml}
+                            </div>
+                            ${bktPillHtml}
+                        </div>
+                        <div class="grid grid-cols-3 rounded-xl border border-white/20 py-1.5 px-1 divide-x divide-white/15 text-center">
+                            <div class="px-1">
+                                <div class="text-[14px] font-black text-white font-mono leading-tight">${stats.scanned ? fmtCompact(stats.followers) : '—'}</div>
+                                <div class="text-[10px] text-slate-300 font-semibold mt-0.5">Follower</div>
+                            </div>
+                            <div class="px-1" title="Tổng thu nhập Creator Rewards trong 30 ngày gần nhất">
+                                <div id="tfPvIncome30d" class="text-[14px] font-black text-amber-300 font-mono leading-tight">${(() => { const v30 = stats.income_30d_usd ?? window._tfIncome30dMap?.get(channel.id); if (v30 != null) return `$${Number(v30).toFixed(2)}`; const sum30 = (pState.items || []).reduce((acc, it) => acc + (Number(it.revenue_num || 0) > 0 && !it.is_crp_punished ? Number(it.revenue_num || 0) : 0), 0); return sum30 > 0 ? `$${sum30.toFixed(2)}` : '—'; })()}</div>
+                                <div class="text-[10px] text-amber-200/90 font-semibold mt-0.5">Thu nhập 30d</div>
+                            </div>
+                            <div class="px-1">
+                                <div class="text-[14px] font-black text-white font-mono leading-tight">${stats.scanned ? fmtCompact(stats.total_likes) : '—'}</div>
+                                <div class="text-[10px] text-slate-300 font-semibold mt-0.5">Thích</div>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between border-t border-white/10 pt-2">
+                            <span class="text-[11.5px] font-black text-amber-300 tracking-wider">VIDEOS</span>
+                            <div class="flex items-center gap-1.5">
+                                <span id="tfPvFypBadgeWrap" class="inline-flex items-center"></span>
+                                ${violBadgeHtml}
+                            </div>
+                        </div>
+                        <div id="tfPvGrid" class="grid grid-cols-3 gap-2 overflow-y-auto custom-scrollbar pr-1 relative content-start" style="height:488px;">
+                            <div class="col-span-3 py-10 text-center text-xs text-slate-300"><i class="fa-solid fa-spinner fa-spin mr-1.5 text-cyan-300"></i>Đang tải danh sách video…</div>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2 mt-2.5">
+                        <button type="button" id="tfPvBtnNotices" ${quickDis} class="h-9 rounded-xl bg-gradient-to-r from-[#23406d] to-[#1e355b] enabled:hover:brightness-125 disabled:opacity-45 border border-sky-400/50 text-[11.5px] font-extrabold text-white flex items-center justify-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed px-2">
+                            <i class="fa-solid fa-bell text-amber-300"></i><span class="truncate">Thông báo</span>
+                        </button>
+                        <button type="button" id="tfPvBtnManualUpload" ${quickDis} class="relative h-9 w-[46px] rounded-xl flex items-center justify-center cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed hover:scale-105 active:scale-95 transition-all duration-150 shrink-0" style="background:linear-gradient(90deg,#25f4ee 0%,#25f4ee 48%,#fe2c55 52%,#fe2c55 100%);padding:0 3.5px;box-shadow:0 3px 12px rgba(254,44,85,0.35);">
+                            <span class="w-full h-full rounded-[9px] bg-white text-slate-950 font-black text-xl leading-none flex items-center justify-center">+</span>
+                        </button>
+                        <button type="button" id="tfPvBtnProfileInfo" class="h-9 rounded-xl bg-gradient-to-r from-[#273c6f] to-[#1d2d57] hover:brightness-125 border border-indigo-400/50 text-[11.5px] font-extrabold text-white flex items-center justify-center gap-1.5 transition cursor-pointer px-2">
+                            <i class="fa-brands fa-tiktok text-cyan-300"></i><span class="truncate">TikTok Studio</span>
+                        </button>
+                    </div>
                 </div>
-            </div>`);
-        byId('tfContextProfileUser').onclick = () => openCheckUserModal(channel.id).catch((error) => toast(error.message, 'error'));
-        byId('tfContextProfileVideos').onclick = () => openCheckPostModal(channel.id).catch((error) => toast(error.message, 'error'));
-        byId('tfContextProfileClose').onclick = closeDesktopModal;
+            </div>
+        </div>`;
+        document.body.appendChild(pvOverlay);
+
+        const gridEl = byId('tfPvGrid');
+        const moreBtn = byId('tfPvLoadMore');
+        const acctPrivBtn = byId('tfPvAcctPrivBtn');
+        const removeSubModal = () => byId('tfPvSubModal')?.remove();
+        const openSubModal = (titleHtml, bodyHtml) => {
+            removeSubModal();
+            const ov = document.createElement('div');
+            ov.id = 'tfPvSubModal';
+            ov.className = 'fixed inset-0 z-[142] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4';
+            ov.innerHTML = `
+                <div class="w-full max-w-[340px] rounded-2xl border border-indigo-400/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="text-sm font-black text-white truncate">${titleHtml}</div>
+                        <button type="button" id="tfPvSubClose" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-rose-600 text-white font-bold text-xs flex items-center justify-center cursor-pointer">×</button>
+                    </div>
+                    ${bodyHtml}
+                </div>`;
+            ov.addEventListener('pointerdown', (ev) => { if (ev.target === ov) removeSubModal(); });
+            document.body.appendChild(ov);
+            byId('tfPvSubClose').onclick = removeSubModal;
+            return ov;
+        };
+        const btnChangeId = byId('tfPvBtnChangeId');
+        const avBtn = byId('tfPvAvatarBtn');
+        const avInp = byId('tfPvAvatarInput');
+        if (avBtn && avInp && channel.has_cookie) {
+            avBtn.onclick = () => avInp.click();
+            avInp.onchange = async () => {
+                const file = avInp.files?.[0];
+                avInp.value = '';
+                if (!file) return;
+                if (file.size > 15 * 1024 * 1024) return toast('Ảnh quá lớn (tối đa 15MB).', 'warn');
+                const innerEl = byId('tfPvAvatarInner');
+                const prevHtml = innerEl ? innerEl.innerHTML : '';
+                if (innerEl) innerEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-lg text-cyan-300"></i>';
+                avBtn.disabled = true;
+                try {
+                    const dataUrl = await new Promise((resolve, reject) => {
+                        const fr = new FileReader();
+                        fr.onload = () => resolve(String(fr.result || ''));
+                        fr.onerror = () => reject(new Error('Không đọc được file ảnh.'));
+                        fr.readAsDataURL(file);
+                    });
+                    const res = await apiCmd('utility_action', { kind: 'change_avatar', channel_id: channel.id, image_b64: dataUrl }, 60);
+                    if (res?.success) {
+                        const newB64 = String(res.avatar_b64 || '');
+                        if (newB64) {
+                            channel.avatar_b64 = newB64;
+                            channel.login_avatar_b64 = newB64;
+                            if (innerEl) innerEl.innerHTML = `<img src="data:image/jpeg;base64,${newB64}" class="w-full h-full object-cover" />`;
+                        } else if (innerEl) {
+                            innerEl.innerHTML = `<img src="${esc(dataUrl)}" class="w-full h-full object-cover" />`;
+                        }
+                        toast('✅ Đã đổi Avatar thành công (API)!', 'success');
+                        const mobGrid = byId('tfDashMobileGrid');
+                        if (mobGrid) mobGrid.dataset.tfMobSig = '';
+                        refreshState(false);
+                    } else {
+                        throw new Error(res?.error || 'Đổi Avatar thất bại.');
+                    }
+                } catch (err) {
+                    if (innerEl) innerEl.innerHTML = prevHtml;
+                    toast(err.message || 'Lỗi đổi Avatar.', 'error');
+                } finally {
+                    avBtn.disabled = false;
+                }
+            };
+        }
+        if (btnChangeId) btnChangeId.onclick = () => {
+            const curU = String(channel.username || '').replace(/^@+/, '');
+            openSubModal(
+                `✏️ Đổi ID TikTok`,
+                `<div class="text-[11px] font-bold text-amber-300">@${esc(curU)}</div>
+                <input id="tfPvSubUidInput" type="text" value="${esc(curU)}" autocomplete="off" spellcheck="false" class="w-full rounded-lg bg-[#0d1323] border border-pink-400/50 px-3 py-2 text-xs text-white font-mono outline-none focus:border-pink-300" />
+                <div id="tfPvSubUidMsg" class="text-[11px] font-bold min-h-[14px]"></div>
+                <div class="flex justify-end gap-2 pt-1">
+                    <button type="button" id="tfPvSubUidCancel" class="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold cursor-pointer">Đóng</button>
+                    <button type="button" id="tfPvSubUidSave" disabled class="h-8 px-3.5 rounded-lg bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] enabled:hover:brightness-115 disabled:opacity-45 text-white font-extrabold cursor-pointer disabled:cursor-not-allowed">Đổi ID</button>
+                </div>`
+            );
+            const inp = byId('tfPvSubUidInput');
+            const saveBtn = byId('tfPvSubUidSave');
+            const msgEl = byId('tfPvSubUidMsg');
+            const syncBtn = () => {
+                const v = (inp.value || '').trim().replace(/^@+/, '');
+                saveBtn.disabled = !v || v.toLowerCase() === curU.toLowerCase();
+            };
+            inp.oninput = syncBtn;
+            byId('tfPvSubUidCancel').onclick = removeSubModal;
+            saveBtn.onclick = async () => {
+                const nh = (inp.value || '').trim().replace(/^@+/, '');
+                if (!nh || nh.toLowerCase() === curU.toLowerCase()) return;
+                if (!window.confirm(`Đổi ID TikTok thành @${nh}? (TikTok giới hạn 30 ngày mới được đổi lại)`)) return;
+                saveBtn.disabled = true;
+                msgEl.className = 'text-[11px] font-bold text-cyan-300';
+                msgEl.textContent = 'Đang đổi ID…';
+                try {
+                    const ur = await apiCmd('utility_action', { kind: 'change_username', channel_id: channel.id, new_username: nh }, 30);
+                    if (ur?.success) {
+                        const newHandle = String(ur.username || `@${nh}`);
+                        channel.username = newHandle;
+                        const chBtn = byId('tfPvCopyHandle');
+                        if (chBtn) chBtn.textContent = newHandle;
+                        msgEl.className = 'text-[11px] font-bold text-emerald-300';
+                        msgEl.textContent = `✅ Đã đổi thành ${newHandle}!`;
+                        toast(`Đã đổi ID TikTok thành ${newHandle}!`, 'success');
+                        refreshState(false);
+                        setTimeout(removeSubModal, 600);
+                    } else {
+                        msgEl.className = 'text-[11px] font-bold text-rose-400';
+                        msgEl.textContent = `❌ ${ur?.error || 'Đổi ID thất bại'}`;
+                        syncBtn();
+                    }
+                } catch (err) {
+                    msgEl.className = 'text-[11px] font-bold text-rose-400';
+                    msgEl.textContent = `❌ ${err.message}`;
+                    syncBtn();
+                }
+            };
+        };
+        const _loadMinPayoutMap = () => {
+            try { return JSON.parse(localStorage.getItem('tf_min_payout_map') || '{}') || {}; } catch (_) { return {}; }
+        };
+        const _fmtMinPayout = (val, cc = '') => {
+            const n = Number(val);
+            if (!Number.isFinite(n) || n <= 0) return '$10.00';
+            return String(cc || '').toUpperCase().startsWith('JP') ? `¥${Math.round(n)}` : `$${n.toFixed(2)}`;
+        };
+        const _getMinPayoutVal = (cid) => {
+            const mp = _loadMinPayoutMap();
+            const v = mp[cid];
+            return (Number.isFinite(Number(v)) && Number(v) > 0) ? Number(v) : null;
+        };
+        const _saveMinPayoutVal = (cid, val) => {
+            const mp = _loadMinPayoutMap();
+            mp[cid] = Number(val);
+            try { localStorage.setItem('tf_min_payout_map', JSON.stringify(mp)); } catch (_) {}
+            const formatted = _fmtMinPayout(val, acctCc);
+            const stEl = byId('tfStudioMinPayoutVal');
+            if (stEl) stEl.textContent = formatted;
+            const txEl = byId('tfTxMinPayoutVal');
+            if (txEl) txEl.textContent = formatted;
+        };
+        const openSetPayoutDialog = (stacked = false) => {
+            const curSaved = _getMinPayoutVal(channel.id);
+            const initVal = curSaved || 1;
+            const bodyHtml = `<div class="text-[11px] font-bold text-amber-300">User: ${esc(handleText)}</div>
+                <div class="text-[11px] text-slate-300 leading-relaxed">Số tiền tối thiểu TikTok mới chuyển payout (USD cho US/FR/EU, JPY cho JP…).</div>
+                <input id="tfPvSubPayInput" type="number" min="1" step="1" value="${initVal}" class="w-full rounded-lg bg-[#0d1323] border border-emerald-400/50 px-3 py-2 text-sm text-white font-mono font-bold text-center outline-none focus:border-emerald-300" />
+                <div id="tfPvSubPayMsg" class="text-[11px] font-bold min-h-[14px]"></div>
+                <div class="flex justify-end gap-2 pt-1">
+                    <button type="button" id="tfPvSubPayCancel" class="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold cursor-pointer">Huỷ</button>
+                    <button type="button" id="tfPvSubPaySave" class="h-8 px-4 rounded-lg bg-gradient-to-br from-[#059669] to-[#047857] hover:brightness-115 text-white font-extrabold cursor-pointer">Đặt</button>
+                </div>`;
+            let closeThis = removeSubModal;
+            if (stacked) {
+                byId('tfPvStackedPayModal')?.remove();
+                const ov2 = document.createElement('div');
+                ov2.id = 'tfPvStackedPayModal';
+                ov2.className = 'fixed inset-0 z-[144] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3';
+                ov2.innerHTML = `<div class="w-full max-w-[340px] rounded-2xl border border-emerald-400/50 bg-[#12182b] shadow-2xl overflow-hidden text-xs text-slate-100">
+                    <div class="px-4 py-2.5 border-b border-slate-700/80 flex items-center justify-between gap-2 bg-[#161f37]">
+                        <div class="font-extrabold text-white text-[13px]">💵 Set Payout · Mức rút tối thiểu</div>
+                        <button type="button" id="tfPvStackedPayX" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-rose-600 text-slate-200 font-bold flex items-center justify-center cursor-pointer">×</button>
+                    </div>
+                    <div class="p-4 space-y-3">${bodyHtml}</div>
+                </div>`;
+                document.body.appendChild(ov2);
+                closeThis = () => ov2.remove();
+                byId('tfPvStackedPayX').onclick = closeThis;
+            } else {
+                openSubModal(`💵 Set Payout · Mức rút tối thiểu`, bodyHtml);
+            }
+            const inp = byId('tfPvSubPayInput');
+            const saveBtn = byId('tfPvSubPaySave');
+            const msgEl = byId('tfPvSubPayMsg');
+            byId('tfPvSubPayCancel').onclick = closeThis;
+            saveBtn.onclick = async () => {
+                const val = Number(inp.value || 1);
+                if (!Number.isFinite(val) || val < 1) return;
+                saveBtn.disabled = true;
+                msgEl.className = 'text-[11px] font-bold text-cyan-300';
+                msgEl.textContent = 'Đang cập nhật…';
+                try {
+                    const sr = await apiCmd('utility_action', { kind: 'payout_threshold', channel_id: channel.id, threshold_val: val }, 30);
+                    const ok = Boolean(sr?.result?.success);
+                    msgEl.className = 'text-[11px] font-bold ' + (ok ? 'text-emerald-300' : 'text-rose-400');
+                    msgEl.textContent = ok ? `✅ Đã đặt mức payout tối thiểu = ${_fmtMinPayout(val, acctCc)}!` : `❌ ${sr?.result?.error || sr?.result?.message || 'Thất bại'}`;
+                    if (ok) {
+                        _saveMinPayoutVal(channel.id, val);
+                        toast(`Đã đặt Payout tối thiểu = ${_fmtMinPayout(val, acctCc)}`, 'success');
+                        setTimeout(closeThis, 600);
+                    }
+                } catch (err) {
+                    msgEl.className = 'text-[11px] font-bold text-rose-400';
+                    msgEl.textContent = `❌ ${err.message}`;
+                } finally {
+                    saveBtn.disabled = false;
+                }
+            };
+        };
+        const btnNotices = byId('tfPvBtnNotices');
+        if (btnNotices) btnNotices.onclick = () => {
+            renderSystemNoticesModal(channel.id).catch(e => toast(e.message, 'error'));
+        };
+
+        const btnManualUp = byId('tfPvBtnManualUpload');
+        if (btnManualUp) btnManualUp.onclick = () => {
+            const snap = latestState?.snapshot;
+            const liveChannel = snap?.channels?.find(row => String(row.id) === String(channel.id)) || channel;
+            const assignedProxy = snap?.proxies?.find(proxy => liveChannel.proxy_id && String(proxy.id) === String(liveChannel.proxy_id));
+            const piaRegRaw = String(liveChannel.effective_pia_region || liveChannel.pia_region || '').trim();
+            const hasOwnProxy = Boolean(String(liveChannel.proxy || '').trim());
+            const useRotatingProxy = Boolean(snap?.run_settings?.rotating_proxy_enabled);
+            const ccGuess = String(
+                assignedProxy?.country || liveChannel.upload_proxy_country || liveChannel.monetize?.country
+                || (piaRegRaw && piaRegRaw !== 'none' ? piaRegRaw.split('-')[0] : '')
+                || 'US'
+            ).trim().toUpperCase().replace(/^UK$/, 'GB');
+            const serverPrefix = hasOwnProxy ? 'Proxy:' : (useRotatingProxy ? 'Proxy Xoay:' : 'PIA Server:');
+            const piaLabel = hasOwnProxy
+                ? `Proxy riêng (${String(liveChannel.proxy).split('@').pop()})`
+                : (useRotatingProxy
+                    ? `DataImpulse (${ccGuess} · 0s xoay IP)`
+                    : (piaRegRaw && piaRegRaw !== 'none' ? piaRegRaw : 'Mạng trực tiếp (chưa chọn PIA)'));
+            let selectedFile = null;
+            let objUrl = '';
+            let coverTsp = 0.0;
+            let visMode = 'public';
+            let uploading = false;
+
+            const ov = openSubModal(
+                `<span class="inline-flex items-center gap-1.5">⬆️ Đăng Video · <span class="text-sky-300">${esc(handleText)}</span></span>`,
+                `<div class="space-y-2.5">
+                    <!-- Thanh trạng thái Server PIA / Proxy Xoay + Bypass Host CDN -->
+                    <div class="rounded-xl bg-[#0d1426]/90 border border-slate-700/80 px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-[10.5px]">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <span class="text-slate-400 font-bold">${esc(serverPrefix)}</span>
+                            <span id="tfManUpPiaLbl" class="font-extrabold text-cyan-300 truncate">${esc(piaLabel)}</span>
+                        </div>
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                            <input type="checkbox" id="tfManUpBypassChk" class="accent-emerald-500" checked />
+                            <span id="tfManUpBypassTxt" class="font-extrabold text-emerald-300">Bypass CDN: Có</span>
+                        </label>
+                    </div>
+
+                    <!-- Bước 1: Chọn / Kéo thả file video -->
+                    <div id="tfManUpDropZone" class="rounded-2xl border-2 border-dashed border-sky-400/50 hover:border-cyan-300 bg-[#0d1426]/70 p-7 text-center space-y-2 cursor-pointer transition">
+                        <input type="file" id="tfManUpFileInput" accept="video/*" class="hidden" />
+                        <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-sky-500/20 to-rose-500/20 border border-white/15 flex items-center justify-center text-2xl">🎬</div>
+                        <div class="text-xs font-extrabold text-white">Kéo thả video vào đây hoặc bấm để chọn file</div>
+                        <div class="text-[10.5px] text-slate-400">Hỗ trợ MP4 / MOV · Đẩy thẳng qua Mobile API</div>
+                    </div>
+                    <div id="tfManUpLastDone" class="hidden rounded-xl bg-emerald-950/50 border border-emerald-500/40 px-3 py-2 text-[11px] font-bold text-emerald-300 leading-relaxed"></div>
+
+                    <!-- Bước 2: Giao diện Upload giống TikTok -->
+                    <div id="tfManUpEditor" class="hidden space-y-2.5">
+                        <div class="grid grid-cols-[1fr_118px] gap-2.5 items-start">
+                            <div class="space-y-1.5">
+                                <textarea id="tfManUpCaption" rows="5" placeholder="Nhập mô tả & #hashtag..." class="w-full rounded-xl bg-[#0b1120] border border-slate-700/80 focus:border-sky-400 p-2.5 text-xs text-white placeholder-slate-400 outline-none resize-none leading-relaxed"></textarea>
+                                <div class="flex items-center justify-between gap-1.5">
+                                    <div class="flex items-center gap-1">
+                                        <button type="button" id="tfManUpAddHash" class="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-[10.5px] font-bold text-slate-200 cursor-pointer"># Hashtags</button>
+                                        <button type="button" id="tfManUpChangeFile" class="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-[10.5px] font-bold text-sky-300 cursor-pointer">Đổi video</button>
+                                    </div>
+                                    <span id="tfManUpFileMeta" class="text-[10px] text-slate-400 font-mono truncate"></span>
+                                </div>
+                            </div>
+                            <div class="space-y-1">
+                                <div class="relative aspect-[9/16] w-full rounded-xl overflow-hidden bg-black border border-slate-600/80 shadow">
+                                    <video id="tfManUpVideo" muted playsinline preload="metadata" class="w-full h-full object-cover"></video>
+                                    <div class="absolute inset-x-0 bottom-0 bg-black/70 text-center py-0.5 text-[9.5px] font-bold text-white">Chọn Cover (<span id="tfManUpCoverSec">0.0s</span>)</div>
+                                </div>
+                                <input type="range" id="tfManUpCoverSlider" min="0" max="10" step="0.1" value="0" class="w-full accent-sky-400 cursor-pointer h-1.5" />
+                            </div>
+                        </div>
+
+                        <!-- Quyền xem -->
+                        <div class="flex items-center justify-between gap-2 rounded-xl bg-[#0d1426]/80 border border-slate-700/70 px-2.5 py-2">
+                            <span class="text-[11px] font-bold text-slate-300">Ai có thể xem:</span>
+                            <div class="flex items-center gap-1">
+                                <button type="button" data-tf-man-vis="public" class="px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold cursor-pointer transition bg-sky-600 text-white border border-sky-300/70">Công khai</button>
+                                <button type="button" data-tf-man-vis="friends" class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Bạn bè</button>
+                                <button type="button" data-tf-man-vis="private" class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Chỉ mình tôi</button>
+                            </div>
+                        </div>
+
+                        <!-- Tiến độ upload -->
+                        <div id="tfManUpProgressWrap" class="hidden space-y-1">
+                            <div class="flex items-center justify-between text-[10.5px] font-bold">
+                                <span id="tfManUpProgressMsg" class="text-cyan-300">Đang chuẩn bị…</span>
+                                <span id="tfManUpProgressPct" class="text-white font-mono">0%</span>
+                            </div>
+                            <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                                <div id="tfManUpProgressBar" class="h-full bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400 transition-all duration-200" style="width:0%"></div>
+                            </div>
+                        </div>
+
+                        <div id="tfManUpResultMsg" class="text-[11px] font-bold min-h-[14px]"></div>
+
+                        <!-- Nút Post kiểu TikTok -->
+                        <button type="button" id="tfManUpPostBtn" class="w-full h-10 rounded-xl bg-gradient-to-r from-[#fe2c55] to-[#e11d48] hover:brightness-115 hover:scale-[1.01] active:scale-[0.99] border border-rose-300/60 hover:border-white text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg shadow-rose-500/30 transition-all duration-150 cursor-pointer">
+                            <i class="fa-solid fa-arrow-up-from-bracket"></i><span>Post</span>
+                        </button>
+                    </div>
+                </div>`
+            );
+            const box = ov.firstElementChild;
+            if (box) { box.classList.remove('max-w-[340px]'); box.classList.add('max-w-[470px]'); }
+            const closeBtn = byId('tfPvSubX');
+            const cleanupUrl = () => { if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = ''; } };
+            if (closeBtn) {
+                const origClose = closeBtn.onclick;
+                closeBtn.onclick = () => { cleanupUrl(); if (origClose) origClose(); };
+            }
+
+            const bypassChk = byId('tfManUpBypassChk');
+            const bypassTxt = byId('tfManUpBypassTxt');
+            if (bypassChk && bypassTxt) {
+                bypassChk.onchange = () => {
+                    bypassTxt.textContent = bypassChk.checked ? 'Bypass CDN: Có' : 'Bypass CDN: Không';
+                    bypassTxt.className = bypassChk.checked ? 'font-extrabold text-emerald-300' : 'font-extrabold text-amber-300';
+                };
+            }
+
+            const dropZone = byId('tfManUpDropZone');
+            const fileInp = byId('tfManUpFileInput');
+            const editor = byId('tfManUpEditor');
+            const vidEl = byId('tfManUpVideo');
+            const slider = byId('tfManUpCoverSlider');
+            const secSpan = byId('tfManUpCoverSec');
+            const capEl = byId('tfManUpCaption');
+            const metaEl = byId('tfManUpFileMeta');
+
+            const acceptFile = (file) => {
+                if (!file) return;
+                selectedFile = file;
+                cleanupUrl();
+                objUrl = URL.createObjectURL(file);
+                if (vidEl) {
+                    vidEl.src = objUrl;
+                    vidEl.onloadedmetadata = () => {
+                        const dur = Math.max(0.1, Number(vidEl.duration || 1));
+                        if (slider) {
+                            slider.max = dur.toFixed(1);
+                            slider.value = '0';
+                        }
+                        coverTsp = 0;
+                        if (secSpan) secSpan.textContent = '0.0s';
+                        vidEl.currentTime = 0.05;
+                    };
+                }
+                if (metaEl) metaEl.textContent = `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+                if (byId('tfManUpLastDone')) byId('tfManUpLastDone').classList.add('hidden');
+                if (byId('tfManUpProgressWrap')) byId('tfManUpProgressWrap').classList.add('hidden');
+                if (byId('tfManUpResultMsg')) byId('tfManUpResultMsg').innerHTML = '';
+                if (dropZone) dropZone.classList.add('hidden');
+                if (editor) editor.classList.remove('hidden');
+            };
+
+            if (dropZone && fileInp) {
+                dropZone.onclick = () => fileInp.click();
+                dropZone.ondragover = (e) => { e.preventDefault(); dropZone.classList.add('border-cyan-300', 'bg-sky-950/30'); };
+                dropZone.ondragleave = () => { dropZone.classList.remove('border-cyan-300', 'bg-sky-950/30'); };
+                dropZone.ondrop = (e) => {
+                    e.preventDefault();
+                    dropZone.classList.remove('border-cyan-300', 'bg-sky-950/30');
+                    const f = e.dataTransfer?.files?.[0];
+                    if (f) acceptFile(f);
+                };
+                fileInp.onchange = () => {
+                    const f = fileInp.files?.[0];
+                    if (f) acceptFile(f);
+                };
+            }
+            byId('tfManUpChangeFile')?.addEventListener('click', () => fileInp?.click());
+            byId('tfManUpAddHash')?.addEventListener('click', () => {
+                if (!capEl) return;
+                const cur = capEl.value;
+                capEl.value = cur + (cur && !cur.endsWith(' ') ? ' #' : '#');
+                capEl.focus();
+            });
+            if (slider && vidEl) {
+                slider.oninput = () => {
+                    coverTsp = Number(slider.value || 0);
+                    if (secSpan) secSpan.textContent = `${coverTsp.toFixed(1)}s`;
+                    try { vidEl.currentTime = Math.max(0.01, coverTsp); } catch (_) {}
+                };
+            }
+            ov.querySelectorAll('[data-tf-man-vis]').forEach((b) => {
+                b.onclick = () => {
+                    visMode = b.dataset.tfManVis;
+                    ov.querySelectorAll('[data-tf-man-vis]').forEach((x) => {
+                        const act = x.dataset.tfManVis === visMode;
+                        x.className = act
+                            ? 'px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold cursor-pointer transition bg-sky-600 text-white border border-sky-300/70'
+                            : 'px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700';
+                    });
+                };
+            });
+
+            const postBtn = byId('tfManUpPostBtn');
+            const pWrap = byId('tfManUpProgressWrap');
+            const pMsg = byId('tfManUpProgressMsg');
+            const pPct = byId('tfManUpProgressPct');
+            const pBar = byId('tfManUpProgressBar');
+            const rMsg = byId('tfManUpResultMsg');
+            if (postBtn) postBtn.onclick = async () => {
+                if (uploading || !selectedFile) return;
+                uploading = true;
+                postBtn.disabled = true;
+                postBtn.classList.add('opacity-60', 'cursor-not-allowed');
+                if (pWrap) pWrap.classList.remove('hidden');
+                if (rMsg) rMsg.textContent = '';
+                const setProg = (pct, txt) => {
+                    if (pPct) pPct.textContent = `${Math.round(pct)}%`;
+                    if (pBar) pBar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+                    if (pMsg) pMsg.textContent = txt;
+                };
+                try {
+                    setProg(15, 'Đang nạp file video vào máy local (127.0.0.1)…');
+                    let staged = null;
+                    try {
+                        const localResp = await fetch('http://127.0.0.1:19988/api/stage-upload-file', {
+                            method: 'POST',
+                            headers: { 'X-Filename': encodeURIComponent(selectedFile.name || 'video.mp4') },
+                            body: selectedFile,
+                        });
+                        staged = await localResp.json();
+                        if (!localResp.ok || !staged?.ok || !staged?.path) staged = null;
+                    } catch (_) {
+                        staged = null;
+                    }
+                    if (!staged) {
+                        const stageResp = await fetch('/api/tf/stage-upload-file', {
+                            method: 'POST',
+                            headers: { 'X-Filename': encodeURIComponent(selectedFile.name || 'video.mp4') },
+                            body: selectedFile,
+                        });
+                        staged = await stageResp.json();
+                        if (!stageResp.ok || !staged?.ok || !staged?.path) {
+                            throw new Error(staged?.error || 'Không nạp được file video.');
+                        }
+                    }
+                    const bypassOn = Boolean(bypassChk?.checked ?? true);
+                    setProg(18, `Đang kết nối PIA (${piaLabel})…`);
+                    const startRes = await apiCmd('utility_action', {
+                        kind: 'manual_mobile_upload',
+                        channel_id: channel.id,
+                        video_path: staged.path,
+                        caption: capEl?.value.trim() || '',
+                        visibility: visMode,
+                        cover_tsp: coverTsp,
+                        bypass_cdn: bypassOn,
+                    }, 30);
+                    const jobId = startRes?.job_id;
+                    let upRes = startRes;
+                    if (jobId) {
+                        const pollStart = Date.now();
+                        while (Date.now() - pollStart < 360000) {
+                            await new Promise((res) => setTimeout(res, 300));
+                            let st = null;
+                            try {
+                                const lr = await fetch(`http://127.0.0.1:19988/api/manual-upload-status?job_id=${encodeURIComponent(jobId)}`);
+                                if (lr.ok) st = await lr.json();
+                            } catch (_) {}
+                            if (!st) {
+                                try {
+                                    st = await apiCmd('utility_action', { kind: 'manual_mobile_upload_status', channel_id: channel.id, job_id: jobId }, 15);
+                                } catch (_) {}
+                            }
+                            if (!st) continue;
+                            if (typeof st.pct === 'number' || st.message) {
+                                setProg(Number(st.pct || 0), String(st.message || 'Đang upload…'));
+                            }
+                            if (st.vpn_ip && byId('tfManUpPiaLbl')) {
+                                byId('tfManUpPiaLbl').textContent = `${st.vpn_region || piaLabel} · IP: ${st.vpn_ip}`;
+                            }
+                            if (st.state === 'done') {
+                                upRes = st;
+                                break;
+                            }
+                            if (st.state === 'error') {
+                                throw new Error(st.error || 'Upload thất bại');
+                            }
+                        }
+                    }
+                    setProg(100, 'Đăng bài thành công!');
+                    const ipPart = upRes?.vpn_ip ? `IP: ${upRes.vpn_ip}` : 'IP: Trực tiếp';
+                    const bypPart = upRes?.cdn_bypassed ? 'Bypass CDN: Có' : 'Bypass CDN: Không';
+                    const doneHtml = `<div>✅ Đã đăng thành công! ID: <span class="font-mono text-white">${esc(upRes?.aweme_id || 'OK')}</span></div><div class="text-[10.5px] text-cyan-300 mt-0.5">${esc(ipPart)} · ${esc(bypPart)}</div>`;
+                    if (rMsg) {
+                        rMsg.className = 'text-[11px] font-extrabold text-emerald-300 leading-relaxed';
+                        rMsg.innerHTML = doneHtml;
+                    }
+                    toast(`Đăng video thành công lên ${handleText}!`, 'success');
+                    // Làm mới ngầm lưới video phía sau (không xóa trống bảng), sau đó reset bảng Đăng Video về màn kéo thả sạch để đăng tiếp!
+                    pvCacheStore.delete(channel.id);
+                    loadPage(false, { silent: true });
+                    setTimeout(() => {
+                        if (!byId('tfManUpDropZone')) return;
+                        cleanupUrl();
+                        selectedFile = null;
+                        coverTsp = 0;
+                        if (fileInp) fileInp.value = '';
+                        if (capEl) capEl.value = '';
+                        if (vidEl) vidEl.removeAttribute('src');
+                        if (editor) editor.classList.add('hidden');
+                        if (dropZone) dropZone.classList.remove('hidden');
+                        const lastDone = byId('tfManUpLastDone');
+                        if (lastDone) {
+                            lastDone.innerHTML = doneHtml;
+                            lastDone.classList.remove('hidden');
+                        }
+                    }, 900);
+                } catch (err) {
+                    setProg(0, 'Upload thất bại');
+                    if (rMsg) {
+                        rMsg.className = 'text-[11px] font-extrabold text-rose-400';
+                        rMsg.textContent = `❌ ${err.message}`;
+                    }
+                    toast(err.message, 'error');
+                } finally {
+                    uploading = false;
+                    postBtn.disabled = false;
+                    postBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+                }
+            };
+        };
+        if (hasStrikes) {
+            const sb = byId('tfPvStrikeBadge');
+            if (sb) sb.onclick = () => {
+                const strikeVids = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown));
+                if (strikeVids.length) {
+                    openPvVideoListModal(`Danh sách Video bị gậy (${strikeVids.length}) · <span class="text-amber-300">${esc(handleText)}</span>`, strikeVids);
+                } else {
+                    renderAppealModal(channel.id).catch((e) => toast(e.message, 'error'));
+                }
+            };
+        }
+        const btnProfileInfo = byId('tfPvBtnProfileInfo');
+        if (btnProfileInfo) btnProfileInfo.onclick = () => {
+            const sc = buildStatsCells(channel);
+            const liveSt = channel.stats || {};
+            const stState = {
+                tab: 'overview',
+                days: 7,
+                ovMetric: 'post_views',
+                vwMetric: 'total_viewers',
+                flMetric: 'total_followers',
+                vwDemo: 'gender',
+                flDemo: 'gender',
+                data: null,
+                loading: false,
+            };
+            window._tfStudioCache = window._tfStudioCache || {};
+
+            const fmtCompact = (n) => {
+                const v = Number(n || 0);
+                const abs = Math.abs(v);
+                if (abs >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+                if (abs >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+                return fmtNum(v);
+            };
+            const fmtDeltaBadge = (m) => {
+                if (!m || m.pct === null || m.pct === undefined) {
+                    return `<div class="text-[10px] text-slate-400 mt-0.5">Kỳ này</div>`;
+                }
+                const up = m.delta >= 0;
+                const sign = up ? '+' : '';
+                const cls = up ? 'text-sky-400' : 'text-rose-400';
+                const icon = up ? '⬆' : '⬇';
+                return `<div class="text-[10px] font-bold ${cls} mt-0.5 truncate">${icon} ${sign}${fmtCompact(m.delta)} (${sign}${m.pct}%)</div>`;
+            };
+            const relTimeVi = (ts) => {
+                if (!ts) return '';
+                const sec = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts));
+                if (sec < 3600) return `${Math.max(1, Math.floor(sec / 60))} phút trước`;
+                if (sec < 86400) return `${Math.floor(sec / 3600)} giờ trước`;
+                const d = Math.floor(sec / 86400);
+                if (d < 7) return `${d} ngày trước`;
+                if (d < 30) return `${Math.floor(d / 7)} tuần trước`;
+                if (d < 365) return `${Math.floor(d / 30)} tháng trước`;
+                return `${Math.floor(d / 365)} năm trước`;
+            };
+            const renderLineChart = (series, accent = '#38bdf8', chartId = 'tfStudioChart') => {
+                const pts = Array.isArray(series) ? series : [];
+                if (!pts.length) {
+                    return `<div class="h-36 rounded-xl bg-[#0b1222] border border-slate-700/60 flex items-center justify-center text-xs text-slate-500">Chưa có dữ liệu biểu đồ cho mốc này</div>`;
+                }
+                const W = 450, H = 132, padL = 10, padR = 44, padT = 12, padB = 22;
+                const plotW = W - padL - padR;
+                const plotH = H - padT - padB;
+                const vals = pts.map((p) => Number(p.value || 0));
+                const maxV = Math.max(1, ...vals);
+                const minV = Math.min(0, ...vals);
+                const span = Math.max(1, maxV - minV);
+                const coords = pts.map((p, i) => {
+                    const x = padL + (pts.length === 1 ? plotW / 2 : (i / (pts.length - 1)) * plotW);
+                    const y = padT + plotH - ((Number(p.value || 0) - minV) / span) * plotH;
+                    return { x, y, ...p };
+                });
+                const lineD = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+                const areaD = `${lineD} L${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+                const yTicks = [1, 0.66, 0.33, 0].map((f) => {
+                    const val = minV + span * f;
+                    const y = padT + plotH * (1 - f);
+                    return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(148,163,184,0.16)" stroke-dasharray="3 3"/>
+                            <text x="${W - padR + 5}" y="${(y + 3).toFixed(1)}" fill="#94a3b8" font-size="9" font-family="monospace">${esc(fmtCompact(Math.round(val)))}</text>`;
+                }).join('');
+                const showDots = coords.length <= 31;
+                const dots = coords.map((c, idx) => `
+                    ${showDots ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.8" fill="#0d1426" stroke="${accent}" stroke-width="1.8" class="pointer-events-none"/>` : ''}
+                    <rect x="${(c.x - Math.max(4, plotW / Math.max(1, coords.length) / 2)).toFixed(1)}" y="${padT}" width="${Math.max(8, plotW / Math.max(1, coords.length)).toFixed(1)}" height="${plotH}" fill="transparent"
+                        data-st-pt="${idx}" data-st-lbl="${esc(c.label || c.date)}" data-st-val="${esc(fmtNum(c.value))}" data-st-cx="${c.x.toFixed(1)}" data-st-cy="${c.y.toFixed(1)}" class="cursor-crosshair"/>
+                `).join('');
+                const firstLbl = pts[0]?.label || pts[0]?.date || '';
+                const midLbl = pts.length > 4 ? (pts[Math.floor(pts.length / 2)]?.label || '') : '';
+                const lastLbl = pts[pts.length - 1]?.label || pts[pts.length - 1]?.date || '';
+                return `
+                    <div class="relative rounded-xl bg-[#0b1222] border border-slate-700/70 p-2 select-none" data-st-chart="${chartId}">
+                        <div class="hidden absolute z-20 pointer-events-none px-2 py-1 rounded-lg bg-slate-900/95 border border-sky-400/60 text-[10.5px] font-bold text-white shadow-lg whitespace-nowrap" data-st-tip></div>
+                        <svg viewBox="0 0 ${W} ${H}" class="w-full h-36 overflow-visible">
+                            <defs>
+                                <linearGradient id="${chartId}Grad" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stop-color="${accent}" stop-opacity="0.34"/>
+                                    <stop offset="100%" stop-color="${accent}" stop-opacity="0.02"/>
+                                </linearGradient>
+                            </defs>
+                            ${yTicks}
+                            <path d="${areaD}" fill="url(#${chartId}Grad)"/>
+                            <path d="${lineD}" fill="none" stroke="${accent}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+                            <circle data-st-hi cx="-99" cy="-99" r="4.2" fill="${accent}" stroke="#ffffff" stroke-width="1.8" class="hidden pointer-events-none"/>
+                            ${dots}
+                            <text x="${padL}" y="${H - 4}" fill="#94a3b8" font-size="9">${esc(firstLbl)}</text>
+                            ${midLbl ? `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#64748b" font-size="9">${esc(midLbl)}</text>` : ''}
+                            <text x="${W - padR}" y="${H - 4}" text-anchor="end" fill="#94a3b8" font-size="9">${esc(lastLbl)}</text>
+                        </svg>
+                    </div>`;
+            };
+            const wireChartHover = (root) => {
+                root.querySelectorAll('[data-st-chart]').forEach((wrap) => {
+                    const tip = wrap.querySelector('[data-st-tip]');
+                    const hi = wrap.querySelector('[data-st-hi]');
+                    wrap.querySelectorAll('[data-st-pt]').forEach((el) => {
+                        el.onmouseenter = (ev) => {
+                            if (tip) {
+                                tip.innerHTML = `<span class="text-slate-300">${el.dataset.stLbl}:</span> <span class="text-sky-300 font-mono">${el.dataset.stVal}</span>`;
+                                tip.classList.remove('hidden');
+                                const r = wrap.getBoundingClientRect();
+                                const left = Math.min(Math.max(8, ev.clientX - r.left - 45), r.width - 135);
+                                tip.style.left = `${left}px`;
+                                tip.style.top = '6px';
+                            }
+                            if (hi) {
+                                hi.setAttribute('cx', el.dataset.stCx);
+                                hi.setAttribute('cy', el.dataset.stCy);
+                                hi.classList.remove('hidden');
+                            }
+                        };
+                        el.onmouseleave = () => {
+                            if (tip) tip.classList.add('hidden');
+                            if (hi) hi.classList.add('hidden');
+                        };
+                    });
+                });
+            };
+            const renderDemographics = (sectionTitle, kindPrefix, activeKey, demoData) => {
+                const pills = [
+                    { k: 'gender', t: 'Giới tính' },
+                    { k: 'age', t: 'Tuổi' },
+                    { k: 'regions', t: 'Vị trí' },
+                ].map((p) => `<button type="button" data-st-demo="${kindPrefix}:${p.k}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg active:scale-95 transition-all duration-150 ${activeKey === p.k ? 'bg-sky-600 text-white border-sky-300/70 shadow-sm' : 'bg-slate-800 text-slate-300 border-slate-600/70 hover:bg-slate-700'}">${p.t}</button>`).join('');
+                const rows = Array.isArray(demoData?.[activeKey]) ? demoData[activeKey] : [];
+                const body = rows.length ? rows.map((r, i) => {
+                    const barColors = ['from-sky-500 to-cyan-400', 'from-rose-500 to-pink-400', 'from-violet-500 to-purple-400', 'from-emerald-500 to-teal-400', 'from-amber-500 to-orange-400'];
+                    const barCls = barColors[i % barColors.length];
+                    const lblHtml = activeKey === 'regions'
+                        ? `<span class="inline-flex items-center gap-1.5 font-bold text-slate-100">${regionFlagImg(r.code, 'w-4 h-3', '')}<span>${esc(r.code)}</span></span>`
+                        : `<span class="font-bold text-slate-100">${esc(r.label)}</span>`;
+                    return `<div class="space-y-1">
+                        <div class="flex items-center justify-between text-[11px]">${lblHtml}<span class="font-mono font-bold text-sky-300">${Number(r.pct || 0).toFixed(1)}%</span></div>
+                        <div class="h-2 rounded-full bg-slate-800 overflow-hidden"><div class="h-full rounded-full bg-gradient-to-r ${barCls}" style="width:${Math.min(100, Math.max(2, Number(r.pct || 0)))}%"></div></div>
+                    </div>`;
+                }).join('') : `<div class="text-center text-xs text-slate-500 py-4">Chưa đủ dữ liệu chuyên sâu (TikTok yêu cầu ≥ 100 follower/người xem)</div>`;
+                return `<div class="rounded-xl bg-[#0e1629] border border-slate-700/70 p-3 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div class="text-xs font-extrabold text-white">${esc(sectionTitle)}</div>
+                        <div class="flex items-center gap-1.5">${pills}</div>
+                    </div>
+                    <div class="space-y-2">${body}</div>
+                </div>`;
+            };
+
+            const ov = openSubModal(
+                `<span class="inline-flex items-center gap-1.5">🎵 TikTok Studio · <span class="text-amber-300">${esc(handleText)}</span> ${acctCc && acctCc !== '—' ? regionFlagImg(acctCc, 'w-4 h-3', '') : ''}</span>`,
+                `<div class="space-y-2.5">
+                    <!-- 8 ô trên cùng (tự tải mới & đồng bộ ngược ra card) -->
+                    <div id="tfStudioTopCards" class="space-y-2.5"></div>
+                    <!-- 4 Tab TikTok Studio -->
+                    <div id="tfStudioTabs" class="flex items-center border-b border-slate-700/80 gap-1"></div>
+                    <!-- 4 Mốc thời gian + khoảng ngày + refresh -->
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div id="tfStudioDays" class="flex items-center gap-1.5"></div>
+                        <div class="flex items-center gap-1.5">
+                            <span id="tfStudioRange" class="text-[10.5px] text-white font-bold"></span>
+                            <button type="button" id="tfStudioRefresh" title="Tải lại dữ liệu mới từ TikTok Studio" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg active:scale-95 text-slate-200 text-[11px] flex items-center justify-center cursor-pointer transition-all duration-150">🔄</button>
+                        </div>
+                    </div>
+                    <!-- Nội dung Tab -->
+                    <div id="tfStudioBody" class="max-h-[56vh] overflow-y-auto pr-0.5 space-y-2.5"></div>
+                </div>`
+            );
+            const box = ov.firstElementChild;
+            if (box) { box.classList.remove('max-w-[340px]'); box.classList.add('max-w-[560px]'); }
+            ov.querySelectorAll('[title]').forEach((el) => el.removeAttribute('title'));
+            ov.querySelectorAll('button').forEach((b) => {
+                if (b.id === 'tfPvSubClose') return;
+                b.classList.add('border', 'hover:border-white', 'hover:brightness-125', 'hover:scale-105', 'hover:shadow-lg', 'active:scale-95', 'transition-all', 'duration-150');
+            });
+            const renderStudioTopCards = (freshCh, syncing = false) => {
+                const topWrap = byId('tfStudioTopCards');
+                if (!topWrap) return;
+                const scLive = buildStatsCells(freshCh);
+                const stLive = freshCh.stats || {};
+                const mcLive = freshCh.monetize || {};
+                const ccLive = String(mcLive.country || freshCh.country || acctCc || '').trim().toUpperCase();
+                const bktTxtLive = String(mcLive.bkt_status || '').trim();
+                const bktStLive = String(mcLive.bkt_state || '').trim() || (bktTxtLive ? 'warning' : 'unchecked');
+                const bktFirstLive = bktTxtLive.split('\n')[0].trim();
+                let bktPillLive = '';
+                if (bktStLive === 'ready') {
+                    bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-emerald-500 to-green-600 border border-emerald-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Bật kiếm tiền')}</span>`;
+                } else if (bktStLive === 'ready_to_apply') {
+                    bktPillLive = scLive.statusCellHtml;
+                } else if (bktStLive === 'apply_pending') {
+                    bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 border border-sky-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Chờ duyệt BKT')}</span>`;
+                } else if (bktStLive === 'error') {
+                    bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Tắt kiếm tiền')}</span>`;
+                } else {
+                    bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Chưa bật kiếm tiền')}</span>`;
+                }
+                const violTxtLive = String(mcLive.violation_text || '').trim();
+                const hasViolFlagLive = Boolean(mcLive.has_violation);
+                const violMatchLive = violTxtLive.match(/\d+/);
+                const violCntLive = Math.max(Number(stLive.violations || 0), violMatchLive ? Number(violMatchLive[0]) : 0);
+                const hasStrikesLive = violCntLive > 0 || (hasViolFlagLive && violTxtLive && !/^0\b|không|^—$/i.test(violTxtLive));
+                const fypListSt = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished)));
+                const strikeHtmlSt = hasStrikesLive
+                    ? `<button type="button" id="tfStudioStrikeBtn" class="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 text-white text-[9.5px] font-extrabold leading-tight cursor-pointer transition-all duration-150 whitespace-nowrap">⚠ ${esc(violCntLive > 0 ? `${violCntLive} gậy` : violTxtLive)}</button>`
+                    : `<span class="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-emerald-600 to-teal-600 border border-emerald-300/60 text-white text-[9.5px] font-bold leading-tight whitespace-nowrap">✓ 0 gậy</span>`;
+                const fypHtmlSt = fypListSt.length
+                    ? `<button type="button" id="tfStudioFypBtn" class="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-orange-500/40 active:scale-95 text-white text-[9.5px] font-extrabold leading-tight cursor-pointer transition-all duration-150 whitespace-nowrap">${fypListSt.length} mất FYP</button>`
+                    : '';
+                const spinDot = syncing ? '<i class="fa-solid fa-spinner fa-spin text-[9px] text-sky-300 ml-1"></i>' : '';
+                topWrap.innerHTML = `
+                    <div class="grid grid-cols-4 gap-1.5 text-center items-stretch">
+                        <div class="rounded-xl bg-[#0d1426]/85 border border-emerald-500/35 px-2 py-2 flex flex-col justify-center gap-1">
+                            <div class="text-[11px] text-emerald-300 font-extrabold leading-none truncate">Phần thưởng${spinDot}</div>
+                            <div class="text-[15px] font-black font-mono leading-tight ${scLive.earnedCls}">${esc(scLive.earnedText)}</div>
+                        </div>
+                        <div class="rounded-xl bg-[#0d1426]/85 border border-amber-500/35 px-2 py-2 flex flex-col justify-center gap-1">
+                            <div class="text-[11px] text-amber-300 font-extrabold leading-none truncate">Số dư${spinDot}</div>
+                            <div class="text-[15px] font-black font-mono leading-tight ${scLive.balCls}">${esc(scLive.balText)}</div>
+                        </div>
+                        <div class="rounded-xl bg-[#0d1426]/85 border border-cyan-500/35 px-1.5 py-1.5 flex flex-col items-center justify-center gap-0.5">
+                            <span class="text-[9.5px] font-extrabold text-cyan-300 leading-none">XMDT${spinDot}</span>
+                            <div class="text-[10px] leading-tight flex items-center justify-center">${scLive.xmdtHtml}</div>
+                        </div>
+                        <div class="rounded-xl bg-[#0d1426]/85 border border-sky-500/35 px-1.5 py-1.5 flex flex-col items-center justify-center gap-0.5">
+                            <span class="text-[9.5px] font-extrabold text-sky-300 leading-none">Paypal${spinDot}</span>
+                            <div class="text-[10px] leading-tight flex items-center justify-center">${scLive.paypalHtml}</div>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-4 gap-1.5 text-center items-stretch">
+                        <div class="rounded-xl bg-[#0d1426]/85 border border-emerald-500/35 px-1.5 py-1.5 flex flex-col items-center justify-center gap-1">
+                            <div class="text-[9.5px] font-extrabold text-emerald-300 leading-none">Set Payout</div>
+                            <div id="tfStudioMinPayoutVal" class="text-[11.5px] font-black font-mono text-white leading-none">${esc(_fmtMinPayout(_getMinPayoutVal(freshCh.id) || 10, ccLive))}</div>
+                            <button type="button" id="tfStudioBtnSetPayout" class="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-emerald-500/40 active:scale-95 text-white text-[9.5px] font-extrabold leading-tight cursor-pointer transition-all duration-150">Đặt mức</button>
+                        </div>
+                        <div class="rounded-xl bg-[#0d1426]/85 border border-violet-500/35 px-1.5 py-2 flex flex-col items-center justify-center gap-1.5">
+                            <div class="text-[11px] font-extrabold text-violet-300 leading-none truncate max-w-full">Creator Rewards${spinDot}</div>
+                            <div class="text-[11px] leading-tight flex items-center justify-center">${bktPillLive}</div>
+                        </div>
+                        <div class="rounded-xl bg-[#0d1426]/85 border border-blue-500/35 px-1.5 py-2 flex flex-col items-center justify-center gap-1.5">
+                            <div class="text-[11px] font-extrabold text-blue-300 leading-none">Payout</div>
+                            <button type="button" id="tfStudioBtnPayoutHist" class="px-3 py-1 rounded-md bg-blue-600 hover:bg-blue-500 border border-sky-300/60 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-blue-500/40 active:scale-95 text-white text-[10.5px] font-extrabold leading-tight cursor-pointer transition-all duration-150">Lịch sử GD</button>
+                        </div>
+                        <div class="rounded-xl bg-[#0d1426]/85 border border-rose-500/35 px-1.5 py-1.5 flex flex-col items-center justify-center gap-1">
+                            <div class="text-[9.5px] font-extrabold text-rose-300 leading-none">Vi phạm${spinDot}</div>
+                            <div id="tfStudioViolWrap" class="flex items-center justify-center gap-1 flex-wrap">${strikeHtmlSt}${fypHtmlSt}</div>
+                        </div>
+                    </div>`;
+                topWrap.querySelectorAll('[title]').forEach((el) => el.removeAttribute('title'));
+                topWrap.querySelectorAll('button').forEach((b) => {
+                    b.classList.add('border', 'hover:border-white', 'hover:brightness-125', 'hover:scale-105', 'hover:shadow-lg', 'active:scale-95', 'transition-all', 'duration-150');
+                });
+                wireStatsActionButtons(topWrap);
+                const btnStSetPay = byId('tfStudioBtnSetPayout');
+                if (btnStSetPay) btnStSetPay.onclick = () => openSetPayoutDialog(true);
+                const btnStPayHist = byId('tfStudioBtnPayoutHist');
+                if (btnStPayHist) btnStPayHist.onclick = () => renderTransactionsModal(freshCh.id).catch((e) => toast(e.message, 'error'));
+                const stSb = byId('tfStudioStrikeBtn');
+                if (stSb) stSb.onclick = () => {
+                    const strikeVids = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown));
+                    if (strikeVids.length) {
+                        openPvVideoListModal(`Danh sách Video bị gậy (${strikeVids.length}) · <span class="text-amber-300">${esc(handleText)}</span>`, strikeVids, true);
+                    } else {
+                        renderAppealModal(freshCh.id).catch((e) => toast(e.message, 'error'));
+                    }
+                };
+                const stFb = byId('tfStudioFypBtn');
+                if (stFb) stFb.onclick = () => {
+                    openPvVideoListModal(`Danh sách Video mất FYP (${fypListSt.length}) · <span class="text-amber-300">${esc(handleText)}</span>`, fypListSt, true);
+                };
+            };
+            renderStudioTopCards(channel, false);
+            window._tfStudioTopCache = window._tfStudioTopCache || {};
+            const refreshStudioTopCards = async (force = false) => {
+                const topCached = window._tfStudioTopCache[channel.id];
+                if (!force && topCached && (Date.now() - topCached.ts) < 60000) return;
+                renderStudioTopCards(channel, true);
+                try {
+                    const [chkRes, txRes] = await Promise.all([
+                        apiCmd('direct_check', { mode: 'all', channel_ids: [channel.id], sync: true, silent: true }, 55).catch(() => null),
+                        apiCmd('utility_action', { kind: 'transactions', channel_id: channel.id }, 25).catch(() => null),
+                    ]);
+                    if (txRes?.data) {
+                        const mpVal = Number(txRes.data.min_payout_val);
+                        if (Number.isFinite(mpVal) && mpVal > 0) _saveMinPayoutVal(channel.id, mpVal);
+                        else if (txRes.data.min_payout) {
+                            const mParsed = Number(String(txRes.data.min_payout).replace(/[^\d.]/g, ''));
+                            if (Number.isFinite(mParsed) && mParsed > 0) _saveMinPayoutVal(channel.id, mParsed);
+                        }
+                    }
+                    const liveList = latestState?.snapshot?.channels || [];
+                    const liveCh = liveList.find((x) => x.id === channel.id) || channel;
+                    if (chkRes?.stats) {
+                        channel.stats = Object.assign({}, channel.stats || {}, chkRes.stats);
+                        if (liveCh !== channel) liveCh.stats = Object.assign({}, liveCh.stats || {}, chkRes.stats);
+                    }
+                    if (chkRes?.monetize) {
+                        channel.monetize = Object.assign({}, channel.monetize || {}, chkRes.monetize);
+                        if (liveCh !== channel) liveCh.monetize = Object.assign({}, liveCh.monetize || {}, chkRes.monetize);
+                    }
+                    if (chkRes?.stats || chkRes?.monetize || txRes?.data) {
+                        window._tfStudioTopCache[channel.id] = { ts: Date.now() };
+                    }
+                    renderStudioTopCards(channel, false);
+                    const mobBal = document.querySelector(`[data-tf-mob-balance="${channel.id}"] span`);
+                    if (mobBal) {
+                        const rawMobBal = String(channel.monetize?.balance_text || channel.stats?.balance_text || (channel.stats?.balance != null ? `$${Number(channel.stats.balance).toFixed(2)}` : '')).trim();
+                        mobBal.textContent = (!rawMobBal || ['—', '-', '–', 'Số dư'].includes(rawMobBal)) ? '$0.00' : rawMobBal;
+                    }
+                    const mobFl = document.querySelector(`[data-tf-mob-followers="${channel.id}"]`);
+                    if (mobFl && channel.stats?.scanned) mobFl.textContent = fmtMobNum(channel.stats.followers);
+                    const mobLk = document.querySelector(`[data-tf-mob-likes="${channel.id}"]`);
+                    if (mobLk && channel.stats?.scanned) mobLk.textContent = fmtMobNum(channel.stats.total_likes);
+                    if (chkRes?.stats?.income_30d_usd != null) {
+                        const mobInc = document.querySelector(`[data-tf-mob-income="${channel.id}"]`);
+                        if (mobInc) mobInc.textContent = `$${Number(chkRes.stats.income_30d_usd).toFixed(2)}`;
+                    }
+                    refreshState(false);
+                } catch (_) {
+                    renderStudioTopCards(channel, false);
+                }
+            };
+
+            const renderStudio = () => {
+                const tabsEl = byId('tfStudioTabs');
+                const daysEl = byId('tfStudioDays');
+                const rangeEl = byId('tfStudioRange');
+                const bodyEl = byId('tfStudioBody');
+                if (!tabsEl || !daysEl || !bodyEl) return;
+
+                const tabDefs = [
+                    { k: 'overview', t: 'Tổng quan' },
+                    { k: 'content', t: 'Nội dung' },
+                    { k: 'viewers', t: 'Người xem' },
+                    { k: 'followers', t: 'Followers' },
+                ];
+                tabsEl.innerHTML = tabDefs.map((tb) => {
+                    const active = stState.tab === tb.k;
+                    return `<button type="button" data-st-tab="${tb.k}" class="flex-1 py-2 text-xs font-extrabold cursor-pointer transition border-b-2 ${active ? 'border-sky-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'}">${tb.t}</button>`;
+                }).join('');
+                tabsEl.querySelectorAll('[data-st-tab]').forEach((b) => {
+                    b.onclick = () => { stState.tab = b.dataset.stTab; renderStudio(); };
+                });
+
+                daysEl.innerHTML = [7, 28, 60, 365].map((d) => {
+                    const active = stState.days === d;
+                    return `<button type="button" data-st-day="${d}" class="px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer border hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg active:scale-95 transition-all duration-150 ${active ? 'bg-white text-slate-950 border-white shadow-sm' : 'bg-slate-800 text-slate-300 border-slate-600/70 hover:bg-slate-700'}">${d} ngày</button>`;
+                }).join('');
+                daysEl.querySelectorAll('[data-st-day]').forEach((b) => {
+                    b.onclick = () => {
+                        const nd = Number(b.dataset.stDay);
+                        if (nd !== stState.days) {
+                            stState.days = nd;
+                            loadStudioData(false);
+                        }
+                    };
+                });
+
+                if (stState.loading) {
+                    if (rangeEl) rangeEl.textContent = 'Đang tải...';
+                    bodyEl.innerHTML = `<div class="py-12 text-center text-xs text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-1.5 text-sky-400"></i>Đang lấy số liệu TikTok Studio (${stState.days} ngày)...</div>`;
+                    return;
+                }
+                if (!stState.data) {
+                    if (rangeEl) rangeEl.textContent = 'Lỗi tải dữ liệu';
+                    bodyEl.innerHTML = `<div class="py-10 text-center space-y-2">
+                        <div class="text-xs text-rose-400 font-bold">${esc(stState.error || 'Không tải được số liệu từ TikTok Studio.')}</div>
+                        <button type="button" id="tfStudioRetryBtn" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer">Thử tải lại</button>
+                    </div>`;
+                    const rBtn = byId('tfStudioRetryBtn');
+                    if (rBtn) rBtn.onclick = () => loadStudioData(true);
+                    return;
+                }
+
+                const d = stState.data;
+                if (rangeEl) rangeEl.textContent = d.date_range || '';
+
+                if (stState.tab === 'overview') {
+                    bodyEl.classList.add('max-h-[56vh]', 'overflow-y-auto');
+                    const ovD = d.overview || {};
+                    const cards = [
+                        { k: 'post_views', title: 'Lượt xem bài đăng', val: fmtCompact(ovD.post_views?.total), m: ovD.post_views, accent: '#38bdf8' },
+                        {
+                            k: 'profile_views',
+                            title: ovD.profile_views?.has_data ? 'Lượt xem hồ sơ' : 'Tổng View kênh',
+                            val: ovD.profile_views?.has_data ? fmtCompact(ovD.profile_views?.total) : fmtCompact(liveSt.total_views),
+                            m: ovD.profile_views?.has_data ? ovD.profile_views : null,
+                            accent: '#818cf8',
+                        },
+                        { k: 'likes', title: 'Thích', val: fmtCompact(ovD.likes?.total), m: ovD.likes, accent: '#fb7185' },
+                        { k: 'comments', title: 'Bình luận', val: fmtCompact(ovD.comments?.total), m: ovD.comments, accent: '#34d399' },
+                        { k: 'shares', title: 'Chia sẻ', val: fmtCompact(ovD.shares?.total), m: ovD.shares, accent: '#c084fc' },
+                        { k: 'rewards', title: 'Phần thưởng ước tính', val: sc.earnedText, m: null, accent: '#fbbf24', noChart: true },
+                    ];
+                    const activeCard = cards.find((c) => c.k === stState.ovMetric && !c.noChart) || cards[0];
+                    const cardsHtml = cards.map((c) => {
+                        const sel = activeCard.k === c.k;
+                        return `<div data-st-ov="${c.k}" class="rounded-xl p-2.5 text-left border transition ${c.noChart ? 'cursor-default' : 'cursor-pointer'} ${sel ? 'bg-[#13203b] border-sky-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
+                            <div class="text-[10.5px] font-bold text-slate-300 truncate">${esc(c.title)}</div>
+                            <div class="text-base font-black font-mono text-white mt-0.5">${esc(c.val)}</div>
+                            ${c.m ? fmtDeltaBadge(c.m) : `<div class="text-[10px] text-slate-400 mt-0.5">${c.k === 'rewards' ? 'Creator Rewards' : 'Toàn thời gian'}</div>`}
+                        </div>`;
+                    }).join('');
+                    const chartSeries = activeCard.m?.series || ovD.post_views?.series || [];
+                    bodyEl.innerHTML = `
+                        <div class="grid grid-cols-2 gap-2">${cardsHtml}</div>
+                        <div class="text-[11px] font-bold text-slate-300 px-0.5">📈 Biểu đồ: <span class="text-sky-300">${esc(activeCard.title)}</span></div>
+                        ${renderLineChart(chartSeries, activeCard.accent, 'tfStOvChart')}
+                    `;
+                    bodyEl.querySelectorAll('[data-st-ov]').forEach((el) => {
+                        el.onclick = () => {
+                            if (el.dataset.stOv === 'rewards') return;
+                            stState.ovMetric = el.dataset.stOv;
+                            renderStudio();
+                        };
+                    });
+                    wireChartHover(bodyEl);
+                } else if (stState.tab === 'content') {
+                    const cSort = stState.contentSort || 'views';
+                    const localVids = Array.isArray(pState.items) ? pState.items : [];
+                    const apiTop = Array.isArray(d.top_posts) ? d.top_posts : [];
+                    const mergedMap = new Map();
+                    localVids.forEach((v) => {
+                        const vid = String(v.aweme_id || v.id || '');
+                        if (vid) mergedMap.set(vid, { ...v, id: vid });
+                    });
+                    apiTop.forEach((p) => {
+                        const vid = String(p.id || p.aweme_id || '');
+                        if (!vid) return;
+                        const prev = mergedMap.get(vid) || {};
+                        mergedMap.set(vid, { ...prev, ...p, id: vid, aweme_id: vid });
+                    });
+                    const posts = Array.from(mergedMap.values()).sort((a, b) => {
+                        if (cSort === 'likes') return Number(b.digg_count ?? b.likes ?? 0) - Number(a.digg_count ?? a.likes ?? 0);
+                        if (cSort === 'recent') return Number(b.create_time ?? 0) - Number(a.create_time ?? 0);
+                        return Number(b.play_count ?? b.views ?? 0) - Number(a.play_count ?? a.views ?? 0);
+                    });
+                    const sortTabs = [
+                        {
+                            k: 'views', l: 'Nhiều lượt xem nhất',
+                            on: 'bg-gradient-to-r from-sky-500 to-blue-600 text-white border-white ring-1 ring-white/70 shadow-md shadow-sky-500/30',
+                            off: 'bg-gradient-to-r from-sky-700/85 to-blue-700/85 text-sky-50 border-sky-400/55 opacity-80 hover:opacity-100 hover:border-white',
+                        },
+                        {
+                            k: 'likes', l: 'Nhiều lượt thích nhất',
+                            on: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white border-white ring-1 ring-white/70 shadow-md shadow-rose-500/30',
+                            off: 'bg-gradient-to-r from-rose-700/85 to-pink-700/85 text-rose-50 border-rose-400/55 opacity-80 hover:opacity-100 hover:border-white',
+                        },
+                        {
+                            k: 'recent', l: 'Mới đăng nhất',
+                            on: 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-white ring-1 ring-white/70 shadow-md shadow-emerald-500/30',
+                            off: 'bg-gradient-to-r from-emerald-700/85 to-teal-700/85 text-emerald-50 border-emerald-400/55 opacity-80 hover:opacity-100 hover:border-white',
+                        },
+                    ];
+                    bodyEl.classList.remove('max-h-[56vh]', 'overflow-y-auto');
+                    bodyEl.innerHTML = `
+                        <div class="space-y-1.5 px-0.5">
+                            <div class="text-xs font-extrabold text-white">🔥 Bài đăng hàng đầu của bạn (${posts.length})</div>
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                ${sortTabs.map((t) => `<button type="button" data-st-csort="${t.k}" class="px-2.5 py-1 rounded-full text-[10.5px] font-extrabold cursor-pointer border hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg active:scale-95 transition-all duration-150 ${cSort === t.k ? t.on : t.off}">${t.l}</button>`).join('')}
+                            </div>
+                        </div>
+                        ${posts.length ? `<div id="tfStContentList" class="overflow-y-auto custom-scrollbar pr-0.5 space-y-1.5">${posts.map((p, idx) => {
+                            const vid = String(p.aweme_id || p.id || '');
+                            const cachedCov = pState.coverCache.get(vid) || '';
+                            const rawCov = cachedCov || p.cover || p.cover_url || '';
+                            const covSrc = rawCov ? (rawCov.startsWith('data:') || rawCov.startsWith('/api/proxy/') ? rawCov : `/api/proxy/image?url=${encodeURIComponent(rawCov)}`) : '';
+                            const plays = Number(p.play_count ?? p.views ?? 0);
+                            const likes = Number(p.digg_count ?? p.likes ?? 0);
+                            const cmts = Number(p.comment_count ?? p.comments ?? 0);
+                            const title = (p.desc || p.title || '').trim() || `Video #${vid || idx + 1}`;
+                            return `<div data-st-post-id="${esc(vid)}" class="flex items-center gap-2.5 p-2 rounded-xl bg-[#0e1629] border border-slate-700/70 hover:border-sky-400/60 cursor-pointer transition">
+                                <div class="w-5 text-center text-xs font-black ${idx < 3 ? 'text-amber-400' : 'text-slate-400'} shrink-0">${idx + 1}</div>
+                                <div class="w-11 h-14 rounded-lg overflow-hidden bg-slate-900 border border-slate-700/70 shrink-0">
+                                    ${covSrc ? `<img src="${esc(covSrc)}" class="w-full h-full object-cover" loading="lazy">` : `<div class="w-full h-full flex items-center justify-center text-slate-600 text-xs">🎬</div>`}
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <div class="text-xs font-bold text-white truncate">${esc(title)}</div>
+                                    <div class="text-[11px] font-extrabold text-sky-300 mt-0.5">${fmtCompact(plays)} lượt xem <span class="text-slate-400 font-normal">· ❤ ${fmtCompact(likes)} · 💬 ${fmtCompact(cmts)}</span></div>
+                                    <div class="text-[10px] text-slate-400 mt-0.5">${esc(relTimeVi(p.create_time))}</div>
+                                </div>
+                                <button type="button" data-st-post-ana="${esc(vid)}" class="px-2 py-1 rounded-md bg-gradient-to-r from-sky-600 to-indigo-600 border border-transparent hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-sky-500/40 active:scale-95 text-white text-[10px] font-extrabold shrink-0 cursor-pointer transition-all duration-150">Phân tích</button>
+                            </div>`;
+                        }).join('')}</div>` : `<div class="py-10 text-center text-xs text-slate-500">Chưa có bài đăng nào</div>`}
+                    `;
+                    const cListEl = byId('tfStContentList');
+                    if (cListEl) {
+                        requestAnimationFrame(() => {
+                            const cards = Array.from(cListEl.children);
+                            if (cards.length > 5) {
+                                const topY = cListEl.getBoundingClientRect().top;
+                                const fifthBot = Math.ceil(cards[4].getBoundingClientRect().bottom - topY);
+                                if (fifthBot > 100) cListEl.style.maxHeight = `${fifthBot + 2}px`;
+                            }
+                        });
+                    }
+                    bodyEl.querySelectorAll('[data-st-csort]').forEach((b) => {
+                        b.onclick = () => { stState.contentSort = b.dataset.stCsort; renderStudio(); };
+                    });
+                    bodyEl.querySelectorAll('[data-st-post-id]').forEach((row) => {
+                        row.onclick = () => {
+                            const vid = row.dataset.stPostId;
+                            const vObj = mergedMap.get(vid);
+                            if (vObj) openVideoAnalyticsModal(channel.id, vObj).catch((err) => toast(err.message, 'error'));
+                        };
+                    });
+                } else if (stState.tab === 'viewers') {
+                    bodyEl.classList.add('max-h-[56vh]', 'overflow-y-auto');
+                    const vw = d.viewers || {};
+                    const totV = vw.total_viewers || {};
+                    const engV = vw.engaged_viewers || {};
+                    const selTot = stState.vwMetric !== 'engaged_viewers';
+                    bodyEl.innerHTML = `
+                        <div class="grid grid-cols-2 gap-2">
+                            <div data-st-vw="total_viewers" class="rounded-xl p-2.5 border cursor-pointer transition ${selTot ? 'bg-[#13203b] border-sky-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
+                                <div class="text-[10.5px] font-bold text-slate-300">Tổng số người xem</div>
+                                <div class="text-base font-black font-mono text-white mt-0.5">${fmtCompact(totV.total)}</div>
+                                ${fmtDeltaBadge(totV)}
+                            </div>
+                            <div data-st-vw="engaged_viewers" class="rounded-xl p-2.5 border cursor-pointer transition ${!selTot ? 'bg-[#13203b] border-cyan-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
+                                <div class="text-[10.5px] font-bold text-slate-300">Người xem tương tác</div>
+                                <div class="text-base font-black font-mono text-white mt-0.5">${engV.has_data ? fmtCompact(engV.total) : '—'}</div>
+                                ${engV.has_data ? fmtDeltaBadge(engV) : '<div class="text-[10px] text-slate-500 mt-0.5">Chưa có dữ liệu</div>'}
+                            </div>
+                        </div>
+                        ${renderLineChart(selTot ? totV.series : engV.series, selTot ? '#38bdf8' : '#22d3ee', 'tfStVwChart')}
+                        ${renderDemographics('Thông tin chuyên sâu về người xem', 'vw', stState.vwDemo, vw)}
+                    `;
+                    bodyEl.querySelectorAll('[data-st-vw]').forEach((el) => {
+                        el.onclick = () => { stState.vwMetric = el.dataset.stVw; renderStudio(); };
+                    });
+                    bodyEl.querySelectorAll('[data-st-demo]').forEach((el) => {
+                        el.onclick = () => { stState.vwDemo = el.dataset.stDemo.split(':')[1]; renderStudio(); };
+                    });
+                    wireChartHover(bodyEl);
+                } else if (stState.tab === 'followers') {
+                    bodyEl.classList.add('max-h-[56vh]', 'overflow-y-auto');
+                    const fl = d.followers || {};
+                    const netF = fl.net_followers || {};
+                    const selTot = stState.flMetric !== 'net_followers';
+                    bodyEl.innerHTML = `
+                        <div class="grid grid-cols-2 gap-2">
+                            <div data-st-fl="total_followers" class="rounded-xl p-2.5 border cursor-pointer transition ${selTot ? 'bg-[#13203b] border-sky-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
+                                <div class="text-[10.5px] font-bold text-slate-300">Tổng số follower</div>
+                                <div class="text-base font-black font-mono text-white mt-0.5">${fmtNum(fl.total_followers)}</div>
+                                <div class="text-[10px] text-slate-400 mt-0.5">Từ trước tới nay</div>
+                            </div>
+                            <div data-st-fl="net_followers" class="rounded-xl p-2.5 border cursor-pointer transition ${!selTot ? 'bg-[#13203b] border-emerald-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
+                                <div class="text-[10.5px] font-bold text-slate-300">Số follower ròng</div>
+                                <div class="text-base font-black font-mono text-white mt-0.5">${fmtNum(netF.total)}</div>
+                                ${fmtDeltaBadge(netF)}
+                            </div>
+                        </div>
+                        ${renderLineChart(selTot ? fl.total_series : netF.series, selTot ? '#38bdf8' : '#34d399', 'tfStFlChart')}
+                        ${renderDemographics('Thông tin chuyên sâu về follower', 'fl', stState.flDemo, fl)}
+                    `;
+                    bodyEl.querySelectorAll('[data-st-fl]').forEach((el) => {
+                        el.onclick = () => { stState.flMetric = el.dataset.stFl; renderStudio(); };
+                    });
+                    bodyEl.querySelectorAll('[data-st-demo]').forEach((el) => {
+                        el.onclick = () => { stState.flDemo = el.dataset.stDemo.split(':')[1]; renderStudio(); };
+                    });
+                    wireChartHover(bodyEl);
+                }
+            };
+
+            const loadStudioData = async (force = false) => {
+                const ckKey = `${channel.id}:${stState.days}`;
+                const cached = window._tfStudioCache[ckKey];
+                if (!force && cached && (Date.now() - cached.ts) < 180000) {
+                    stState.data = cached.data;
+                    stState.loading = false;
+                    renderStudio();
+                    return;
+                }
+                stState.loading = true;
+                stState.error = '';
+                renderStudio();
+                try {
+                    const res = await apiCmd('utility_action', {
+                        kind: 'studio_analytics',
+                        channel_id: channel.id,
+                        days: stState.days,
+                        include_posts: true,
+                    }, 25);
+                    window._tfStudioCache[ckKey] = { ts: Date.now(), data: res };
+                    stState.data = res;
+                } catch (err) {
+                    stState.data = null;
+                    stState.error = err?.message || 'Lỗi kết nối TikTok Studio';
+                    toast(`Lỗi tải TikTok Studio: ${stState.error}`, 'error');
+                } finally {
+                    stState.loading = false;
+                    renderStudio();
+                }
+            };
+            const refBtn = byId('tfStudioRefresh');
+            if (refBtn) refBtn.onclick = () => { loadStudioData(true); refreshStudioTopCards(true); };
+            loadStudioData(false);
+            refreshStudioTopCards(false);
+        };
+        const closeVisMenus = () => gridEl?.querySelectorAll('[data-tf-pv-vismenu]').forEach((m) => m.classList.add('hidden'));
+        const onDocOutsideVis = (e) => {
+            if (!byId('tfPvGrid') || pState.closed) {
+                document.removeEventListener('pointerdown', onDocOutsideVis, true);
+                return;
+            }
+            if (!e.target.closest('[data-tf-pv-visbtn], [data-tf-pv-vismenu]')) closeVisMenus();
+        };
+        document.addEventListener('pointerdown', onDocOutsideVis, true);
+        byId('tfPvClose').onclick = () => {
+            pState.closed = true;
+            removeSubModal();
+            document.removeEventListener('pointerdown', onDocOutsideVis, true);
+            pvOverlay.remove();
+        };
+        byId('tfPvCopyHandle').onclick = () => { if (handleClean) copyQuick(handleClean, 'user'); };
+        byId('tfPvBtnBalance')?.addEventListener('click', () => {
+            if (!channel.has_cookie) return toast('Kênh chưa đăng nhập (chưa có cookie TikTok).', 'warn');
+            renderTransactionsModal(channel.id).catch((e) => toast(e.message, 'error'));
+        });
+        if (acctPrivBtn) {
+            acctPrivBtn.onclick = async () => {
+                if (!channel.has_cookie) return toast('Kênh chưa đăng nhập (chưa có cookie TikTok).', 'warn');
+                const nextPriv = !pState.isPrivate;
+                const nextLbl = nextPriv ? 'Riêng tư' : 'Công khai';
+                if (!window.confirm(`Chuyển tài khoản ${handleText} sang ${nextLbl}? (API trực tiếp)`)) return;
+                try {
+                    await withOverlay('Đang cập nhật quyền riêng tư tài khoản (API)…', handleText, () =>
+                        apiCmd('set_account_privacy', { channel_id: channel.id, is_private: nextPriv }, 30)
+                    );
+                    pState.isPrivate = nextPriv;
+                    acctPrivBtn.innerHTML = nextPriv ? lockSvg(14) : globe3dSvg(14);
+                    toast(`Đã chuyển tài khoản sang ${nextLbl}.`, 'success');
+                    refreshState(false);
+                } catch (err) {
+                    toast(err.message, 'error');
+                }
+            };
+        }
+
+        const proxyCoverUrl = (rawUrl) => {
+            const s = String(rawUrl || '').trim();
+            if (!s) return '';
+            if (s.startsWith('data:')) return s;
+            return `/api/proxy/image?strict=true&url=${encodeURIComponent(s)}`;
+        };
+
+        const hydratePrivateCovers = async (videos) => {
+            const needIds = [];
+            for (const v of videos) {
+                const vid = String(v.aweme_id || '');
+                if (!vid || pState.coverCache.has(vid)) continue;
+                const rawCov = String(v.cover_url || '').trim();
+                if (Number(v.visibility) !== 1 || !rawCov || /[?&]policy=|p\d+-pu-image/i.test(rawCov)) needIds.push(vid);
+            }
+            if (!needIds.length || pState.closed) return;
+            let gotAny = false;
+            for (let i = 0; i < needIds.length; i += 6) {
+                if (pState.closed || !byId('tfPvGrid')) return;
+                const chunk = needIds.slice(i, i + 6);
+                try {
+                    const res = await apiCmd('check_post_covers', { channel_id: channel.id, item_ids: chunk }, 30);
+                    if (pState.closed) return;
+                    for (const [vid, b64] of Object.entries(res?.covers || {})) {
+                        if (!b64) continue;
+                        const dataUrl = `data:image/jpeg;base64,${b64}`;
+                        pState.coverCache.set(vid, dataUrl);
+                        gotAny = true;
+                        const img = gridEl?.querySelector(`img[data-tf-pv-cover="${vid}"]`);
+                        if (img) img.src = dataUrl;
+                    }
+                } catch (_) {}
+            }
+            if (gotAny && typeof window._tfMobIdbSave === 'function') {
+                window._tfMobIdbSave(channel.id, pState.items, pState.coverCache);
+            }
+        };
+
+        const renderCard = (v) => {
+            const vid = String(v.aweme_id || '');
+            const vis = Number(v.visibility || 1);
+            const cachedSrc = pState.coverCache.get(vid);
+            const initialSrc = cachedSrc || proxyCoverUrl(v.cover_url);
+            const cover = initialSrc
+                ? `<img data-tf-pv-cover="${esc(vid)}" src="${esc(initialSrc)}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" />`
+                : `<div class="w-full h-full flex items-center justify-center text-slate-500 text-[10px]">Đang tải…</div>`;
+            const apSt = Number(v.appeal_status ?? 0);
+            const isRestored = apSt === 1;
+            const isViol = !isRestored && Boolean(v.penalty_flag || v.shadowban || v.is_fyp_restricted || v.is_dup || v.is_crp_punished || v.is_takedown);
+            const isAppealing = isViol && [2, 3].includes(apSt);
+            const violLabel = v.is_crp_punished
+                ? (v.crp_reason_title && v.crp_reason_title.length <= 24 ? v.crp_reason_title : 'Bị loại BKT')
+                : (v.is_takedown ? 'Gỡ video' : (v.is_dup ? 'Trùng lặp' : 'Mất FYP'));
+            const violTitle = String(v.crp_reason_title || v.penalty_details || v.shadow_reason || 'Xem Biên Bản Án Phạt & Kiểm Duyệt Video').replace(/\s*\(Mã\s+[^)]*\)/gi, '').trim();
+            const violTitleAttr = (violTitle && violTitle.toLowerCase() !== violLabel.toLowerCase()) ? ` title="${esc(violTitle)}"` : '';
+            const cardBorderCls = isViol
+                ? (isAppealing ? 'border border-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.5)] hover:border-amber-300' : 'border border-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.45)] hover:border-rose-400')
+                : 'border border-white/15 hover:border-cyan-300/70 shadow';
+            const redTintHtml = isViol
+                ? `<div class="absolute inset-0 rounded-xl ${isAppealing ? 'bg-amber-500/15' : 'bg-rose-600/25'} pointer-events-none"></div>`
+                : '';
+            const revNum = Number(v.revenue_num || 0);
+            const rpmNum = Number(v.rpm_num || 0);
+            const showRewardBadge = !isViol && (revNum > 0 || (v.revenue_text && !/^\$?0(?:\.00)?$/.test(String(v.revenue_text).trim())));
+            const rewLabel = v.revenue_text || `$${revNum.toFixed(2)}`;
+            const rpmMini = v.rpm_text || (rpmNum > 0 ? `$${rpmNum.toFixed(2)}` : '');
+            const violBtnHtml = isViol
+                ? `<div class="absolute inset-x-1 top-1 z-20 flex flex-col gap-0.5">
+                    <button type="button" data-tf-pv-penalty="${esc(vid)}"${violTitleAttr} class="w-full px-1 py-0.5 rounded bg-rose-600/95 hover:bg-rose-500 border border-rose-200/70 text-[8.5px] leading-tight font-extrabold text-white text-center shadow cursor-pointer transition truncate">${esc(violLabel)}</button>
+                    ${isAppealing ? `<button type="button" data-tf-pv-penalty="${esc(vid)}" title="Đang chờ TikTok xét duyệt khiếu nại" class="w-full px-1 py-[1px] rounded bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 border border-amber-100/80 text-[8px] leading-tight font-black text-slate-950 text-center shadow cursor-pointer transition truncate">⏳ Đang khiếu nại</button>` : ''}
+                </div>`
+                : (showRewardBadge
+                    ? `<button type="button" data-tf-pv-rewards="${esc(vid)}" style="bottom:calc(50% + 16px);background:rgba(9,18,36,0.92)" class="absolute left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 rounded-lg hover:brightness-125 border border-emerald-400/80 shadow-lg flex flex-col items-center leading-tight cursor-pointer transition hover:scale-105 whitespace-nowrap"><span class="text-[11px] font-black font-mono text-amber-300">${esc(rewLabel)}</span>${rpmMini ? `<span class="text-[8.5px] font-extrabold font-mono text-emerald-300">RPM ${esc(rpmMini)}</span>` : ''}</button>`
+                    : '');
+            return `
+                <div data-tf-pv-card="${esc(vid)}" class="group relative aspect-[3/4] rounded-xl overflow-visible bg-slate-900 ${cardBorderCls} transition">
+                    <div class="w-full h-full rounded-xl overflow-hidden bg-slate-900">
+                        ${cover}
+                    </div>
+                    ${redTintHtml}
+                    ${violBtnHtml}
+                    <button type="button" data-tf-pv-analytics="${esc(vid)}" class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 h-[24px] px-2 rounded-lg bg-gradient-to-r from-sky-600 to-indigo-600 hover:brightness-125 hover:scale-105 active:scale-95 border border-sky-400/70 text-white text-[10px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shadow-md transition-all duration-150 cursor-pointer"><i class="fa-solid fa-chart-line text-amber-300 text-[9.5px]"></i><span>Phân tích</span></button>
+                    <div class="absolute inset-x-0 bottom-0 rounded-b-xl px-1.5 pt-4 pb-1 flex items-end justify-between gap-1" style="background:linear-gradient(180deg,transparent 0%,rgba(6,10,24,0.92) 72%);">
+                        <div class="leading-tight min-w-0 pointer-events-none">
+                            <div class="text-[10px] font-extrabold text-white truncate">${esc(fmtCompact(v.play_count || 0))} views</div>
+                            <div class="text-[9.5px] font-semibold text-slate-300 font-mono">${esc(fmtShortDate(v.create_time))}</div>
+                        </div>
+                        <button type="button" data-tf-pv-visbtn="${esc(vid)}" class="w-5 h-5 shrink-0 rounded-full hover:bg-white/15 flex items-center justify-center hover:scale-110 transition cursor-pointer">${visSvg(vis, 16)}</button>
+                    </div>
+                    <div data-tf-pv-vismenu="${esc(vid)}" class="hidden absolute bottom-[26px] left-1/2 -translate-x-1/2 z-30 w-[106px] rounded-lg border border-sky-400/55 bg-[#141c38]/95 backdrop-blur-sm shadow-2xl p-0.5 space-y-0.5 text-[9px]">
+                        <button type="button" data-tf-pv-setvis="${esc(vid)}" data-vis="1" class="w-full px-1.5 py-[3px] rounded hover:bg-sky-600/40 text-left flex items-center gap-1 font-bold text-slate-100 cursor-pointer whitespace-nowrap">${globe3dSvg(11)}<span>Công khai</span></button>
+                        <button type="button" data-tf-pv-setvis="${esc(vid)}" data-vis="3" class="w-full px-1.5 py-[3px] rounded hover:bg-amber-600/35 text-left flex items-center gap-1 font-bold text-slate-100 cursor-pointer whitespace-nowrap">${friendsSvg(11)}<span>Bạn bè</span></button>
+                        <button type="button" data-tf-pv-setvis="${esc(vid)}" data-vis="2" class="w-full px-1.5 py-[3px] rounded hover:bg-rose-600/35 text-left flex items-center gap-1 font-bold text-slate-100 cursor-pointer whitespace-nowrap">${lockSvg(11)}<span>Chỉ mình tôi</span></button>
+                        <div class="border-t border-white/10 my-0.5"></div>
+                        <button type="button" data-tf-pv-del="${esc(vid)}" data-del-mode="trash" class="w-full px-1.5 py-[3px] rounded hover:bg-orange-600/40 text-left flex items-center gap-1 font-bold text-orange-300 cursor-pointer whitespace-nowrap"><i class="fa-solid fa-recycle text-orange-400 text-[9.5px] w-[11px] text-center"></i><span>Xóa (Thùng rác)</span></button>
+                        <button type="button" data-tf-pv-del="${esc(vid)}" data-del-mode="permanent" class="w-full px-1.5 py-[3px] rounded hover:bg-red-600/45 text-left flex items-center gap-1 font-bold text-rose-300 cursor-pointer whitespace-nowrap"><i class="fa-solid fa-trash-can text-rose-400 text-[9.5px] w-[11px] text-center"></i><span>Xóa (Vĩnh viễn)</span></button>
+                    </div>
+                </div>`;
+        };
+
+        const wireGridEvents = () => {
+            if (!gridEl) return;
+            gridEl.querySelectorAll('img[data-tf-pv-cover]').forEach((img) => {
+                const vid = img.getAttribute('data-tf-pv-cover');
+                const saveLoadedCover = () => {
+                    if (!vid || pState.closed || pState.coverCache.has(vid) || !img.naturalWidth) return;
+                    try {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = 240;
+                        canvas.height = Math.max(1, Math.min(480, Math.round(240 * img.naturalHeight / img.naturalWidth)));
+                        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                        const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+                        if (!dataUrl.startsWith('data:image/jpeg')) return;
+                        pState.coverCache.set(vid, dataUrl);
+                        _tfMobIdb.save(channel.id, pState.items, pState.coverCache);
+                    } catch (_) {}
+                };
+                img.onload = saveLoadedCover;
+                if (img.complete) saveLoadedCover();
+                img.onerror = async () => {
+                    if (!vid || img.dataset.tfRetried === '1' || pState.closed) return;
+                    img.dataset.tfRetried = '1';
+                    try {
+                        const res = await apiCmd('check_post_covers', { channel_id: channel.id, item_ids: [vid] }, 25);
+                        if (!pState.closed && res?.covers?.[vid]) {
+                            const dataUrl = `data:image/jpeg;base64,${res.covers[vid]}`;
+                            pState.coverCache.set(vid, dataUrl);
+                            img.src = dataUrl;
+                            _tfMobIdb.save(channel.id, pState.items, pState.coverCache);
+                        }
+                    } catch (_) {}
+                };
+            });
+            gridEl.querySelectorAll('[data-tf-pv-analytics]').forEach((btn) => {
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    closeVisMenus();
+                    const vid = btn.getAttribute('data-tf-pv-analytics');
+                    const vObj = pState.items.find((x) => String(x.aweme_id) === vid);
+                    if (vObj) openVideoAnalyticsModal(channel.id, vObj, 'overview').catch((err) => toast(err.message, 'error'));
+                };
+            });
+            gridEl.querySelectorAll('[data-tf-pv-rewards]').forEach((btn) => {
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    closeVisMenus();
+                    const vid = btn.getAttribute('data-tf-pv-rewards');
+                    const vObj = pState.items.find((x) => String(x.aweme_id) === vid);
+                    if (vObj) openVideoAnalyticsModal(channel.id, vObj, 'rewards').catch((err) => toast(err.message, 'error'));
+                };
+            });
+            gridEl.querySelectorAll('[data-tf-pv-penalty]').forEach((btn) => {
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    closeVisMenus();
+                    const vid = btn.getAttribute('data-tf-pv-penalty');
+                    const vObj = pState.items.find((x) => String(x.aweme_id) === vid);
+                    if (vObj) openPenaltyRecordModal(channel.id, vObj, () => renderGridFromState());
+                };
+            });
+            gridEl.querySelectorAll('[data-tf-pv-visbtn]').forEach((btn) => {
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    const vid = btn.getAttribute('data-tf-pv-visbtn');
+                    gridEl.querySelectorAll('[data-tf-pv-vismenu]').forEach((m) => {
+                        if (m.getAttribute('data-tf-pv-vismenu') === vid) m.classList.toggle('hidden');
+                        else m.classList.add('hidden');
+                    });
+                };
+            });
+            gridEl.querySelectorAll('[data-tf-pv-setvis]').forEach((opt) => {
+                opt.onclick = async (e) => {
+                    e.stopPropagation();
+                    const vid = opt.getAttribute('data-tf-pv-setvis');
+                    const targetVis = Number(opt.getAttribute('data-vis'));
+                    closeVisMenus();
+                    const vObj = pState.items.find((x) => String(x.aweme_id) === vid);
+                    if (!vObj || Number(vObj.visibility) === targetVis) return;
+                    const btn = gridEl.querySelector(`[data-tf-pv-visbtn="${vid}"]`);
+                    if (btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-[10px] text-cyan-300"></i>';
+                    try {
+                        const r = await apiCmd('post_visibility', { channel_id: channel.id, item_ids: [vid], visibility_type: targetVis }, 30);
+                        if ((r?.ok_ids || []).some((x) => String(x) === vid)) {
+                            vObj.visibility = targetVis;
+                            toast(`Đã chuyển video sang ${visLabel(targetVis)}.`, 'success');
+                        } else {
+                            throw new Error(r?.failed?.[0]?.error || 'TikTok chưa xác nhận thao tác.');
+                        }
+                } catch (err) {
+                        toast(err.message, 'error');
+                    } finally {
+                        if (btn) {
+                            btn.innerHTML = visSvg(vObj.visibility, 16);
+                        }
+                    }
+                };
+            });
+            gridEl.querySelectorAll('[data-tf-pv-del]').forEach((opt) => {
+                opt.onclick = async (e) => {
+                    e.stopPropagation();
+                    const vid = opt.getAttribute('data-tf-pv-del');
+                    const mode = opt.getAttribute('data-del-mode') || 'trash';
+                    closeVisMenus();
+                    const vObj = pState.items.find((x) => String(x.aweme_id) === vid);
+                    if (!vObj) return;
+                    const confirmMsg = mode === 'permanent'
+                        ? '⚠️ XÓA VĨNH VIỄN (Web) video này? Không thể khôi phục!'
+                        : 'Chuyển video này vào Thùng rác (khôi phục được trong 30 ngày)?';
+                    if (!window.confirm(confirmMsg)) return;
+                    const btn = gridEl.querySelector(`[data-tf-pv-visbtn="${vid}"]`);
+                    if (btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-[10px] text-rose-300"></i>';
+                    try {
+                        const r = await apiCmd('post_delete', { channel_id: channel.id, item_ids: [vid], delete_mode: mode }, 35);
+                        if ((r?.ok_ids || []).some((x) => String(x) === vid)) {
+                            pState.items = pState.items.filter((x) => String(x.aweme_id) !== vid);
+                            pvCacheStore.set(channel.id, {
+                                items: pState.items,
+                                cursor: pState.cursor,
+                                hasMore: pState.hasMore,
+                                coverCache: pState.coverCache,
+                                fetchedAt: Date.now(),
+                            });
+                            renderGridFromState();
+                            toast(mode === 'permanent' ? 'Đã xóa vĩnh viễn video (Web).' : 'Đã chuyển video vào Thùng rác.', 'success');
+                        } else {
+                            throw new Error(r?.failed?.[0]?.error || 'TikTok chưa xác nhận thao tác xóa.');
+                        }
+                } catch (err) {
+                        toast(err.message, 'error');
+                        if (btn) btn.innerHTML = visSvg(vObj.visibility, 16);
+                    }
+                };
+            });
+        };
+
+        const openPvVideoListModal = (modalTitleHtml, vidList, stacked = false) => {
+            const rowsHtml = vidList.map((v, idx) => {
+                const vid = String(v.aweme_id || '');
+                const cov = pState.coverCache.get(vid) || proxyCoverUrl(v.cover_url);
+                const covHd = proxyCoverUrl(v.cover_url) || cov;
+                const lbl = v.is_crp_punished
+                    ? (v.crp_reason_title || 'Bị loại BKT')
+                    : (v.is_takedown ? 'Gỡ video' : (v.is_dup ? 'Trùng lặp' : 'Mất FYP'));
+                const title = String(v.desc || v.title || '').trim() || `Video #${idx + 1}`;
+                return `<div class="flex items-center gap-2.5 p-2 rounded-xl bg-[#0e1629] border border-slate-700/70">
+                    <div class="w-10 h-13 rounded-lg overflow-hidden bg-slate-900 border border-slate-700/80 shrink-0${covHd ? ' cursor-zoom-in' : ''}"${covHd ? ` data-tf-thumb-zoom="${esc(covHd)}" data-tf-thumb-fallback="${esc(cov || '')}"` : ''}>
+                        ${cov ? `<img src="${esc(cov)}" class="w-full h-full object-cover" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-full h-full flex items-center justify-center text-[10px] text-slate-500">🎬</div>`}
+                    </div>
+                    <div class="min-w-0 flex-1 space-y-0.5">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <button type="button" data-tf-fyp-copyid="${esc(vid)}" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600/80 text-[10.5px] font-mono font-bold text-white cursor-pointer transition">${esc(vid)}</button>
+                            <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9.5px] font-extrabold text-white">${esc(lbl)}</span>
+                        </div>
+                        <div class="text-[11px] text-slate-300 truncate">${esc(title)}</div>
+                        <div class="text-[10px] text-slate-400 font-mono">${esc(fmtCompact(v.play_count || 0))} views · ${esc(fmtShortDate(v.create_time))}</div>
+                    </div>
+                    <div class="flex flex-col gap-1 shrink-0">
+                        <button type="button" data-tf-fyp-pen="${esc(vid)}" class="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 border border-transparent hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 text-white text-[10px] font-extrabold cursor-pointer transition-all duration-150">Biên bản</button>
+                        <button type="button" data-tf-fyp-ana="${esc(vid)}" class="px-2.5 py-1 rounded-md bg-gradient-to-r from-sky-600 to-indigo-600 border border-transparent hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-sky-500/40 active:scale-95 text-white text-[10px] font-extrabold cursor-pointer transition-all duration-150">Phân tích</button>
+                    </div>
+                </div>`;
+            }).join('');
+            let ov;
+            if (stacked) {
+                byId('tfPvStackedVidListModal')?.remove();
+                ov = document.createElement('div');
+                ov.id = 'tfPvStackedVidListModal';
+                ov.className = 'fixed inset-0 z-[145] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4';
+                ov.innerHTML = `
+                    <div class="w-full max-w-[520px] rounded-2xl border border-indigo-400/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="text-[13px] font-black text-white">${modalTitleHtml}</div>
+                            <button type="button" id="tfPvStackedVidListX" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-rose-600 text-white font-bold flex items-center justify-center cursor-pointer">×</button>
+                        </div>
+                        <div class="max-h-[58vh] overflow-y-auto custom-scrollbar pr-0.5 space-y-1.5">${rowsHtml}</div>
+                    </div>`;
+                document.body.appendChild(ov);
+                ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+                byId('tfPvStackedVidListX')?.addEventListener('click', () => ov.remove());
+            } else {
+                ov = openSubModal(
+                    modalTitleHtml,
+                    `<div class="max-h-[58vh] overflow-y-auto custom-scrollbar pr-0.5 space-y-1.5">${rowsHtml}</div>`
+                );
+                const box = ov.firstElementChild;
+                if (box) { box.classList.remove('max-w-[340px]'); box.classList.add('max-w-[520px]'); }
+            }
+            ov.querySelectorAll('[data-tf-fyp-copyid]').forEach((b) => {
+                b.onclick = () => copyQuick(b.dataset.tfFypCopyid, 'Video ID');
+            });
+            ov.querySelectorAll('[data-tf-fyp-pen]').forEach((b) => {
+                b.onclick = () => {
+                    const vObj = vidList.find((x) => String(x.aweme_id) === b.dataset.tfFypPen);
+                    if (vObj) openPenaltyRecordModal(channel.id, vObj, () => renderGridFromState());
+                };
+            });
+            ov.querySelectorAll('[data-tf-fyp-ana]').forEach((b) => {
+                b.onclick = () => {
+                    const vObj = vidList.find((x) => String(x.aweme_id) === b.dataset.tfFypAna);
+                    if (vObj) openVideoAnalyticsModal(channel.id, vObj).catch((err) => toast(err.message, 'error'));
+                };
+            });
+        };
+
+        const updateFypBadge = () => {
+            const wrap = byId('tfPvFypBadgeWrap');
+            // Chỉ tính các video thực sự bị hạn chế FYP (shadowban / FQ Mã 09), KHÔNG gộp video chỉ bị gậy BKT (Vấn đề bảo mật / Không nguyên tác)
+            const fypList = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished)));
+            if (wrap) {
+                if (!fypList.length) {
+                    wrap.innerHTML = '';
+                } else {
+                    wrap.innerHTML = `<button type="button" id="tfPvFypBadge" class="h-[22px] inline-flex items-center justify-center px-2.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-orange-500/40 active:scale-95 text-white text-[10px] font-extrabold leading-none shadow-sm transition-all duration-150 cursor-pointer">${fypList.length} mất FYP</button>`;
+                    const fb = byId('tfPvFypBadge');
+                    if (fb) fb.onclick = () => openPvVideoListModal(`Danh sách Video mất FYP (${fypList.length}) · <span class="text-amber-300">${esc(handleText)}</span>`, fypList, false);
+                }
+            }
+            // Đồng bộ số gậy BKT (Vấn đề bảo mật / Không nguyên tác = is_crp_punished) lên badge gậy
+            const crpList = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished));
+            const effViol = Math.max(violCount, crpList.length);
+            const sbEl = byId('tfPvStrikeBadge');
+            if (sbEl && effViol > 0) {
+                if (sbEl.tagName !== 'BUTTON') {
+                    const nb = document.createElement('button');
+                    nb.type = 'button';
+                    nb.id = 'tfPvStrikeBadge';
+                    nb.className = 'h-[22px] inline-flex items-center justify-center gap-1 px-2.5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 text-white text-[10px] font-extrabold leading-none shadow-sm transition-all duration-150 cursor-pointer';
+                    nb.textContent = `⚠ ${effViol} gậy`;
+                    nb.onclick = () => openPvVideoListModal(`Danh sách Video bị gậy BKT (${crpList.length || effViol}) · <span class="text-rose-300">${esc(handleText)}</span>`, crpList, true);
+                    sbEl.replaceWith(nb);
+                } else {
+                    sbEl.textContent = `⚠ ${effViol} gậy`;
+                }
+            }
+            if (typeof window._tfMobIdbSave === 'function') window._tfMobIdbSave(channel.id, pState.items, pState.coverCache);
+            if (dashViewMode === 'mobile') renderAll();
+        };
+
+        const renderGridFromState = (hydrateList = []) => {
+            if (!gridEl) return;
+            const prevScroll = gridEl.scrollTop;
+            gridEl.innerHTML = pState.items.length
+                ? pState.items.map(renderCard).join('')
+                : `<div class="col-span-3 py-10 text-center text-xs text-slate-300">Không có video nào trên kênh này.</div>`;
+            gridEl.scrollTop = prevScroll;
+            updateFypBadge();
+            wireGridEvents();
+            if (hydrateList.length) hydratePrivateCovers(hydrateList);
+            requestAnimationFrame(() => {
+                const firstCard = gridEl.querySelector('[data-tf-pv-card]');
+                if (!firstCard) return;
+                const cardH = Math.ceil(firstCard.getBoundingClientRect().height);
+                if (cardH > 60) {
+                    gridEl.style.maxHeight = `${cardH * 3 + 16 + 2}px`;
+                }
+            });
+            if (moreBtn) {
+                moreBtn.disabled = !pState.hasMore;
+                moreBtn.querySelector('span').textContent = pState.hasMore ? 'Load thêm 21 video' : 'Đã tải hết video';
+            }
+        };
+
+        const loadPage = async (append = false, opts = {}) => {
+            const silentReload = Boolean(opts?.silent);
+            if (pState.loading || pState.closed) return;
+            pState.loading = true;
+            if (moreBtn && !silentReload) {
+                moreBtn.disabled = true;
+                moreBtn.querySelector('span').textContent = 'Đang tải…';
+            }
+            if (!append && !silentReload && gridEl) {
+                gridEl.innerHTML = `<div class="col-span-3 py-10 text-center text-xs text-slate-300"><i class="fa-solid fa-spinner fa-spin mr-1.5 text-cyan-300"></i>Đang kiểm tra video…</div>`;
+            }
+            try {
+                // Tải đủ 21 video nhưng chỉ quét án phạt/gậy 9 video đầu trước + bỏ geo để mở nhanh nhất
+                const page = await apiCmd('direct_check', {
+                    mode: 'post',
+                    channel_ids: [channel.id],
+                    cursor: append ? pState.cursor : 0,
+                    count: 21,
+                    post_list_only: false,
+                    penalty_limit: 9,
+                    skip_geo: true,
+                }, 65);
+                if (pState.closed || !byId('tfPvGrid')) return;
+                const incoming = Array.isArray(page?.items) ? page.items : [];
+                const prevById = new Map(pState.items.map((x) => [String(x.aweme_id || ''), x]));
+                if (!append) pState.items = [];
+                const seen = new Set(pState.items.map((x) => String(x.aweme_id)));
+                const newlyAdded = [];
+                for (const it of incoming) {
+                    const k = String(it.aweme_id || '');
+                    if (!k || !seen.has(k)) {
+                        // Giữ lại cờ án phạt/FYP đã biết cho video đang chờ quét ngầm (video #10-#21) để badge không bị biến mất giữa chừng!
+                        if (it.penalty_check === 'pending' && prevById.has(k)) {
+                            const prev = prevById.get(k);
+                            for (const fk of ['shadowban', 'is_fyp_restricted', 'penalty_flag', 'penalty_id', 'issuer', 'penalty_details', 'is_crp_punished', 'is_takedown', 'is_dup', 'crp_reason_title', 'appeal_status', 'revenue_text', 'revenue_num', 'rpm_text', 'rpm_num']) {
+                                if (prev[fk] !== undefined && prev[fk] !== null && prev[fk] !== '' && prev[fk] !== false && prev[fk] !== 0) {
+                                    it[fk] = prev[fk];
+                                }
+                            }
+                        }
+                        pState.items.push(it); seen.add(k); newlyAdded.push(it);
+                    }
+                }
+                pState.cursor = page?.next_cursor || pState.items.length;
+                pState.hasMore = Boolean(page?.has_more);
+                pvCacheStore.set(channel.id, {
+                    items: pState.items,
+                    cursor: pState.cursor,
+                    hasMore: pState.hasMore,
+                    coverCache: pState.coverCache,
+                    fetchedAt: Date.now(),
+                });
+                if (page?.user?.is_private != null) {
+                    const isPrivLive = Boolean(page.user.is_private);
+                    const privLblLive = isPrivLive ? '🔒 Riêng tư' : '🌐 Công khai';
+                    pState.isPrivate = isPrivLive;
+                    if (acctPrivBtn) acctPrivBtn.innerHTML = isPrivLive ? lockSvg(14) : globe3dSvg(14);
+                    channel.monetize = channel.monetize || {};
+                    channel.monetize.privacy = privLblLive;
+                    const mobPrivEl = document.querySelector(`[data-tf-mob-priv="${channel.id}"]`);
+                    if (mobPrivEl) {
+                        mobPrivEl.title = isPrivLive ? 'Tài khoản Riêng tư' : 'Tài khoản Công khai';
+                        mobPrivEl.innerHTML = isPrivLive ? lockSvg(12) : globe3dSvg(12);
+                    }
+                }
+                if (gridEl) {
+                    if (pState.items.length) {
+                        renderGridFromState(newlyAdded);
+                    } else {
+                        gridEl.innerHTML = `<div class="col-span-3 py-10 text-center text-xs text-slate-300">${esc(page?.api_error || 'Không có video nào trên kênh này.')}</div>`;
+                    }
+                }
+                // Quét ngầm án phạt/gậy cho 12 video còn lại trong lô 21 video vừa tải
+                if (page?.post_detail_key && !pState.closed) {
+                    const dKey = page.post_detail_key;
+                    apiCmd('direct_check', { mode: 'post', channel_ids: [channel.id], post_detail_key: dKey, skip_geo: true }, 60)
+                        .then((det) => {
+                            if (pState.closed || !byId('tfPvGrid')) return;
+                            if (det?.user?.income_30d_usd != null) {
+                                const incVal = Number(det.user.income_30d_usd);
+                                window._tfIncome30dMap = window._tfIncome30dMap || new Map();
+                                window._tfIncome30dMap.set(channel.id, incVal);
+                                channel.stats = channel.stats || {};
+                                channel.stats.income_30d_usd = incVal;
+                                const incPv = byId('tfPvIncome30d');
+                                if (incPv) incPv.textContent = `$${incVal.toFixed(2)}`;
+                                const incMob = document.querySelector(`[data-tf-mob-income="${channel.id}"]`);
+                                if (incMob) incMob.textContent = `$${incVal.toFixed(2)}`;
+                            }
+                            const detItems = Array.isArray(det?.items) ? det.items : [];
+                            if (!detItems.length) return;
+                            const byIdMap = new Map(detItems.map((x) => [String(x.aweme_id || ''), x]));
+                            let changed = false;
+                            for (const cur of pState.items) {
+                                const upd = byIdMap.get(String(cur.aweme_id || ''));
+                                if (!upd) continue;
+                                Object.assign(cur, upd);
+                                changed = true;
+                            }
+                            if (changed) {
+                                pvCacheStore.set(channel.id, {
+                                    items: pState.items,
+                                    cursor: pState.cursor,
+                                    hasMore: pState.hasMore,
+                                    coverCache: pState.coverCache,
+                                    fetchedAt: Date.now(),
+                                });
+                                renderGridFromState();
+                            }
+                        })
+                        .catch(() => {});
+                }
+            } catch (err) {
+                if (!append && gridEl && !pState.items.length) {
+                    gridEl.innerHTML = `<div class="col-span-3 py-10 text-center text-xs text-rose-300">❌ ${esc(err.message)}</div>`;
+                } else {
+                    toast(err.message, 'error');
+                }
+            } finally {
+                pState.loading = false;
+                if (moreBtn && !pState.closed) {
+                    moreBtn.disabled = !pState.hasMore;
+                    moreBtn.querySelector('span').textContent = pState.hasMore ? 'Load thêm 21 video' : 'Đã tải hết video';
+                }
+            }
+        };
+
+        if (moreBtn) moreBtn.onclick = () => loadPage(true);
+        const refBtn = byId('tfPvRefresh');
+        if (refBtn) refBtn.onclick = () => {
+            if (typeof window._tfMarkManualChannelReload === 'function') window._tfMarkManualChannelReload(channel.id);
+            pvCacheStore.delete(channel.id);
+            pState.items = [];
+            pState.cursor = 0;
+            if (gridEl) gridEl.innerHTML = `<div class="col-span-3 py-10 text-center text-xs text-slate-300"><i class="fa-solid fa-spinner fa-spin mr-1.5 text-cyan-300"></i>Đang tải lại danh sách video…</div>`;
+            loadPage(false);
+        };
+        if (!channel.has_cookie) {
+            if (gridEl) gridEl.innerHTML = `<div class="col-span-3 py-10 text-center text-xs text-amber-300">Kênh chưa đăng nhập (chưa có cookie TikTok).</div>`;
+            return;
+        }
+        if (hasFreshCache) {
+            renderGridFromState(pState.items);
+            if (pState.items.length <= 9 && pState.hasMore) {
+                loadPage(false, { silent: true });
+            }
+        } else if (pState.items.length) {
+            renderGridFromState();
+            loadPage(false, { silent: true });
+        } else {
+            loadPage(false);
+        }
     }
 
     document.addEventListener('contextmenu', (event) => {
         if (event.target.closest('input, textarea, select, [contenteditable]')) return;
-        const row = event.target.closest('#tfDashTbody tr[data-tf-row], #tfStatsTbody tr[data-tf-stats-row]');
+        const row = event.target.closest('#tfDashTbody tr[data-tf-row], #tfDashMobileGrid [data-tf-row], #tfStatsTbody tr[data-tf-stats-row]');
         if (row) openChannelContextMenu(event, row);
     });
     document.addEventListener('pointerdown', (event) => {
@@ -2968,35 +5083,1479 @@
         });
     });
 
+    let dashViewMode = (localStorage.getItem('tf_dash_view_mode') === 'mobile') ? 'mobile' : 'table';
+    function syncDashViewToggleUi() {
+        const bTab = byId('tfDashViewTable');
+        const bMob = byId('tfDashViewMobile');
+        const onCls = 'bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow';
+        const offCls = 'text-slate-400 hover:text-white';
+        if (bTab) bTab.className = `px-2 py-0.5 rounded-md transition cursor-pointer flex items-center gap-1 ${dashViewMode === 'table' ? onCls : offCls}`;
+        if (bMob) bMob.className = `px-2 py-0.5 rounded-md transition cursor-pointer flex items-center gap-1 ${dashViewMode === 'mobile' ? onCls : offCls}`;
+    }
+    byId('tfDashViewTable')?.addEventListener('click', () => {
+        if (dashViewMode === 'table') return;
+        dashViewMode = 'table';
+        try { localStorage.setItem('tf_dash_view_mode', 'table'); } catch (_) {}
+        syncDashViewToggleUi();
+        renderAll();
+    });
+    byId('tfDashViewMobile')?.addEventListener('click', () => {
+        if (dashViewMode === 'mobile') return;
+        dashViewMode = 'mobile';
+        try { localStorage.setItem('tf_dash_view_mode', 'mobile'); } catch (_) {}
+        syncDashViewToggleUi();
+        renderAll();
+    });
+    syncDashViewToggleUi();
+
+    // ── Persistent IndexedDB Cache cho Giao diện Mobile (lưu 9 video + ảnh thumb nén ~8KB + mất FYP/gậy, F5 lên tức thì 0ms, tự xóa thumb cũ!) ──
+    const _tfMobIdb = (() => {
+        const DB_NAME = 'TikFlowMobileCache';
+        const STORE = 'channels';
+        let dbPromise = null;
+        let hydrated = false;
+        const saveTimers = new Map();
+        const openDb = () => {
+            if (dbPromise) return dbPromise;
+            dbPromise = new Promise((resolve) => {
+                try {
+                    const req = indexedDB.open(DB_NAME, 1);
+                    req.onupgradeneeded = () => {
+                        const db = req.result;
+                        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'cid' });
+                    };
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => resolve(null);
+                } catch (_) { resolve(null); }
+            });
+            return dbPromise;
+        };
+        const save = (cid, items, coverMap) => {
+            if (!cid || !Array.isArray(items)) return;
+            const topItems = items.slice(0, 21).map((v) => ({
+                aweme_id: String(v.aweme_id || v.id || ''),
+                desc: String(v.desc || v.title || '').slice(0, 180),
+                play_count: Number(v.play_count ?? v.views ?? 0),
+                digg_count: Number(v.digg_count ?? v.likes ?? 0),
+                comment_count: Number(v.comment_count ?? v.comments ?? 0),
+                create_time: Number(v.create_time || 0),
+                visibility: Number(v.visibility ?? 1),
+                cover_url: String(v.cover_url || v.cover || ''),
+                revenue_text: String(v.revenue_text || ''),
+                revenue_num: Number(v.revenue_num || 0),
+                rpm_text: String(v.rpm_text || ''),
+                rpm_num: Number(v.rpm_num || 0),
+                shadowban: Boolean(v.shadowban),
+                is_fyp_restricted: Boolean(v.is_fyp_restricted),
+                penalty_flag: Boolean(v.penalty_flag),
+                penalty_id: String(v.penalty_id || '0'),
+                issuer: String(v.issuer || ''),
+                penalty_details: String(v.penalty_details || ''),
+                is_crp_punished: Boolean(v.is_crp_punished),
+                is_takedown: Boolean(v.is_takedown),
+                is_dup: Boolean(v.is_dup),
+                crp_reason_title: String(v.crp_reason_title || ''),
+                appeal_status: Number(v.appeal_status ?? 0),
+            }));
+            // Chỉ giữ thumb thuộc đúng 21 video hiện tại → tự động xóa sạch thumb video cũ!
+            const keepIds = new Set(topItems.map((x) => x.aweme_id).filter(Boolean));
+            const coversObj = {};
+            if (coverMap && typeof coverMap.forEach === 'function') {
+                coverMap.forEach((val, key) => {
+                    const k = String(key);
+                    if (keepIds.has(k) && typeof val === 'string' && val.startsWith('data:image/')) {
+                        coversObj[k] = val;
+                    }
+                });
+            }
+            openDb().then((db) => {
+                if (!db) return;
+                try {
+                    const tx = db.transaction(STORE, 'readwrite');
+                    const store = tx.objectStore(STORE);
+                    const read = store.get(String(cid));
+                    read.onsuccess = () => {
+                        for (const [vid, cover] of Object.entries(read.result?.covers || {})) {
+                            if (keepIds.has(vid) && !coversObj[vid]) coversObj[vid] = cover;
+                        }
+                        store.put({ cid: String(cid), items: topItems, covers: coversObj, fetchedAt: Date.now() });
+                    };
+                } catch (_) {}
+            });
+        };
+        const scheduleSave = (cid) => {
+            if (!cid) return;
+            if (saveTimers.has(cid)) clearTimeout(saveTimers.get(cid));
+            saveTimers.set(cid, setTimeout(() => {
+                saveTimers.delete(cid);
+                const fullC = window._tfPvChannelCache?.get(cid);
+                const miniC = window._tfPvMiniCache?.get(cid);
+                const src = fullC?.items?.length ? fullC : miniC;
+                if (src?.items?.length) save(cid, src.items, src.coverCache);
+            }, 350));
+        };
+        const hydrateAll = () => openDb().then((db) => {
+            if (!db) { hydrated = true; return; }
+            return new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(STORE, 'readonly');
+                    const req = tx.objectStore(STORE).getAll();
+                    req.onsuccess = () => {
+                        const rowsDb = Array.isArray(req.result) ? req.result : [];
+                        const fullC = (window._tfPvChannelCache = window._tfPvChannelCache || new Map());
+                        const miniC = (window._tfPvMiniCache = window._tfPvMiniCache || new Map());
+                        for (const rec of rowsDb) {
+                            if (!rec || !rec.cid || !Array.isArray(rec.items) || !rec.items.length) continue;
+                            const covMap = new Map(Object.entries(rec.covers || {}));
+                            const entry = { items: rec.items, cursor: 0, hasMore: true, coverCache: covMap, fetchedAt: rec.fetchedAt || Date.now() };
+                            if (!miniC.has(rec.cid)) miniC.set(rec.cid, entry);
+                        }
+                        hydrated = true;
+                        const mg = byId('tfDashMobileGrid');
+                        if (mg) mg.dataset.tfMobSig = '';
+                        if (typeof renderAll === 'function' && latestState?.snapshot) renderAll();
+                        resolve();
+                    };
+                    req.onerror = () => { hydrated = true; resolve(); };
+                } catch (_) { hydrated = true; resolve(); }
+            });
+        });
+        window._tfMobIdbSave = save;
+        const ready = hydrateAll();
+        return { save, scheduleSave, ready, isHydrated: () => hydrated };
+    })();
+
+    // Cuộn chuột 1 nấc nhảy thẳng sang hàng tiếp theo / hàng trước trong chế độ Mobile
+    (() => {
+        const mobGridEl = byId('tfDashMobileGrid');
+        const wrap = mobGridEl?.parentElement;
+        if (!wrap || wrap.dataset.tfMobWheelBound === '1') return;
+        wrap.dataset.tfMobWheelBound = '1';
+        let lastSnapAt = 0;
+        wrap.addEventListener('wheel', (e) => {
+            if (dashViewMode !== 'mobile' || Math.abs(e.deltaY) < 4) return;
+            const firstCard = mobGridEl.querySelector('[data-tf-mob-card]');
+            if (!firstCard) return;
+            const stride = firstCard.offsetHeight + 8;
+            if (stride < 100) return;
+            e.preventDefault();
+            const now = Date.now();
+            if (now - lastSnapAt < 180) return;
+            lastSnapAt = now;
+            const maxScroll = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
+            const curRow = Math.round(wrap.scrollTop / stride);
+            const maxRow = Math.max(0, Math.ceil(maxScroll / stride));
+            const targetRow = Math.max(0, Math.min(maxRow, curRow + (e.deltaY > 0 ? 1 : -1)));
+            wrap.scrollTo({ top: Math.min(maxScroll, targetRow * stride), behavior: 'smooth' });
+        }, { passive: false });
+    })();
+
     function renderDashboardTable(snap, rows) {
         const tbody = byId('tfDashTbody');
+        const dashTable = byId('tfDashTable');
+        const mobileGrid = byId('tfDashMobileGrid');
         if (!tbody) return;
+        const isMobileView = dashViewMode === 'mobile' && Boolean(mobileGrid);
+        const activeRoot = isMobileView ? mobileGrid : tbody;
+        if (dashTable) dashTable.classList.toggle('hidden', isMobileView);
+        if (mobileGrid) {
+            mobileGrid.classList.toggle('hidden', !isMobileView);
+            mobileGrid.classList.toggle('grid', isMobileView);
+        }
+        syncDashViewToggleUi();
+        const merged = isMergeDashStats();
+        if (!isMobileView) syncMergedDashColWidths();
         // Never interrupt user while dragging selection or typing/pasting a folder path!
         if (dragSelectCtx && dragSelectCtx.tbody === tbody) return;
-        if (document.activeElement && tbody.contains(document.activeElement) && document.activeElement.hasAttribute('data-tf-folder-input')) {
+        if (document.activeElement && activeRoot.contains(document.activeElement) && document.activeElement.hasAttribute('data-tf-folder-input')) {
             return;
         }
         if (!rows.length) {
-            tbody.innerHTML = `<tr><td colspan="14" class="p-8 text-center text-slate-400">Không có tài khoản nào trong nhóm này.</td></tr>`;
+            if (isMobileView) {
+                mobileGrid.innerHTML = `<div class="col-span-full p-8 text-center text-slate-400">Không có tài khoản nào trong nhóm này.</div>`;
+            } else {
+                tbody.innerHTML = `<tr><td colspan="${merged ? 25 : 16}" class="p-8 text-center text-slate-400">Không có tài khoản nào trong nhóm này.</td></tr>`;
+            }
             return;
         }
         const regions = snap.pia_regions || [];
-        const tableAgentId = latestState?.selected_agent_id;
+        const tableAgentId = latestState?.selected_agent_id || snap.machine?.agent_id || '';
         const openBrowserIds = new Set(snap.open_browser_ids || []);
-        const maxFolderCh = Math.max(32, ...rows.map((x) => String(x.folder || '').length)) + 2;
+        const folderValueOf = (chObj) => {
+            let edit = channelFolderEdits.get(chObj.id);
+            if (edit && !edit.saving && (String(chObj.folder || '') === edit.folder || Date.now() >= edit.expires)) {
+                channelFolderEdits.delete(chObj.id);
+                edit = null;
+            }
+            return edit ? edit.folder : String(chObj.folder || '');
+        };
+        const maxFolderCh = Math.max(32, ...rows.map((x) => folderValueOf(x).length)) + 2;
+        if (isMobileView) {
+            const fmtMobNum = (n) => {
+                const v = Number(n || 0);
+                if (!Number.isFinite(v)) return '0';
+                const abs = Math.abs(v);
+                if (abs >= 1e6) return `${(v / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
+                if (abs >= 1e3) return `${(v / 1e3).toFixed(1).replace(/\.0$/, '')}K`;
+                return String(Math.round(v));
+            };
+            const pvFullCache = (window._tfPvChannelCache = window._tfPvChannelCache || new Map());
+            const pvMiniCache = (window._tfPvMiniCache = window._tfPvMiniCache || new Map());
+            const pvMiniLoading = (window._tfPvMiniLoading = window._tfPvMiniLoading || new Set());
+            const proxyMobCov = (u) => {
+                const raw = String(u || '').trim();
+                if (!raw) return '';
+                if (raw.startsWith('data:') || raw.startsWith('/api/proxy/')) return raw;
+                return `/api/proxy/image?url=${encodeURIComponent(raw)}`;
+            };
+            const fmtMobDate = (ts) => {
+                const t = Number(ts || 0);
+                if (!t) return '';
+                const d = new Date(t * 1000);
+                const dd = String(d.getDate()).padStart(2, '0');
+                const mm = String(d.getMonth() + 1).padStart(2, '0');
+                const yy = d.getFullYear();
+                return `${dd}/${mm}/${yy}`;
+            };
+            const mobVisSvg = (vis) => {
+                const v = Number(vis ?? 1);
+                if (v === 2) {
+                    return `<svg width="10" height="10" viewBox="0 0 24 24" class="shrink-0"><rect x="4" y="10" width="16" height="12" rx="3" fill="#f59e0b"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="#fde68a" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="15.5" r="1.5" fill="#78350f"/></svg>`;
+                }
+                if (v === 3) {
+                    return `<svg width="10" height="10" viewBox="0 0 24 24" class="shrink-0"><circle cx="9" cy="8.5" r="3.5" fill="#fbbf24"/><circle cx="16.5" cy="9.5" r="2.8" fill="#f59e0b"/><path d="M2.5 19.5c.4-3.3 3-5.2 6.5-5.2s6.1 1.9 6.5 5.2Z" fill="#fbbf24"/><path d="M14.5 19.5c.3-2.4 2-3.9 4.5-3.9 1.3 0 2.5.5 3.3 1.5.4.6.6 1.4.7 2.4Z" fill="#f59e0b"/></svg>`;
+                }
+                return `<svg width="10" height="10" viewBox="0 0 24 24" class="shrink-0"><defs><radialGradient id="mgb" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#67e8f9"/><stop offset="55%" stop-color="#0ea5e9"/><stop offset="100%" stop-color="#1d4ed8"/></radialGradient></defs><circle cx="12" cy="12" r="10.5" fill="url(#mgb)"/><path d="M7 7.5c1.5-.8 3.6-.7 4.4.4.7.9-.3 2.1-1.3 2.7-1.1.6-2.5 1.2-2.7 2.4-.2 1 .7 2 .2 3-.4.8-1.8.4-2.4-.5-1.1-1.7-1-4.8.4-6.8.4-.5.9-.9 1.4-1.2Zm8.8-.8c1.7 1 3 2.9 3.1 5 .1 1.7-.5 3.4-1.6 4.6-.7.8-1.9 1.1-2.5.3-.5-.7.2-1.8 0-2.7-.2-1-1.4-1.3-1.7-2.3-.3-.9.5-1.9 1.1-2.7.5-.7.7-1.6 1.6-2.2Z" fill="#34d399"/></svg>`;
+            };
+            const needsCookieCover = (v) => {
+                const vis = Number(v?.visibility ?? 1);
+                const raw = String(v?.cover_url || v?.cover || '').trim();
+                return !raw || vis === 2 || vis === 3 || /[?&]policy=|p\d+-pu-image/i.test(raw);
+            };
+            const renderMiniThumbsHtml = (cid) => {
+                const fullE = pvFullCache.get(cid);
+                const miniE = pvMiniCache.get(cid);
+                const items = (fullE?.items?.length ? fullE.items : (miniE?.items || [])).slice(0, 9);
+                const covMap = fullE?.coverCache || miniE?.coverCache || null;
+                if (!items.length) {
+                    const isLd = pvMiniLoading.has(cid);
+                    return Array.from({ length: 9 }).map(() => `<div class="h-full min-h-[72px] rounded-md bg-slate-900/70 border border-white/10 flex items-center justify-center text-[10px] text-slate-500">${isLd ? '<i class="fa-solid fa-spinner fa-spin text-cyan-400/70"></i>' : '🎬'}</div>`).join('');
+                }
+                const cells = items.map((v) => {
+                    const vid = String(v.aweme_id || v.id || '');
+                    const cachedCov = covMap && covMap.get(vid);
+                    const cov = cachedCov || (needsCookieCover(v) ? '' : proxyMobCov(v.cover_url || v.cover || ''));
+                    const isRed = Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown || v.shadowban || v.is_fyp_restricted || v.penalty_flag);
+                    const isAppealing = isRed && [2, 3].includes(Number(v.appeal_status ?? 0));
+                    const revNumM = Number(v.revenue_num || 0);
+                    const rpmNumM = Number(v.rpm_num || 0);
+                    const showRewM = !isRed && (revNumM > 0 || (v.revenue_text && !/^\$?0(?:\.00)?$/.test(String(v.revenue_text).trim())));
+                    const rewLblM = v.revenue_text || `$${revNumM.toFixed(2)}`;
+                    const rpmLblM = v.rpm_text || (rpmNumM > 0 ? `$${rpmNumM.toFixed(2)}` : '');
+                    const penLbl = isRed
+                        ? (v.is_crp_punished ? (v.crp_reason_title || 'Bị loại BKT') : (v.is_takedown ? 'Gỡ video' : (v.is_dup ? 'Trùng lặp' : 'Mất FYP')))
+                        : '';
+                    const dateStr = fmtMobDate(v.create_time);
+                    const topLayerM = isRed
+                        ? `<div class="absolute inset-0 ${isAppealing ? 'bg-amber-500/15' : 'bg-rose-600/20'} pointer-events-none"></div><div class="absolute inset-x-0 top-0 z-10 flex flex-col"><button type="button" data-tf-mob-pen-btn="${esc(cid)}" data-vid="${esc(vid)}" title="Xem biên bản vi phạm & khiếu nại" class="w-full px-0.5 py-[1px] bg-gradient-to-r from-rose-600/95 to-red-600/95 hover:brightness-125 text-[6.5px] font-extrabold text-white text-center truncate leading-tight cursor-pointer transition">${esc(penLbl)}</button>${isAppealing ? `<button type="button" data-tf-mob-pen-btn="${esc(cid)}" data-vid="${esc(vid)}" title="Đang chờ TikTok xét duyệt khiếu nại" class="w-full px-0.5 py-[1px] bg-gradient-to-r from-amber-400/95 to-yellow-500/95 hover:brightness-110 text-[6px] font-black text-slate-950 text-center truncate leading-tight cursor-pointer transition">⏳ Đang khiếu nại</button>` : ''}</div>`
+                        : (showRewM ? `<button type="button" data-tf-mob-rew-btn="${esc(cid)}" data-vid="${esc(vid)}" style="bottom:calc(50% + 11px);background:rgba(9,18,36,0.92)" class="absolute left-1/2 -translate-x-1/2 z-10 px-1.5 py-0.5 rounded-md border border-emerald-400/85 hover:border-white hover:brightness-125 hover:scale-105 shadow-md flex flex-col items-center leading-[1.1] cursor-pointer transition whitespace-nowrap"><span class="text-[8.5px] font-black font-mono text-amber-300">${esc(rewLblM)}</span>${rpmLblM ? `<span class="text-[6px] font-extrabold font-mono text-emerald-300">RPM ${esc(rpmLblM)}</span>` : ''}</button>` : '');
+                    const anaBtnM = `<button type="button" data-tf-mob-ana-btn="${esc(cid)}" data-vid="${esc(vid)}" title="Phân tích video" class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 px-1.5 py-[2px] rounded-md bg-gradient-to-r from-sky-500/95 to-indigo-600/95 hover:brightness-125 hover:scale-105 border border-sky-200/75 shadow text-white text-[7.5px] font-extrabold leading-tight flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition"><i class="fa-solid fa-chart-line text-[7px] text-amber-300"></i><span>Phân tích</span></button>`;
+                    return `<div data-tf-mob-cell="${esc(vid)}" class="relative h-full min-h-[72px] rounded-md overflow-hidden bg-slate-900 border ${isAppealing ? 'border-amber-400' : (isRed ? 'border-rose-500' : (showRewM ? 'border-emerald-400/70' : 'border-white/15'))}">
+                        ${cov ? `<img src="${esc(cov)}" data-tf-mob-cov="${esc(vid)}" data-tf-mob-cid="${esc(cid)}" class="w-full h-full object-cover" loading="lazy" />` : `<div data-tf-mob-empty="${esc(vid)}" data-tf-mob-cid="${esc(cid)}" class="w-full h-full flex items-center justify-center text-[10px] text-slate-500">🎬</div>`}
+                        <div data-tf-mob-pen-layer>${topLayerM}</div>
+                        ${anaBtnM}
+                        <div class="absolute inset-x-0 bottom-0 px-1 py-0.5 bg-gradient-to-t from-black/95 via-black/75 to-transparent flex items-end justify-between gap-0.5 pointer-events-none">
+                            <div class="min-w-0 text-left leading-[1.08]">
+                                <div data-tf-mob-views class="text-[7.5px] font-extrabold text-white truncate">${esc(fmtMobNum(v.play_count || v.views || 0))} views</div>
+                                ${dateStr ? `<div class="text-[6.5px] font-semibold text-slate-200/90 truncate">${esc(dateStr)}</div>` : ''}
+                            </div>
+                            <span data-tf-mob-vis class="inline-flex shrink-0">${mobVisSvg(v.visibility)}</span>
+                        </div>
+                    </div>`;
+                });
+                while (cells.length < 9) {
+                    cells.push(`<div class="h-full min-h-[72px] rounded-md bg-slate-900/35 border border-white/5"></div>`);
+                }
+                return cells.join('');
+            };
+            const wireMobThumbFallback = (containerEl) => {
+                if (!containerEl) return;
+                const failByCid = new Map();
+                let flushTimer = null;
+                const flushFailed = () => {
+                    flushTimer = null;
+                    for (const [cid, vidSet] of failByCid.entries()) {
+                        const vids = Array.from(vidSet);
+                        failByCid.delete(cid);
+                        if (!vids.length) continue;
+                        apiCmd('check_post_covers', { channel_id: cid, item_ids: vids }, 35).then((res) => {
+                            const covers = res?.covers || {};
+                            let updated = 0;
+                            for (const [vid, b64] of Object.entries(covers)) {
+                                if (!b64) continue;
+                                const dataUrl = `data:image/jpeg;base64,${b64}`;
+                                const fe = pvFullCache.get(cid);
+                                if (fe) {
+                                    if (!fe.coverCache) fe.coverCache = new Map();
+                                    fe.coverCache.set(vid, dataUrl);
+                                }
+                                const me = pvMiniCache.get(cid);
+                                if (me) {
+                                    if (!me.coverCache) me.coverCache = new Map();
+                                    me.coverCache.set(vid, dataUrl);
+                                }
+                                updated++;
+                            }
+                            if (updated > 0) {
+                                _tfMobIdb.scheduleSave(cid);
+                                const boxEl = mobileGrid.querySelector(`[data-tf-mob-thumbs="${cid}"]`);
+                                if (boxEl) {
+                                    boxEl.innerHTML = renderMiniThumbsHtml(cid);
+                                    wireMobThumbFallback(boxEl);
+                                }
+                            }
+                        }).catch(() => {});
+                    }
+                };
+                const queueFail = (cid, vid) => {
+                    if (!cid || !vid) return;
+                    if (!failByCid.has(cid)) failByCid.set(cid, new Set());
+                    failByCid.get(cid).add(vid);
+                    if (!flushTimer) flushTimer = setTimeout(flushFailed, 120);
+                };
+                const captureImgToCache = (img) => {
+                    try {
+                        if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight) return;
+                        if (String(img.src || '').startsWith('data:')) return;
+                        const vid = img.getAttribute('data-tf-mob-cov');
+                        const cid = img.getAttribute('data-tf-mob-cid');
+                        if (!vid || !cid) return;
+                        const fe = pvFullCache.get(cid);
+                        const me = pvMiniCache.get(cid);
+                        if (fe?.coverCache?.has(vid) || me?.coverCache?.has(vid)) return;
+                        const tw = 140;
+                        const th = Math.max(100, Math.min(220, Math.round(tw * (img.naturalHeight / img.naturalWidth))));
+                        const cv = document.createElement('canvas');
+                        cv.width = tw;
+                        cv.height = th;
+                        cv.getContext('2d').drawImage(img, 0, 0, tw, th);
+                        const dataUrl = cv.toDataURL('image/jpeg', 0.72);
+                        if (dataUrl && dataUrl.startsWith('data:image/jpeg')) {
+                            if (fe?.coverCache) fe.coverCache.set(vid, dataUrl);
+                            if (me?.coverCache) me.coverCache.set(vid, dataUrl);
+                            _tfMobIdb.scheduleSave(cid);
+                        }
+                    } catch (_) {}
+                };
+                containerEl.querySelectorAll('img[data-tf-mob-cov]').forEach((img) => {
+                    img.onload = () => captureImgToCache(img);
+                    if (img.complete && img.naturalWidth > 0) {
+                        captureImgToCache(img);
+                    } else if (img.complete && img.naturalWidth === 0 && img.dataset.tfRetried !== '1') {
+                        img.dataset.tfRetried = '1';
+                        queueFail(img.getAttribute('data-tf-mob-cid'), img.getAttribute('data-tf-mob-cov'));
+                    }
+                    img.onerror = () => {
+                        const vid = img.getAttribute('data-tf-mob-cov');
+                        const cid = img.getAttribute('data-tf-mob-cid');
+                        if (!vid || !cid || img.dataset.tfRetried === '1') return;
+                        img.dataset.tfRetried = '1';
+                        queueFail(cid, vid);
+                    };
+                });
+                // Tự động kéo ảnh qua check_post_covers cho cả các ô đang thiếu cover_url (🎬)
+                containerEl.querySelectorAll('[data-tf-mob-empty]').forEach((el) => {
+                    if (el.dataset.tfRetried === '1') return;
+                    el.dataset.tfRetried = '1';
+                    queueFail(el.getAttribute('data-tf-mob-cid'), el.getAttribute('data-tf-mob-empty'));
+                });
+            };
+            const activeYtWatchIds = new Set(snap.youtube_watch_active_ids || []);
+            const computeMobileSig = () => rows.map((ch) => {
+                const rt = ch.runtime || {};
+                const s = ch.stats || {};
+                const fe = pvFullCache.get(ch.id);
+                const me = pvMiniCache.get(ch.id);
+                const srcE = fe?.items?.length ? fe : me;
+                const srcItems = srcE?.items || [];
+                const feFyp = srcItems.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished))).length;
+                const fePen = srcItems.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown || v.shadowban || v.is_fyp_restricted || v.penalty_flag)).length;
+                const feAp = srcItems.filter((v) => [2, 3].includes(Number(v.appeal_status ?? 0))).length;
+                const vidKey = srcItems.slice(0, 9).map((v) => String(v.aweme_id || v.id || '')).join(',');
+                const tc = srcItems.length ? `${srcItems.length}:${vidKey}:${feFyp}:${fePen}:${feAp}` : '0';
+                const mui = rt.mobile_ui || null;
+                const muiSig = mui && mui.active ? `${mui.phase}|${mui.idx}|${mui.pct}|${mui.status_text || ''}` : '0';
+                // Khi vừa upload xong (Web hoặc API: từ uploading -> idle, hoặc uploaded_today tăng):
+                // KHÔNG xóa cache gây nháy trắng; tự động chạy tải lại video + trạng thái lỗi sau 6s,
+                // và tự chạy lại lần 2 sau 3 phút để cập nhật trạng thái thật sau khi TikTok duyệt xong (Riêng tư -> Công khai).
+                const prevUpMap = (window._tfMobWasUploading = window._tfMobWasUploading || new Map());
+                const prevUpCntMap = (window._tfMobPrevUploadedCnt = window._tfMobPrevUploadedCnt || new Map());
+                const prevRtDoneMap = (window._tfMobPrevRtDoneCnt = window._tfMobPrevRtDoneCnt || new Map());
+                const prePostReloadMap = (window._tfMobPrePostReloadTs = window._tfMobPrePostReloadTs || new Map());
+                const isNowUp = Boolean(mui && mui.active) || rt.status === 'uploading';
+                const curUpCnt = Number(ch.uploaded_today || 0);
+                const prevUpCnt = prevUpCntMap.has(ch.id) ? prevUpCntMap.get(ch.id) : curUpCnt;
+                const curRtDone = Number(rt.uploaded_count || 0);
+                const prevRtDone = prevRtDoneMap.has(ch.id) ? prevRtDoneMap.get(ch.id) : curRtDone;
+                const videoJustDone = (curUpCnt > prevUpCnt) || (curRtDone > prevRtDone);
+                const justFinishedUpload = Boolean(ch.has_cookie) && ((prevUpMap.get(ch.id) && !isNowUp) || videoJustDone);
+                prevUpMap.set(ch.id, isNowUp);
+                prevUpCntMap.set(ch.id, curUpCnt);
+                prevRtDoneMap.set(ch.id, curRtDone);
+                // Trước / ngay lúc chuẩn bị bấm Đăng (98%+ hoặc "Đã bấm Đăng"): kích hoạt quét tải lại ngầm ngay lập tức (không bỏ blur!)
+                const rtTextNow = `${rt.stage || ''} ${rt.message || ''}`;
+                if (Boolean(ch.has_cookie) && isNowUp && !justFinishedUpload && (Number(rt.progress || 0) >= 98 || /đã bấm đăng|bấm đăng|100%/i.test(rtTextNow))) {
+                    const lastPre = prePostReloadMap.get(ch.id) || 0;
+                    if (Date.now() - lastPre > 4000) {
+                        prePostReloadMap.set(ch.id, Date.now());
+                        const cidPre = ch.id;
+                        setTimeout(() => {
+                            if (typeof window._tfReloadMobileCard === 'function') {
+                                window._tfReloadMobileCard(cidPre, { silent: true, skipBgStats: true });
+                            }
+                        }, 0);
+                    }
+                }
+                if (justFinishedUpload) {
+                    // Không delay blur: nếu còn video kế tiếp đang up thì blur giữ nguyên 0ms; chạy tải lại ngay lập tức (0ms)!
+                    const timerMap = (window._tfMobAutoReloadTimers = window._tfMobAutoReloadTimers || new Map());
+                    const oldTimers = timerMap.get(ch.id);
+                    if (Array.isArray(oldTimers)) oldTimers.forEach((tid) => clearTimeout(tid));
+                    const cidTarget = ch.id;
+                    const t1 = setTimeout(() => {
+                        if (typeof window._tfReloadMobileCard === 'function') {
+                            window._tfReloadMobileCard(cidTarget, { silent: false, note: 'tự cập nhật sau upload' });
+                        }
+                    }, 0);
+                    const t2 = setTimeout(() => {
+                        if (typeof window._tfReloadMobileCard === 'function') {
+                            window._tfReloadMobileCard(cidTarget, { silent: false, note: 'cập nhật trạng thái sau 1 phút' });
+                        }
+                    }, 60000);
+                    const t3 = setTimeout(() => {
+                        if (typeof window._tfReloadMobileCard === 'function') {
+                            window._tfReloadMobileCard(cidTarget, { silent: true, note: 'cập nhật mất FYP/gậy sau 3 phút' });
+                        }
+                        timerMap.delete(cidTarget);
+                    }, 180000);
+                    timerMap.set(ch.id, [t1, t2, t3]);
+                }
+                return [
+                    ch.id, ch.username, ch.display_name, rt.status || '', openBrowserIds.has(ch.id) ? 1 : 0,
+                    ch.proxy_id || '', ch.pia_region || '', channelRouteEdits.get(ch.id)?.region || '',
+                    folderValueOf(ch), ch.pending_videos || 0, ch.uploaded_today || 0, ch.daily_upload_limit || 3,
+                    s.followers || 0, s.total_likes || 0, s.violations || 0, s.income_30d_usd ?? '', ch.monetize?.balance_text || s.balance_text || (s.balance ?? ''), ch.monetize?.bkt_state || '', ch.monetize?.privacy || ch.privacy || '', ch.youtube_watch_url || '', (activeYtWatchIds.has(ch.id) || ch.youtube_watch?.running ? 1 : 0), tc, muiSig,
+                ].join('~');
+            }).join('|');
+            const buildHiddenUploadOvState = (chObj, snapObj = snap) => {
+                const rt = chObj?.runtime || {};
+                const st = rt.status || 'idle';
+                const running = ['uploading', 'queued', 'rendering', 'queued_render', 'stopping'].includes(st);
+                const mui = (rt.mobile_ui && rt.mobile_ui.active && running) ? rt.mobile_ui : null;
+                const visibleMonIds = new Set(snapObj?.monitor_active_upload_ids || []);
+                const isHiddenFlag = (rt.hidden_upload === true) || (!visibleMonIds.has(chObj.id) && !folderMonitorEnabled(snapObj));
+                const active = Boolean(isHiddenFlag && running && !mui);
+                if (!active) return { active: false, html: '' };
+                const pct = Math.min(100, Math.max(0, Math.round(Number(rt.progress || 0))));
+                const doneCnt = Number(rt.uploaded_count || 0);
+                const totCnt = Math.max(1, Number(rt.total_videos || 0), Array.isArray(rt.videos) ? rt.videos.length : 0);
+                const curIdx = Math.min(totCnt, doneCnt + 1);
+                const stageTxt = String(rt.stage || 'Đang upload').trim();
+                const isAutoLoginOv = stageTxt === 'Auto Login' || (Boolean(snapObj?.auto_login?.running) && String(snapObj?.auto_login?.active_channel_id || '') === String(chObj.id));
+                const msgTxt = String(rt.message || stageTxt || 'Đang xử lý…').trim();
+                const chLogs = (Array.isArray(snapObj?.logs) ? snapObj.logs : [])
+                    .filter((row) => String(row?.channel_id || '') === String(chObj.id) && row?.message && !/^Check Post/i.test(String(row.message)))
+                    .slice(-3)
+                    .map((row) => String(row.message).trim());
+                if (msgTxt && (!chLogs.length || chLogs[chLogs.length - 1] !== msgTxt)) {
+                    chLogs.push(msgTxt);
+                }
+                const logLinesHtml = chLogs.slice(-3).map((ln, idx, arr) => {
+                    const isLast = idx === arr.length - 1;
+                    const fmtLn = esc(ln).replace(/(@[A-Za-z0-9._-]+)/g, '<span class="text-cyan-300 font-bold">$1</span>');
+                    return `<div class="${isLast ? 'text-cyan-200 font-bold' : 'text-white'} text-[8px] leading-snug line-clamp-2 break-words">• ${fmtLn}</div>`;
+                }).join('');
+                const vList = Array.isArray(rt.videos) ? rt.videos : [];
+                const vRowsHtml = vList.length ? `<div class="w-full space-y-1 pt-1 border-t border-white/15 max-h-[120px] overflow-y-auto custom-scrollbar pointer-events-auto">${vList.map((vi) => {
+                    const vst = String(vi.status || 'ready');
+                    const vpct = String(vi.percent || '').trim();
+                    const badge = vst === 'done'
+                        ? '<span class="text-emerald-300 font-black">✓ 100%</span>'
+                        : (vst === 'uploading'
+                            ? `<span class="text-cyan-300 font-mono font-extrabold">${esc(vpct || `${pct}%`)}</span>`
+                            : '<span class="text-white font-semibold">Chờ</span>');
+                    return `<div class="flex items-center justify-between gap-1 text-[8px] leading-tight"><span class="text-white font-semibold truncate">${esc(vi.name || 'video.mp4')}</span><span class="shrink-0">${badge}</span></div>`;
+                }).join('')}</div>` : '';
+                const html = `
+                    <div class="w-full rounded-xl border border-cyan-400/70 p-2 shadow-2xl space-y-1.5 text-left" style="background:rgba(8,14,32,0.9);backdrop-filter:blur(6px);">
+                        <div class="flex items-center justify-between gap-1 text-[9.5px] font-black">
+                            <span class="inline-flex items-center gap-1.5 text-cyan-300 truncate"><i class="fa-solid fa-spinner fa-spin text-[9px]"></i><span>${isAutoLoginOv ? 'Đang đăng nhập' : `Đang upload (${curIdx}/${totCnt})`}</span></span>
+                            ${isAutoLoginOv ? '' : `<span class="font-mono text-amber-300 shrink-0">${pct}%</span>`}
+                        </div>
+                        ${isAutoLoginOv ? '' : `<div class="w-full h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
+                            <div class="h-full rounded-full bg-gradient-to-r from-cyan-400 via-sky-400 to-emerald-400 transition-all duration-300" style="width:${pct}%"></div>
+                        </div>`}
+                        <div class="space-y-0.5">${logLinesHtml}</div>
+                        ${vRowsHtml}
+                    </div>`;
+                return { active: true, html };
+            };
+            const syncHiddenUploadOverlays = (chList, snapObj = snap) => {
+                const liveGrid = byId('tfDashMobileGrid') || mobileGrid;
+                if (!liveGrid || !Array.isArray(chList)) return;
+                for (const chObj of chList) {
+                    const thumbsEl = liveGrid.querySelector(`[data-tf-mob-thumbs="${chObj.id}"]`);
+                    const ovEl = liveGrid.querySelector(`[data-tf-mob-hidden-ov="${chObj.id}"]`);
+                    if (!thumbsEl || !ovEl) continue;
+                    const stOv = buildHiddenUploadOvState(chObj, snapObj);
+                    thumbsEl.style.filter = stOv.active ? 'blur(3.5px) brightness(0.42)' : '';
+                    thumbsEl.style.pointerEvents = stOv.active ? 'none' : '';
+                    if (stOv.active) {
+                        ovEl.innerHTML = stOv.html;
+                        ovEl.style.display = 'flex';
+                    } else {
+                        ovEl.style.display = 'none';
+                        ovEl.innerHTML = '';
+                    }
+                }
+            };
+            window._tfSyncMobHiddenOverlays = syncHiddenUploadOverlays;
+            const mobileSig = computeMobileSig();
+            if (mobileGrid.dataset.tfMobSig === mobileSig && mobileGrid.children.length === rows.length) {
+                syncHiddenUploadOverlays(rows, snap);
+                mobileGrid.querySelectorAll('[data-tf-mob-chk]').forEach((chk) => {
+                    const cid = chk.getAttribute('data-tf-mob-chk');
+                    const want = selectedChannelIds.has(cid);
+                    if (chk.checked !== want) chk.checked = want;
+                });
+                return;
+            }
+            mobileGrid.dataset.tfMobSig = mobileSig;
+            mobileGrid.innerHTML = rows.map((ch, i) => {
+                const rt = ch.runtime || {};
+                const st = rt.status || 'idle';
+                const running = ['uploading', 'queued', 'rendering', 'queued_render', 'stopping'].includes(st);
+                const isBrowserOpen = openBrowserIds.has(ch.id);
+                const browserKey = JSON.stringify([tableAgentId, ch.id]);
+                const opening = openingBrowsers.get(browserKey);
+                if (opening && (isBrowserOpen || Date.now() >= opening.expires)) openingBrowsers.delete(browserKey);
+                const isBrowserOpening = openingBrowsers.has(browserKey);
+                const selected = selectedChannelIds.has(ch.id);
+                const s = ch.stats || {};
+                const upToday = Number(ch.uploaded_today || 0);
+                const limit = Number(ch.daily_upload_limit || 3);
+                const doneToday = upToday >= limit;
+                const cc = String(ch.monetize?.country || '').trim().toUpperCase();
+                const flagHtml = (cc && cc !== '—') ? regionFlagImg(cc, 'w-3 h-2 ml-0.5 inline-block', '') : '';
+                const privRawCard = String(ch.monetize?.privacy || ch.privacy || '').toLowerCase();
+                const isAcctPrivCard = privRawCard.includes('riêng tư') || privRawCard.includes('private');
+                const acctPrivIconHtml = `<span data-tf-mob-priv="${esc(ch.id)}" title="${isAcctPrivCard ? 'Tài khoản Riêng tư' : 'Tài khoản Công khai'}" class="inline-flex items-center mr-1 shrink-0">${mobVisSvg(isAcctPrivCard ? 2 : 1)}</span>`;
+
+                const mcBktText = String(ch.monetize?.bkt_status || '').trim().split('\n')[0].trim();
+                const mcBktState = String(ch.monetize?.bkt_state || '').trim();
+                let bktBadge = '';
+                if (running) {
+                    const rLbl = { uploading: 'Đang up', queued: 'Chờ up', rendering: 'Render', queued_render: 'Chờ RD', stopping: 'Dừng' }[st] || 'Chạy';
+                    bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-cyan-600/90 border border-cyan-300/70 text-white text-[8px] font-extrabold leading-none">${rLbl}</span>`;
+                } else if (mcBktState === 'ready') {
+                    bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-emerald-500 to-green-600 border border-emerald-300/60 text-white text-[8px] font-extrabold leading-none">${esc(mcBktText || 'Bật kiếm tiền')}</span>`;
+                } else if (mcBktState === 'error') {
+                    bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/60 text-white text-[8px] font-extrabold leading-none">${esc(mcBktText || 'Tắt KT')}</span>`;
+                } else if (ch.login_completed || ch.has_cookie) {
+                    bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/60 text-white text-[8px] font-extrabold leading-none">${esc(mcBktText || 'Chưa BKT')}</span>`;
+                } else {
+                    bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-slate-700 border border-slate-500 text-amber-200 text-[8px] font-extrabold leading-none">Chưa login</span>`;
+                }
+
+                const feItemsCard = (pvFullCache.get(ch.id)?.items?.length ? pvFullCache.get(ch.id)?.items : pvMiniCache.get(ch.id)?.items) || [];
+                const fypCntCard = feItemsCard.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished))).length;
+                const fypPill = fypCntCard > 0
+                    ? `<button type="button" data-tf-mob-fyp-pill="${esc(ch.id)}" title="Xem danh sách video mất FYP" class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-125 hover:scale-105 border border-amber-300/70 hover:border-white text-white text-[8px] font-extrabold leading-none cursor-pointer transition">${fypCntCard} mất FYP</button>`
+                    : '';
+                const crpCntCard = feItemsCard.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished)).length;
+                const violCnt = Math.max(Number(s.violations || 0), Number((String(ch.monetize?.violation_text || '').match(/\d+/) || [0])[0]), crpCntCard);
+                const violPill = violCnt > 0
+                    ? `<button type="button" data-tf-mob-strike-pill="${esc(ch.id)}" title="Xem danh sách video bị gậy" class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-125 hover:scale-105 border border-rose-300/70 hover:border-white text-white text-[8px] font-extrabold leading-none cursor-pointer transition">⚠ ${violCnt} gậy</button>`
+                    : `<span class="px-1.5 py-[2px] rounded-full bg-emerald-600/80 border border-emerald-300/50 text-white text-[8px] font-bold leading-none">✓ 0 gậy</span>`;
+
+                const proxiesList = snap.proxies || [];
+                const useProxyRoute = proxiesList.length > 0;
+                const proxyShortLabel = (p) => {
+                    if (!p) return 'Không Proxy';
+                    const nm = String(p.name || '').replace(/^DataImpulse\s*[·•-]\s*/i, '').trim();
+                    if (nm) return nm;
+                    if (p.country) return `${p.country}${p.region ? ' - ' + p.region : ''}`;
+                    return `${p.host}:${p.port}`;
+                };
+                const proxyCountryCode = (p) => {
+                    if (!p) return 'none';
+                    const c = String(p.country || '').trim().toLowerCase();
+                    if (c === 'uk') return 'gb';
+                    if (c && c.length === 2) return c;
+                    const u = String(p.username || '').toLowerCase();
+                    const m = u.match(/cr\.([a-z]{2})/);
+                    if (m) return m[1] === 'uk' ? 'gb' : m[1];
+                    return 'none';
+                };
+                let routeEdit = channelRouteEdits.get(ch.id);
+                if (routeEdit && !routeEdit.saving && ((useProxyRoute ? (ch.proxy_id || '') === routeEdit.region : ch.pia_region === routeEdit.region) || Date.now() >= routeEdit.expires)) {
+                    channelRouteEdits.delete(ch.id);
+                    routeEdit = null;
+                }
+                let route = 'none';
+                let routeFlag = '';
+                let routeLbl = '';
+                if (useProxyRoute) {
+                    const pidVal = routeEdit ? routeEdit.region : String(ch.proxy_id || '');
+                    const pxObj = proxiesList.find((x) => String(x.id) === pidVal) || null;
+                    route = pidVal;
+                    routeFlag = pxObj ? regionFlagImg(proxyCountryCode(pxObj), 'w-3.5 h-2.5') : '<span class="text-[9px]">⛔</span>';
+                    routeLbl = routeEdit?.saving ? 'Đang lưu…' : proxyShortLabel(pxObj);
+                } else {
+                    route = routeEdit?.region || ch.pia_region || 'none';
+                    routeFlag = regionFlagImg(route, 'w-3.5 h-2.5');
+                    routeLbl = routeEdit?.saving ? 'Đang lưu…' : (REGION_LABELS[route] || regions.find((r) => r.id === route)?.label || route);
+                }
+                const avB64 = ch.avatar_b64 || ch.login_avatar_b64 || s.avatar_b64 || '';
+                const avSrc = avB64
+                    ? `data:image/jpeg;base64,${avB64}`
+                    : (/^https:\/\//i.test(ch.avatar_url || '') ? `/api/proxy/image?url=${encodeURIComponent(ch.avatar_url)}` : '');
+                const avLetters = String(ch.display_name || ch.username || 'TK').replace(/^@+/, '').trim().slice(0, 2).toUpperCase();
+                const avBg = AVATAR_COLORS[i % AVATAR_COLORS.length];
+                const avHtml = avSrc
+                    ? `<img src="${esc(avSrc)}" class="w-full h-full object-cover" loading="lazy" onerror="this.remove()" />`
+                    : `<span class="text-[11px] font-black text-white">${esc(avLetters)}</span>`;
+
+                const mui = (rt.mobile_ui && rt.mobile_ui.active && running) ? rt.mobile_ui : null;
+                const mobUploadBodyHtml = mui ? (() => {
+                    const ph = String(mui.phase || 'uploading');
+                    const pctVal = Math.min(100, Math.max(0, Number(mui.pct || 0)));
+                    const capTxt = String(mui.caption || '').trim();
+                    const capHtml = capTxt
+                        ? esc(capTxt).replace(/(#[\p{L}\p{N}_]+)/gu, '<span class="text-cyan-300 font-bold">$1</span>')
+                        : '<span class="text-slate-500 italic">(Không tiêu đề)</span>';
+                    const btnCls = ph === 'done'
+                        ? 'from-emerald-500 to-green-600 border-emerald-300/70'
+                        : (ph === 'posting' ? 'from-[#fe2c55] to-[#ff4d79] border-white animate-pulse shadow-lg shadow-rose-500/40' : 'from-[#fe2c55]/85 to-[#e11d48]/85 border-rose-300/40');
+                    const btnTxt = ph === 'done'
+                        ? '✅ Đã đăng thành công!'
+                        : (ph === 'posting' ? '🚀 Đang bấm Đăng…' : (ph === 'caption' ? '✍️ Đang điền #Hashtag…' : (ph === 'connect' ? '🌐 Kết nối Proxy…' : `⬆️ Đang tải ${pctVal.toFixed(0)}%`)));
+                    return `
+                        <div class="flex-1 min-h-0 px-2 py-1.5 flex flex-col justify-between gap-1.5 text-left" style="background:linear-gradient(180deg,#12182b 0%,#0d1324 100%);">
+                            <div class="flex items-center justify-between gap-1 border-b border-white/10 pb-1 shrink-0">
+                                <span class="text-[9.5px] font-black text-cyan-300 truncate">⬆️ Đăng Video (${mui.idx || 1}/${mui.total || 1})</span>
+                                <span class="text-[8px] font-mono text-amber-300 truncate max-w-[105px]">${esc(mui.proxy_label || 'Mobile API')}</span>
+                            </div>
+                            <!-- Preview thumb + progress -->
+                            <div class="relative flex-1 min-h-[120px] rounded-xl overflow-hidden bg-black border border-cyan-400/40 flex items-center justify-center">
+                                ${mui.thumb_b64 ? `<img src="data:image/jpeg;base64,${mui.thumb_b64}" class="w-full h-full object-cover opacity-90" />` : `<div class="flex flex-col items-center gap-1 text-slate-400"><i class="fa-solid fa-film text-xl text-cyan-400"></i><span class="text-[8.5px]">Đang đọc video…</span></div>`}
+                                <div class="absolute inset-x-0 top-0 px-1.5 py-1 bg-gradient-to-b from-black/85 to-transparent text-[8.5px] font-bold text-white truncate">${esc(mui.file_name || '')}</div>
+                                <div class="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/95 via-black/80 to-transparent space-y-1">
+                                    <div class="flex items-center justify-between text-[8.5px] font-extrabold">
+                                        <span class="text-cyan-300 truncate">${esc(mui.status_text || 'Đang xử lý…')}</span>
+                                        <span class="text-white font-mono ml-1 shrink-0">${pctVal.toFixed(0)}%</span>
+                                    </div>
+                                    <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                                        <div class="h-full rounded-full bg-gradient-to-r from-cyan-400 via-sky-400 to-emerald-400 transition-all duration-300" style="width:${pctVal}%"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <!-- Ô mô tả & #Hashtag realtime -->
+                            <div class="rounded-lg bg-[#0a0f1f] border ${ph === 'caption' ? 'border-cyan-400 ring-1 ring-cyan-400/50' : 'border-slate-700/80'} p-1.5 shrink-0">
+                                <div class="text-[8px] font-bold text-slate-400 mb-0.5 flex items-center justify-between">
+                                    <span>Mô tả &amp; #Hashtag</span>
+                                    ${ph === 'caption' ? '<span class="text-cyan-300 animate-pulse">đang gõ…</span>' : ''}
+                                </div>
+                                <div class="text-[9px] text-slate-100 leading-snug line-clamp-2 break-words min-h-[24px]">${capHtml}${ph === 'caption' ? '<span class="inline-block w-1 h-2.5 bg-cyan-300 ml-0.5 align-middle animate-pulse"></span>' : ''}</div>
+                            </div>
+                            <!-- Nút Đăng realtime -->
+                            <div class="w-full h-7 rounded-lg bg-gradient-to-r ${btnCls} border text-white font-extrabold text-[10px] flex items-center justify-center shrink-0 transition-all">${btnTxt}</div>
+                        </div>
+                    `;
+                })() : '';
+
+                return `
+                    <div data-tf-row="${esc(ch.id)}" data-tf-mob-card="${esc(ch.id)}" class="h-full min-h-[520px] rounded-2xl border ${mui ? 'border-cyan-300 ring-1 ring-cyan-400/60' : 'border-cyan-400/40 hover:border-cyan-300'} shadow-md hover:shadow-lg hover:shadow-cyan-500/25 transition-all duration-150 overflow-hidden cursor-pointer flex flex-col justify-between text-white select-none" style="background:linear-gradient(165deg,#4c3575 0%,#2d285c 42%,#1d2754 100%);">
+                        <!-- Top bar: STT + checkbox + mini actions -->
+                        <div class="flex items-center justify-between px-1.5 py-[3px] bg-[#181c33]/90 border-b border-white/10" onclick="event.stopPropagation()">
+                            <label class="inline-flex items-center gap-1 cursor-pointer text-[9.5px] font-extrabold text-slate-300">
+                                <input type="checkbox" data-tf-mob-chk="${esc(ch.id)}" ${selected ? 'checked' : ''} class="accent-orange-500 w-3 h-3 cursor-pointer outline-none focus:outline-none" />
+                                <span>#${i + 1}</span>
+                            </label>
+                            <div class="tf-mob-actions inline-flex items-center gap-1">
+                                <button type="button" data-tf-mob-reload="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="Tải lại video & trạng thái lỗi" class="w-5 h-5 rounded bg-gradient-to-br from-teal-500 to-emerald-600 disabled:opacity-40 text-white text-[9px] flex items-center justify-center"><i class="fa-solid fa-arrows-rotate"></i></button>
+                                <button type="button" data-tf-mob-checkpost="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="Mở bảng Check Post" class="w-5 h-5 rounded bg-gradient-to-br from-cyan-500 to-sky-600 disabled:opacity-40 text-white text-[9px] flex items-center justify-center"><i class="fa-solid fa-table-list"></i></button>
+                                ${(() => {
+                                    const rawYt = String(ch.youtube_watch_url || '').trim();
+                                    if (!rawYt) return '';
+                                    let u = /^https?:\/\//i.test(rawYt) ? rawYt : `https://${rawYt}`;
+                                    u = u.split('#')[0].split('?')[0].replace(/\/+$/, '').replace(/\/(videos|shorts|featured|streams|playlists|community|about|releases)$/i, '');
+                                    const ytHref = `${u}/videos`;
+                                    return `<button type="button" onclick="window.open('${esc(ytHref)}','_blank','noopener,noreferrer')" title="Mở kênh YouTube theo dõi" class="w-5 h-5 rounded bg-gradient-to-br from-red-600 to-rose-700 text-white text-[10px] flex items-center justify-center"><i class="fa-brands fa-youtube"></i></button>`;
+                                })()}
+                                ${(() => {
+                                    const hasYtModeTop = Boolean(String(ch.youtube_watch_url || '').trim());
+                                    const ytRunTop = activeYtWatchIds.has(ch.id) || Boolean(ch.youtube_watch?.running);
+                                    if (hasYtModeTop) {
+                                        return (ytRunTop || running)
+                                            ? `<button type="button" data-tf-mob-yt-stop="${esc(ch.id)}" title="Dừng theo dõi YouTube" class="w-5 h-5 rounded bg-gradient-to-br from-rose-500 to-red-600 text-white text-[9px] flex items-center justify-center">⏹</button>`
+                                            : `<button type="button" data-tf-mob-yt-start="${esc(ch.id)}" title="Bắt đầu theo dõi YouTube" class="w-5 h-5 rounded bg-gradient-to-br from-emerald-500 to-teal-600 text-white text-[9px] flex items-center justify-center">▶</button>`;
+                                    }
+                                    return running
+                                        ? `<button type="button" data-tf-stop="${esc(ch.id)}" title="Dừng upload" class="w-5 h-5 rounded bg-gradient-to-br from-rose-500 to-red-600 text-white text-[9px] flex items-center justify-center">⏹</button>`
+                                        : `<button type="button" data-tf-play="${esc(ch.id)}" title="Chạy upload" class="w-5 h-5 rounded bg-gradient-to-br from-[#f97316] to-[#ea580c] text-white text-[9px] flex items-center justify-center">▶</button>`;
+                                })()}
+                                <button type="button" data-tf-mob-login="${esc(ch.id)}" title="Đăng nhập TikTok" class="w-5 h-5 rounded bg-gradient-to-br from-violet-500 to-indigo-600 text-white text-[9px] flex items-center justify-center"><i class="fa-solid fa-right-to-bracket"></i></button>
+                                ${isBrowserOpen
+                                    ? `<button type="button" data-tf-close="${esc(ch.id)}" title="Đóng trình duyệt" class="h-5 px-1.5 rounded bg-gradient-to-br from-[#059669] to-[#047857] text-white font-extrabold text-[9px]">Đóng</button>`
+                                    : `<button type="button" data-tf-open="${esc(ch.id)}" ${isBrowserOpening ? 'disabled' : ''} title="Mở trình duyệt" class="h-5 px-1.5 rounded bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] disabled:opacity-50 text-white font-extrabold text-[9px]">${isBrowserOpening ? '…' : 'Mở'}</button>`}
+                                <button type="button" data-tf-del="${esc(ch.id)}" title="Xóa kênh" class="w-5 h-5 rounded bg-gradient-to-br from-[#e11d48] to-[#be123c] text-white text-[9px] flex items-center justify-center">🗑</button>
+                            </div>
+                        </div>
+
+                        ${mui ? mobUploadBodyHtml : `
+                        <!-- Mini Hồ sơ & Videos body (click anywhere to open full modal) -->
+                        <div class="flex-1 min-h-0 px-1.5 pt-1 pb-1 flex flex-col items-center text-center space-y-0.5">
+                            <div class="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-1 shrink-0">
+                                <div class="flex items-center justify-start">
+                                    <button type="button" data-tf-mob-changeid="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="Đổi ID TikTok" class="h-[22px] px-1.5 rounded-md bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] border border-blue-300/60 enabled:hover:border-white enabled:hover:brightness-125 enabled:hover:scale-105 active:scale-95 disabled:opacity-45 text-[8.5px] font-extrabold text-white inline-flex items-center justify-center gap-0.5 whitespace-nowrap shadow transition-all duration-150 cursor-pointer disabled:cursor-not-allowed">✏️ <span>Đổi ID</span></button>
+                                </div>
+                                <div class="w-8 h-8 rounded-full overflow-hidden border-2 border-amber-300/90 shadow flex items-center justify-center shrink-0" style="background:${avBg}">${avHtml}</div>
+                                <div class="flex items-center justify-end">
+                                    <button type="button" data-tf-mob-balance="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} class="h-[22px] px-1.5 rounded-md bg-gradient-to-br from-emerald-600 to-teal-700 border border-emerald-300/60 enabled:hover:border-white enabled:hover:brightness-125 enabled:hover:scale-105 active:scale-95 disabled:opacity-45 text-[8.5px] font-extrabold text-white inline-flex items-center justify-center gap-0.5 whitespace-nowrap shadow transition-all duration-150 cursor-pointer disabled:cursor-not-allowed">💰 <span>${esc((() => { const raw = String(ch.monetize?.balance_text || s.balance_text || (s.balance != null ? `$${Number(s.balance).toFixed(2)}` : '')).trim(); return (!raw || ['—', '-', '–', 'Số dư'].includes(raw)) ? '$0.00' : raw; })())}</span></button>
+                                </div>
+                            </div>
+                            <div class="text-[10px] font-extrabold text-amber-300 truncate max-w-full leading-tight shrink-0">${esc(ch.display_name || ch.username)}</div>
+                            <div class="text-[8.5px] font-bold text-sky-300 truncate max-w-full leading-tight flex items-center justify-center shrink-0">${acctPrivIconHtml}<button type="button" data-tf-mob-copy-user="${esc(ch.username)}" class="truncate hover:text-cyan-200 hover:underline cursor-pointer transition">${esc(ch.username)}</button>${flagHtml}</div>
+                            <div class="flex items-center justify-center gap-1 flex-wrap shrink-0">${bktBadge}</div>
+
+                            <!-- Framed 3-stat bar (Follower · Thu nhập 30d · Thích) -->
+                            <div class="w-full grid grid-cols-3 rounded-md border border-white/20 py-[2px] px-0.5 divide-x divide-white/15 text-center shrink-0">
+                                <div>
+                                    <div data-tf-mob-followers="${esc(ch.id)}" class="text-[9.5px] font-black font-mono text-white leading-tight">${s.scanned ? fmtMobNum(s.followers) : '—'}</div>
+                                    <div class="text-[7px] text-slate-300 font-semibold leading-tight">Follower</div>
+                                </div>
+                                <div title="Tổng thu nhập 30 ngày gần nhất">
+                                    <div data-tf-mob-income="${esc(ch.id)}" class="text-[9.5px] font-black font-mono text-amber-300 leading-tight truncate">${(() => { const v30 = s.income_30d_usd ?? window._tfIncome30dMap?.get(ch.id); if (v30 != null) return `$${Number(v30).toFixed(2)}`; const sum30 = feItemsCard.reduce((acc, it) => acc + (Number(it.revenue_num || 0) > 0 && !it.is_crp_punished ? Number(it.revenue_num || 0) : 0), 0); return sum30 > 0 ? `$${sum30.toFixed(2)}` : '—'; })()}</div>
+                                    <div class="text-[7px] text-amber-200/90 font-semibold leading-tight truncate">Thu nhập 30d</div>
+                                </div>
+                                <div>
+                                    <div data-tf-mob-likes="${esc(ch.id)}" class="text-[9.5px] font-black font-mono text-white leading-tight">${s.scanned ? fmtMobNum(s.total_likes) : '—'}</div>
+                                    <div class="text-[7px] text-slate-300 font-semibold leading-tight">Thích</div>
+                                </div>
+                            </div>
+
+                            <!-- VIDEOS header + 3x3 mini thumbnail grid filling remaining height -->
+                            <div class="w-full flex items-center justify-between gap-1 pt-[2px] border-t border-white/10 shrink-0">
+                                <span class="text-[8px] font-black text-amber-300 tracking-wider">VIDEOS</span>
+                                <div data-tf-mob-badges="${esc(ch.id)}" class="inline-flex items-center gap-1">${fypPill}${violPill}</div>
+                            </div>
+                            <div class="relative w-full flex-1 min-h-0">
+                                ${(() => {
+                                    const hov = buildHiddenUploadOvState(ch, snap);
+                                    return `<div data-tf-mob-thumbs="${esc(ch.id)}" style="${hov.active ? 'filter:blur(3.5px) brightness(0.42);pointer-events:none;' : ''}" class="w-full h-full grid grid-cols-3 grid-rows-3 gap-1 transition-all duration-200">${renderMiniThumbsHtml(ch.id)}</div>
+                                    <div data-tf-mob-hidden-ov="${esc(ch.id)}" style="display:${hov.active ? 'flex' : 'none'};" class="absolute inset-0 z-20 items-center justify-center p-2 pointer-events-none">${hov.html}</div>`;
+                                })()}
+                            </div>
+                        </div>`}
+
+                        <!-- Bottom bar: Folder upload + PIA / Proxy -->
+                        <div class="px-1.5 pb-1 pt-0.5 bg-[#181c33]/80 border-t border-white/10 space-y-0.5" onclick="event.stopPropagation()">
+                            <div class="flex items-center gap-1">
+                                ${(() => {
+                                    const hasYtModeBot = Boolean(String(ch.youtube_watch_url || '').trim());
+                                    const ytRunBot = activeYtWatchIds.has(ch.id) || Boolean(ch.youtube_watch?.running);
+                                    const inpVal = hasYtModeBot ? ch.youtube_watch_url : folderValueOf(ch);
+                                    const inpCls = hasYtModeBot ? '!border-rose-400/60 !text-cyan-200' : '';
+                                    const sideBtn = hasYtModeBot
+                                        ? `<button type="button" data-tf-mob-yt-cfg="${esc(ch.id)}" class="px-1.5 py-0.5 rounded border ${ytRunBot ? 'bg-emerald-500/25 hover:bg-emerald-500/40 border-emerald-400/60 text-emerald-300' : 'bg-rose-500/25 hover:bg-rose-500/45 border-rose-400/50 text-rose-200'} text-[8px] font-extrabold shrink-0 cursor-pointer transition inline-flex items-center gap-1" title="Cài đặt theo dõi YouTube">${ytRunBot ? '<span class="w-1.5 h-1.5 rounded-full bg-lime-300 animate-pulse"></span><span>YT</span>' : '⚙️'}</button>`
+                                        : (folderValueOf(ch) ? `<button type="button" data-tf-mob-open-folder="${esc(ch.id)}" class="px-1.5 py-0.5 rounded border ${ch.pending_videos > 0 ? 'bg-amber-500/25 hover:bg-amber-500/45 border-amber-400/50 hover:border-amber-300 text-amber-300' : 'bg-slate-700/60 hover:bg-slate-600/80 border-slate-500/50 hover:border-slate-300 text-slate-300'} text-[8.5px] font-extrabold shrink-0 cursor-pointer transition" title="Mở thư mục (${Number(ch.pending_videos || 0)} file chờ up)">${Number(ch.pending_videos || 0)}</button>` : '');
+                                    return `<input type="text" data-tf-folder-input="${esc(ch.id)}" autocomplete="off" spellcheck="false" value="${esc(inpVal)}" placeholder="Folder upload hoặc link YouTube..." class="tf-folder-input flex-1 min-w-0 text-[9px] !py-0.5 !px-1.5 text-left ${inpCls}" />${sideBtn}`;
+                                })()}
+                            </div>
+                            <div class="flex items-center justify-between gap-1">
+                                <button type="button" data-tf-route-btn="${esc(ch.id)}" data-region="${esc(route)}" ${routeEdit?.saving ? 'disabled' : ''} class="relative flex-1 min-w-0 inline-flex items-center justify-center pl-1.5 pr-4 py-0.5 rounded-md bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 text-[9px] font-semibold text-sky-100 transition cursor-pointer">
+                                    <span class="inline-flex items-center justify-center gap-1 max-w-full min-w-0">
+                                        <span data-tf-route-flag="${esc(ch.id)}" class="inline-flex items-center shrink-0">${routeFlag}</span>
+                                        <span data-tf-route-lbl="${esc(ch.id)}" class="truncate">${esc(routeLbl)}</span>
+                                    </span>
+                                    <i class="fa-solid fa-chevron-down text-[8px] text-sky-300 pointer-events-none" style="position:absolute;right:5px;top:50%;transform:translateY(-50%)"></i>
+                                </button>
+                                <span class="px-1.5 py-0.5 rounded-md border text-[8.5px] font-bold whitespace-nowrap ${doneToday ? 'bg-[#123624] border-emerald-500/50 text-emerald-300' : 'bg-[#1a274d] border-blue-400/50 text-blue-200'}">${upToday}/${limit}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Chỉ lazy-load kênh CHƯA có trong IndexedDB cache (sau khi hydrate xong → F5 dùng luôn 0ms, không xóa mất FYP/gậy!)
+            const toFetch = _tfMobIdb.isHydrated() ? rows.filter((ch) => {
+                if (!ch.has_cookie) return false;
+                if (pvFullCache.get(ch.id)?.items?.length) return false;
+                const mc = pvMiniCache.get(ch.id);
+                if (mc && mc.items?.length) return false;
+                if (pvMiniLoading.has(ch.id)) return false;
+                return true;
+            }) : [];
+            if (toFetch.length) {
+                let qIdx = 0;
+                const runMiniWorker = async () => {
+                    while (qIdx < toFetch.length && dashViewMode === 'mobile') {
+                        const chObj = toFetch[qIdx++];
+                        if (!chObj || pvMiniLoading.has(chObj.id)) continue;
+                        pvMiniLoading.add(chObj.id);
+                        try {
+                            const r = await apiCmd('direct_check', {
+                                mode: 'post',
+                                channel_ids: [chObj.id],
+                                cursor: 0,
+                                count: 9,
+                                post_list_only: true,
+                                skip_geo: true,
+                            }, 25);
+                            const list = Array.isArray(r?.items) ? r.items.slice(0, 9) : [];
+                            const covMap = new Map();
+                            pvMiniCache.set(chObj.id, { items: list, fetchedAt: Date.now(), coverCache: covMap });
+                            _tfMobIdb.save(chObj.id, list, covMap);
+                            const boxEl = mobileGrid.querySelector(`[data-tf-mob-thumbs="${chObj.id}"]`);
+                            if (boxEl) {
+                                boxEl.innerHTML = renderMiniThumbsHtml(chObj.id);
+                                wireMobThumbFallback(boxEl);
+                            }
+                            // Tự động lấy ảnh cover bằng cookie cho các video Riêng tư / Bạn bè / thiếu cover_url
+                            const missingCovIds = list
+                                .filter((it) => !covMap.has(String(it.aweme_id || it.id || '')) && needsCookieCover(it))
+                                .map((it) => String(it.aweme_id || it.id || ''))
+                                .filter(Boolean);
+                            if (missingCovIds.length) {
+                                try {
+                                    const cr = await apiCmd('check_post_covers', { channel_id: chObj.id, item_ids: missingCovIds }, 30);
+                                    const covers = cr?.covers || {};
+                                    let gotAny = false;
+                                    for (const [vid, b64] of Object.entries(covers)) {
+                                        if (b64) { covMap.set(vid, `data:image/jpeg;base64,${b64}`); gotAny = true; }
+                                    }
+                                    if (gotAny) {
+                                        _tfMobIdb.save(chObj.id, list, covMap);
+                                        const b2 = mobileGrid.querySelector(`[data-tf-mob-thumbs="${chObj.id}"]`);
+                                        if (b2) {
+                                            b2.innerHTML = renderMiniThumbsHtml(chObj.id);
+                                            wireMobThumbFallback(b2);
+                                        }
+                                    }
+                                } catch (_) {}
+                            }
+                        } catch (_) {
+                            pvMiniCache.set(chObj.id, { items: [], fetchedAt: Date.now(), coverCache: new Map() });
+                        } finally {
+                            pvMiniLoading.delete(chObj.id);
+                        }
+                    }
+                };
+                for (let w = 0; w < Math.min(3, toFetch.length); w++) runMiniWorker();
+            }
+
+            wireMobThumbFallback(mobileGrid);
+            const runMobileCardReload = async (cid, opts = {}) => {
+                if (!cid) return;
+                const liveGrid = byId('tfDashMobileGrid') || mobileGrid;
+                const rbtn = liveGrid?.querySelector(`[data-tf-mob-reload="${cid}"]`) || null;
+                if (rbtn && rbtn.disabled) return;
+                const ico = rbtn?.querySelector('i');
+                if (rbtn) rbtn.disabled = true;
+                if (ico) ico.classList.add('fa-spin');
+                try {
+                    const r = await apiCmd('direct_check', {
+                        mode: 'post',
+                        channel_ids: [cid],
+                        cursor: 0,
+                        count: 21,
+                        post_list_only: false,
+                        penalty_limit: 9,
+                        skip_geo: true,
+                    }, 55);
+                    const fullList = Array.isArray(r?.items) ? r.items.slice(0, 21) : [];
+                    // Quét luôn án phạt/gậy cho 12 video còn lại trong lô 21 video để số liệu ngoài card khớp 100% với Hồ sơ!
+                    if (r?.post_detail_key) {
+                        try {
+                            const det = await apiCmd('direct_check', { mode: 'post', channel_ids: [cid], post_detail_key: r.post_detail_key, skip_geo: true }, 60);
+                            const detMap = new Map((det?.items || []).map((x) => [String(x.aweme_id || x.id || ''), x]));
+                            for (let i = 0; i < fullList.length; i++) {
+                                const upd = detMap.get(String(fullList[i].aweme_id || fullList[i].id || ''));
+                                if (upd) Object.assign(fullList[i], upd);
+                            }
+                        } catch (_) {}
+                    }
+                    const list = fullList.slice(0, 9);
+                    const covMap = new Map();
+                    const prevFull = pvFullCache.get(cid);
+                    const prevMini = pvMiniCache.get(cid);
+                    if (prevMini?.coverCache) {
+                        prevMini.coverCache.forEach((v, k) => covMap.set(k, v));
+                    }
+                    if (prevFull?.coverCache) {
+                        prevFull.coverCache.forEach((v, k) => covMap.set(k, v));
+                    }
+                    pvFullCache.set(cid, {
+                        items: fullList,
+                        cursor: r?.next_cursor || fullList.length,
+                        hasMore: Boolean(r?.has_more),
+                        coverCache: covMap,
+                        fetchedAt: Date.now(),
+                    });
+                    pvMiniCache.set(cid, { items: fullList, fetchedAt: Date.now(), coverCache: covMap });
+                    const missingCovIds = fullList
+                        .filter((it) => !covMap.has(String(it.aweme_id || it.id || '')) && needsCookieCover(it))
+                        .map((it) => String(it.aweme_id || it.id || ''))
+                        .filter(Boolean);
+                    if (missingCovIds.length) {
+                        try {
+                            const cr = await apiCmd('check_post_covers', { channel_id: cid, item_ids: missingCovIds }, 30);
+                            for (const [vid, b64] of Object.entries(cr?.covers || {})) {
+                                if (b64) covMap.set(vid, `data:image/jpeg;base64,${b64}`);
+                            }
+                        } catch (_) {}
+                    }
+                    _tfMobIdb.save(cid, fullList, covMap);
+                    // Cập nhật tại chỗ (in-place) đúng 1 card này — KHÔNG xóa/vẽ lại toàn bộ lưới hay nháy <img>!
+                    const liveChannels = latestState?.snapshot?.channels || rows;
+                    const chObj = liveChannels.find((x) => x.id === cid) || rows.find((x) => x.id === cid);
+                    if (r?.user?.income_30d_usd != null) {
+                        const incVal = Number(r.user.income_30d_usd);
+                        window._tfIncome30dMap = window._tfIncome30dMap || new Map();
+                        window._tfIncome30dMap.set(cid, incVal);
+                        if (chObj) { chObj.stats = chObj.stats || {}; chObj.stats.income_30d_usd = incVal; }
+                        const incEl = liveGrid?.querySelector(`[data-tf-mob-income="${cid}"]`);
+                        if (incEl) incEl.textContent = `$${incVal.toFixed(2)}`;
+                    }
+                    if (r?.user?.is_private != null) {
+                        const isPrivMob = Boolean(r.user.is_private);
+                        const privLblMob = isPrivMob ? '🔒 Riêng tư' : '🌐 Công khai';
+                        if (chObj) { chObj.monetize = chObj.monetize || {}; chObj.monetize.privacy = privLblMob; }
+                        const privEl = liveGrid?.querySelector(`[data-tf-mob-priv="${cid}"]`);
+                        if (privEl) {
+                            privEl.title = isPrivMob ? 'Tài khoản Riêng tư' : 'Tài khoản Công khai';
+                            privEl.innerHTML = mobVisSvg(isPrivMob ? 2 : 1);
+                        }
+                    }
+                    const badgesEl = liveGrid?.querySelector(`[data-tf-mob-badges="${cid}"]`);
+                    if (badgesEl) {
+                        const fypCntNew = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished))).length;
+                        const crpCntNew = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished)).length;
+                        const violCntNew = Math.max(Number(chObj?.stats?.violations || 0), Number((String(chObj?.monetize?.violation_text || '').match(/\d+/) || [0])[0]), crpCntNew);
+                        const fypPillNew = fypCntNew > 0
+                            ? `<button type="button" data-tf-mob-fyp-pill="${esc(cid)}" title="Xem danh sách video mất FYP" class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-125 hover:scale-105 border border-amber-300/70 hover:border-white text-white text-[8px] font-extrabold leading-none cursor-pointer transition">${fypCntNew} mất FYP</button>`
+                            : '';
+                        const violPillNew = violCntNew > 0
+                            ? `<button type="button" data-tf-mob-strike-pill="${esc(cid)}" title="Xem danh sách video bị gậy" class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-125 hover:scale-105 border border-rose-300/70 hover:border-white text-white text-[8px] font-extrabold leading-none cursor-pointer transition">⚠ ${violCntNew} gậy</button>`
+                            : `<span class="px-1.5 py-[2px] rounded-full bg-emerald-600/80 border border-emerald-300/50 text-white text-[8px] font-bold leading-none">✓ 0 gậy</span>`;
+                        badgesEl.innerHTML = `${fypPillNew}${violPillNew}`;
+                    }
+                    const boxEl = liveGrid?.querySelector(`[data-tf-mob-thumbs="${cid}"]`);
+                    if (boxEl) {
+                        const existingCells = Array.from(boxEl.querySelectorAll('[data-tf-mob-cell]'));
+                        const sameOrder = existingCells.length === list.length && list.every((v, idx) => existingCells[idx].getAttribute('data-tf-mob-cell') === String(v.aweme_id || v.id || ''));
+                        if (sameOrder && list.length > 0) {
+                            list.forEach((v, idx) => {
+                                const cell = existingCells[idx];
+                                const isRed = Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown || v.shadowban || v.is_fyp_restricted || v.penalty_flag);
+                                const isAppealing = isRed && [2, 3].includes(Number(v.appeal_status ?? 0));
+                                const revNumR = Number(v.revenue_num || 0);
+                                const rpmNumR = Number(v.rpm_num || 0);
+                                const showRewR = !isRed && (revNumR > 0 || (v.revenue_text && !/^\$?0(?:\.00)?$/.test(String(v.revenue_text).trim())));
+                                const rewLblR = v.revenue_text || `$${revNumR.toFixed(2)}`;
+                                const rpmLblR = v.rpm_text || (rpmNumR > 0 ? `$${rpmNumR.toFixed(2)}` : '');
+                                const penLbl = isRed
+                                    ? (v.is_crp_punished ? (v.crp_reason_title || 'Bị loại BKT') : (v.is_takedown ? 'Gỡ video' : (v.is_dup ? 'Trùng lặp' : 'Mất FYP')))
+                                    : '';
+                                cell.classList.toggle('border-amber-400', isAppealing);
+                                cell.classList.toggle('border-rose-500', isRed && !isAppealing);
+                                cell.classList.toggle('border-emerald-400/70', showRewR);
+                                cell.classList.toggle('border-white/15', !isRed && !showRewR);
+                                const penLayer = cell.querySelector('[data-tf-mob-pen-layer]');
+                                if (penLayer) {
+                                    const vidR = String(v.aweme_id || v.id || '');
+                                    penLayer.innerHTML = isRed
+                                        ? `<div class="absolute inset-0 ${isAppealing ? 'bg-amber-500/15' : 'bg-rose-600/20'} pointer-events-none"></div><div class="absolute inset-x-0 top-0 z-10 flex flex-col"><button type="button" data-tf-mob-pen-btn="${esc(cid)}" data-vid="${esc(vidR)}" title="Xem biên bản vi phạm & khiếu nại" class="w-full px-0.5 py-[1px] bg-gradient-to-r from-rose-600/95 to-red-600/95 hover:brightness-125 text-[6.5px] font-extrabold text-white text-center truncate leading-tight cursor-pointer transition">${esc(penLbl)}</button>${isAppealing ? `<button type="button" data-tf-mob-pen-btn="${esc(cid)}" data-vid="${esc(vidR)}" title="Đang chờ TikTok xét duyệt khiếu nại" class="w-full px-0.5 py-[1px] bg-gradient-to-r from-amber-400/95 to-yellow-500/95 hover:brightness-110 text-[6px] font-black text-slate-950 text-center truncate leading-tight cursor-pointer transition">⏳ Đang khiếu nại</button>` : ''}</div>`
+                                        : (showRewR ? `<button type="button" data-tf-mob-rew-btn="${esc(cid)}" data-vid="${esc(vidR)}" style="bottom:calc(50% + 11px);background:rgba(9,18,36,0.92)" class="absolute left-1/2 -translate-x-1/2 z-10 px-1.5 py-0.5 rounded-md border border-emerald-400/85 hover:border-white hover:brightness-125 hover:scale-105 shadow-md flex flex-col items-center leading-[1.1] cursor-pointer transition whitespace-nowrap"><span class="text-[8.5px] font-black font-mono text-amber-300">${esc(rewLblR)}</span>${rpmLblR ? `<span class="text-[6px] font-extrabold font-mono text-emerald-300">RPM ${esc(rpmLblR)}</span>` : ''}</button>` : '');
+                                }
+                                const vEl = cell.querySelector('[data-tf-mob-views]');
+                                if (vEl) vEl.textContent = `${fmtMobNum(v.play_count || v.views || 0)} views`;
+                                const visEl = cell.querySelector('[data-tf-mob-vis]');
+                                if (visEl) visEl.innerHTML = mobVisSvg(v.visibility);
+                            });
+                        } else {
+                            boxEl.innerHTML = renderMiniThumbsHtml(cid);
+                            wireMobThumbFallback(boxEl);
+                        }
+                    }
+                    if (liveGrid) liveGrid.dataset.tfMobSig = computeMobileSig();
+                    if (!opts.silent) {
+                        const fypCntToast = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished))).length;
+                        const crpCntToast = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished)).length;
+                        const violCntToast = Math.max(Number(chObj?.stats?.violations || 0), Number((String(chObj?.monetize?.violation_text || '').match(/\d+/) || [0])[0]), crpCntToast);
+                        const chName = chObj?.username ? (String(chObj.username).startsWith('@') ? chObj.username : `@${chObj.username}`) : cid;
+                        const noteSuffix = opts.note ? ` <span class="text-slate-300 text-[10px]">(${esc(opts.note)})</span>` : '';
+                        const fypBadgeToast = fypCntToast > 0
+                            ? `<span class="px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 text-white text-[10px] font-extrabold leading-none">${fypCntToast} mất FYP</span>`
+                            : '';
+                        const violBadgeToast = violCntToast > 0
+                            ? `<span class="px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 text-white text-[10px] font-extrabold leading-none">⚠ ${violCntToast} gậy</span>`
+                            : `<span class="px-2 py-0.5 rounded-full bg-emerald-600/85 border border-emerald-300/50 text-white text-[10px] font-bold leading-none"><i class="fa-solid fa-shield-halved text-[9px] mr-1"></i>0 gậy</span>`;
+                        toast(
+                            `<i class="fa-solid fa-circle-check text-emerald-400 text-sm"></i><span>Đã cập nhật <b class="text-sky-300">${esc(chName)}</b> · ${fullList.length} video${noteSuffix}</span>${fypBadgeToast}${violBadgeToast}`,
+                            (fypCntToast > 0 || violCntToast > 0) ? 'warn' : 'success',
+                            true,
+                        );
+                    }
+                    // Sau khi cập nhật post xong, chạy ngầm stats + balance để cập nhật Follower, Thích, Thu nhập 30d & Số dư tại chỗ
+                    window._tfMobBgStatsPending = window._tfMobBgStatsPending || new Set();
+                    window._tfMobBgStatsTs = window._tfMobBgStatsTs || new Map();
+                    const isUploadingNow = (latestState?.snapshot?.active_upload_ids || []).includes(cid);
+                    const lastBgTs = window._tfMobBgStatsTs.get(cid) || 0;
+                    const bgCooldownOk = !opts.silent || (Date.now() - lastBgTs >= 30000);
+                    if (!opts.skipBgStats && !isUploadingNow && bgCooldownOk && !window._tfMobBgStatsPending.has(cid)) {
+                        window._tfMobBgStatsPending.add(cid);
+                        window._tfMobBgStatsTs.set(cid, Date.now());
+                        (async () => {
+                            try {
+                                const [sr, br] = await Promise.all([
+                                    apiCmd('direct_check', { mode: 'stats', channel_ids: [cid], sync: true, silent: true }, 45).catch(() => null),
+                                    apiCmd('direct_check', { mode: 'balance', channel_ids: [cid], sync: true, silent: true }, 45).catch(() => null),
+                                ]);
+                                const gNow = byId('tfDashMobileGrid') || liveGrid;
+                                const chLive = (latestState?.snapshot?.channels || []).find((x) => x.id === cid) || rows.find((x) => x.id === cid);
+                                let changed = false;
+                                if (sr?.stats) {
+                                    changed = true;
+                                    if (chLive) {
+                                        chLive.stats = Object.assign({}, chLive.stats || {}, sr.stats, { scanned: true });
+                                    }
+                                    const flEl = gNow?.querySelector(`[data-tf-mob-followers="${cid}"]`);
+                                    if (flEl) flEl.textContent = fmtMobNum(sr.stats.followers);
+                                    const lkEl = gNow?.querySelector(`[data-tf-mob-likes="${cid}"]`);
+                                    if (lkEl) lkEl.textContent = fmtMobNum(sr.stats.total_likes);
+                                    if (sr.stats.income_30d_usd != null) {
+                                        const incVal = Number(sr.stats.income_30d_usd);
+                                        window._tfIncome30dMap = window._tfIncome30dMap || new Map();
+                                        window._tfIncome30dMap.set(cid, incVal);
+                                        const incEl2 = gNow?.querySelector(`[data-tf-mob-income="${cid}"]`);
+                                        if (incEl2) incEl2.textContent = `$${incVal.toFixed(2)}`;
+                                    }
+                                }
+                                if (br?.monetize) {
+                                    changed = true;
+                                    if (chLive) {
+                                        chLive.monetize = Object.assign({}, chLive.monetize || {}, br.monetize);
+                                    }
+                                    const balEl = gNow?.querySelector(`[data-tf-mob-balance="${cid}"] span`);
+                                    if (balEl) {
+                                        const rawBal = String(br.monetize.balance_text || chLive?.stats?.balance_text || (chLive?.stats?.balance != null ? `$${Number(chLive.stats.balance).toFixed(2)}` : '')).trim();
+                                        balEl.textContent = (!rawBal || ['—', '-', '–', 'Số dư'].includes(rawBal)) ? '$0.00' : rawBal;
+                                    }
+                                }
+                                if (changed && gNow) gNow.dataset.tfMobSig = computeMobileSig();
+                            } catch (_) {} finally {
+                                window._tfMobBgStatsPending.delete(cid);
+                            }
+                        })();
+                    }
+                } catch (err) {
+                    if (!opts.silent) toast(err.message || 'Không tải lại được video.', 'error');
+                } finally {
+                    if (rbtn) rbtn.disabled = false;
+                    if (ico) ico.classList.remove('fa-spin');
+                }
+            };
+            window._tfReloadMobileCard = runMobileCardReload;
+            mobileGrid.querySelectorAll('[data-tf-mob-reload]').forEach((rbtn) => {
+                rbtn.onclick = (e) => {
+                    e.stopPropagation();
+                    const cid = rbtn.getAttribute('data-tf-mob-reload');
+                    if (cid) {
+                        if (typeof window._tfMarkManualChannelReload === 'function') window._tfMarkManualChannelReload(cid);
+                        runMobileCardReload(cid);
+                    }
+                };
+            });
+            mobileGrid.querySelectorAll('[data-tf-mob-checkpost]').forEach((cpBtn) => {
+                cpBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    const cid = cpBtn.getAttribute('data-tf-mob-checkpost');
+                    if (cid) openCheckPostModal(cid).catch((err) => toast(err.message, 'error'));
+                };
+            });
+            mobileGrid.querySelectorAll('[data-tf-mob-login]').forEach((lbtn) => {
+                lbtn.onclick = (e) => {
+                    e.stopPropagation();
+                    const cid = lbtn.getAttribute('data-tf-mob-login');
+                    if (cid) openAutoLoginModal([cid]);
+                };
+            });
+            if (!mobileGrid.dataset.tfMobBadgeDelegated) {
+                mobileGrid.dataset.tfMobBadgeDelegated = '1';
+                if (!window._tfThumbHoverBound) {
+                    window._tfThumbHoverBound = true;
+                    const getPop = () => {
+                        let el = document.getElementById('tfThumbHoverPreview');
+                        if (!el) {
+                            el = document.createElement('div');
+                            el.id = 'tfThumbHoverPreview';
+                            el.className = 'fixed z-[9999] pointer-events-none hidden rounded-xl overflow-hidden bg-slate-950 border-2 border-amber-400/90 shadow-2xl shadow-black/80';
+                            el.style.width = '210px';
+                            el.style.aspectRatio = '9 / 16';
+                            el.innerHTML = '<img class="w-full h-full object-cover" referrerpolicy="no-referrer">';
+                            document.body.appendChild(el);
+                        }
+                        return el;
+                    };
+                    const placePop = (el, cx, cy) => {
+                        const pw = 210, ph = 374, pad = 16;
+                        let left = cx + 18;
+                        if (left + pw + pad > window.innerWidth) left = Math.max(pad, cx - pw - 18);
+                        let top = cy - ph / 2;
+                        if (top < pad) top = pad;
+                        if (top + ph + pad > window.innerHeight) top = Math.max(pad, window.innerHeight - ph - pad);
+                        el.style.left = `${Math.round(left)}px`;
+                        el.style.top = `${Math.round(top)}px`;
+                    };
+                    let activeTarget = null;
+                    document.addEventListener('mouseover', (ev) => {
+                        const t = ev.target?.closest?.('[data-tf-thumb-zoom]');
+                        if (!t) return;
+                        const hdSrc = t.getAttribute('data-tf-thumb-zoom') || '';
+                        const fbSrc = t.getAttribute('data-tf-thumb-fallback') || t.querySelector('img')?.currentSrc || t.querySelector('img')?.src || '';
+                        const initialSrc = fbSrc || hdSrc;
+                        if (!initialSrc) return;
+                        activeTarget = t;
+                        const pop = getPop();
+                        const img = pop.querySelector('img');
+                        if (img) {
+                            img.dataset.reqToken = String(Date.now() + Math.random());
+                            const tok = img.dataset.reqToken;
+                            img.src = initialSrc;
+                            if (hdSrc && hdSrc !== initialSrc) {
+                                const pre = new Image();
+                                pre.referrerPolicy = 'no-referrer';
+                                pre.onload = () => {
+                                    if (img.dataset.reqToken === tok && pre.naturalWidth > 0) {
+                                        img.src = hdSrc;
+                                    }
+                                };
+                                pre.src = hdSrc;
+                            }
+                        }
+                        placePop(pop, ev.clientX, ev.clientY);
+                        pop.classList.remove('hidden');
+                    });
+                    document.addEventListener('mousemove', (ev) => {
+                        if (!activeTarget) return;
+                        const pop = document.getElementById('tfThumbHoverPreview');
+                        if (pop && !pop.classList.contains('hidden')) placePop(pop, ev.clientX, ev.clientY);
+                    });
+                    document.addEventListener('mouseout', (ev) => {
+                        if (!activeTarget) return;
+                        const rel = ev.relatedTarget;
+                        if (rel && activeTarget.contains(rel)) return;
+                        activeTarget = null;
+                        document.getElementById('tfThumbHoverPreview')?.classList.add('hidden');
+                    });
+                    document.addEventListener('mousedown', () => {
+                        activeTarget = null;
+                        document.getElementById('tfThumbHoverPreview')?.classList.add('hidden');
+                    });
+                }
+                mobileGrid.addEventListener('click', (e) => {
+                    const getCachedItems = (cid) => {
+                        const fe = window._tfPvChannelCache?.get(cid);
+                        const me = window._tfPvMiniCache?.get(cid);
+                        return (fe?.items?.length ? fe.items : (me?.items || []));
+                    };
+                    const qProxyCover = (rawUrl) => {
+                        const s = String(rawUrl || '').trim();
+                        if (!s) return '';
+                        return s.startsWith('data:') ? s : `/api/proxy/image?strict=true&url=${encodeURIComponent(s)}`;
+                    };
+                    const openQuickList = (cid, title, list) => {
+                        if (list.length === 1) {
+                            openPenaltyRecordModal(cid, list[0]);
+                            return;
+                        }
+                        showDesktopModal('max-w-[440px]', `
+                            <div class="rounded-2xl border border-rose-500/50 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
+                                <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                                    <div class="text-sm font-black text-white truncate">${title}</div>
+                                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold flex items-center justify-center cursor-pointer shrink-0">×</button>
+                                </div>
+                                <div class="max-h-[56vh] overflow-y-auto custom-scrollbar space-y-1.5 pr-0.5">
+                                    ${list.map((it) => {
+                                        const ivid = String(it.aweme_id || it.id || '');
+                                        const feCov = window._tfPvChannelCache?.get(cid)?.coverCache;
+                                        const meCov = window._tfPvMiniCache?.get(cid)?.coverCache;
+                                        const cov = feCov?.get(ivid) || meCov?.get(ivid) || qProxyCover(it.cover_url);
+                                        const covHd = qProxyCover(it.cover_url) || cov;
+                                        const rsn = it.is_crp_punished ? (it.crp_reason_title || 'Bị loại BKT') : (it.is_takedown ? 'Gỡ video' : (it.is_dup ? 'Trùng lặp' : 'Mất FYP'));
+                                        const isAp = [2, 3].includes(Number(it.appeal_status ?? 0));
+                                        return `<button type="button" data-tf-mob-qlist-vid="${esc(ivid)}" class="w-full flex items-center justify-between gap-2.5 p-2 rounded-xl bg-[#0e1729] hover:bg-[#172542] border border-slate-700/80 hover:border-amber-400/70 text-left cursor-pointer transition">
+                                            <div class="w-10 h-14 rounded-lg overflow-hidden bg-slate-900 border border-slate-700/80 shrink-0${covHd ? ' cursor-zoom-in' : ''}"${covHd ? ` data-tf-thumb-zoom="${esc(covHd)}" data-tf-thumb-fallback="${esc(cov || '')}"` : ''}>
+                                                ${cov ? `<img src="${esc(cov)}" class="w-full h-full object-cover" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-full h-full flex items-center justify-center text-[11px] text-slate-500">🎬</div>`}
+                                            </div>
+                                            <div class="min-w-0 flex-1">
+                                                <div class="text-[11px] font-bold text-white truncate">${esc(it.desc || `ID: ${ivid}`)}</div>
+                                                <div class="text-[10px] text-slate-400 font-mono mt-0.5">${esc(fmtMobNum(it.play_count || it.views || 0))} views · ${esc(fmtMobDate(it.create_time))}</div>
+                                            </div>
+                                            <div class="flex flex-col items-end gap-0.5 shrink-0">
+                                                <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9px] font-extrabold text-white">${esc(rsn)}</span>
+                                                ${isAp ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-[8.5px] font-black text-slate-950">⏳ Đang khiếu nại</span>' : ''}
+                                            </div>
+                                        </button>`;
+                                    }).join('')}
+                                </div>
+                            </div>
+                        `);
+                        document.querySelectorAll('[data-tf-mob-qlist-vid]').forEach((rowBtn) => {
+                            rowBtn.onclick = () => {
+                                const ivid = rowBtn.getAttribute('data-tf-mob-qlist-vid');
+                                const vObj = list.find((x) => String(x.aweme_id || x.id) === ivid);
+                                if (vObj) openPenaltyRecordModal(cid, vObj, null, () => openQuickList(cid, title, list));
+                            };
+                        });
+                    };
+                    const copyUserBtn = e.target.closest('[data-tf-mob-copy-user]');
+                    if (copyUserBtn) {
+                        e.stopPropagation();
+                        const rawU = String(copyUserBtn.getAttribute('data-tf-mob-copy-user') || '').replace(/^@+/, '').trim();
+                        if (rawU) copyQuick(rawU, 'user');
+                        return;
+                    }
+                    const anaBtn = e.target.closest('[data-tf-mob-ana-btn]');
+                    if (anaBtn) {
+                        e.stopPropagation();
+                        const cid = anaBtn.getAttribute('data-tf-mob-ana-btn');
+                        const vid = anaBtn.getAttribute('data-vid');
+                        const vObj = getCachedItems(cid).find((x) => String(x.aweme_id || x.id) === vid);
+                        if (vObj) openVideoAnalyticsModal(cid, vObj).catch((err) => toast(err.message, 'error'));
+                        return;
+                    }
+                    const rewBtn = e.target.closest('[data-tf-mob-rew-btn]');
+                    if (rewBtn) {
+                        e.stopPropagation();
+                        const cid = rewBtn.getAttribute('data-tf-mob-rew-btn');
+                        const vid = rewBtn.getAttribute('data-vid');
+                        const vObj = getCachedItems(cid).find((x) => String(x.aweme_id || x.id) === vid);
+                        if (vObj) openVideoAnalyticsModal(cid, vObj, 'rewards').catch((err) => toast(err.message, 'error'));
+                        return;
+                    }
+                    const penBtn = e.target.closest('[data-tf-mob-pen-btn]');
+                    if (penBtn) {
+                        e.stopPropagation();
+                        const cid = penBtn.getAttribute('data-tf-mob-pen-btn');
+                        const vid = penBtn.getAttribute('data-vid');
+                        const vObj = getCachedItems(cid).find((x) => String(x.aweme_id || x.id) === vid);
+                        if (vObj) openPenaltyRecordModal(cid, vObj);
+                        return;
+                    }
+                    const fypBtn = e.target.closest('[data-tf-mob-fyp-pill]');
+                    if (fypBtn) {
+                        e.stopPropagation();
+                        const cid = fypBtn.getAttribute('data-tf-mob-fyp-pill');
+                        const fypList = getCachedItems(cid).filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished)));
+                        if (fypList.length) openQuickList(cid, `Video mất FYP (${fypList.length})`, fypList);
+                        return;
+                    }
+                    const strikeBtn = e.target.closest('[data-tf-mob-strike-pill]');
+                    if (strikeBtn) {
+                        e.stopPropagation();
+                        const cid = strikeBtn.getAttribute('data-tf-mob-strike-pill');
+                        const strikeList = getCachedItems(cid).filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown));
+                        if (strikeList.length) openQuickList(cid, `Video bị gậy (${strikeList.length})`, strikeList);
+                        else renderAppealModal(cid).catch((err) => toast(err.message, 'error'));
+                        return;
+                    }
+                });
+            }
+            mobileGrid.querySelectorAll('[data-tf-mob-open-folder]').forEach((fbtn) => {
+                fbtn.onclick = (e) => {
+                    e.stopPropagation();
+                    const cid = fbtn.getAttribute('data-tf-mob-open-folder');
+                    const inpEl = fbtn.closest('div')?.querySelector('[data-tf-folder-input]');
+                    const chObj = rows.find((x) => x.id === cid);
+                    const folderPath = String(inpEl?.value || (chObj ? folderValueOf(chObj) : '') || '').trim();
+                    if (!folderPath) {
+                        toast('Chưa có đường dẫn thư mục.', 'warn');
+                        return;
+                    }
+                    apiCmd('open_directory', { path: folderPath }).catch((err) => toast(err.message, 'error'));
+                };
+            });
+            mobileGrid.querySelectorAll('[data-tf-mob-balance]').forEach((bbtn) => {
+                bbtn.onclick = (e) => {
+                    e.stopPropagation();
+                    const cid = bbtn.getAttribute('data-tf-mob-balance');
+                    if (!cid || bbtn.disabled) return;
+                    renderTransactionsModal(cid).catch((err) => toast(err.message, 'error'));
+                };
+            });
+            mobileGrid.querySelectorAll('[data-tf-mob-changeid]').forEach((cbtn) => {
+                cbtn.onclick = (e) => {
+                    e.stopPropagation();
+                    const cid = cbtn.getAttribute('data-tf-mob-changeid');
+                    const chObj = rows.find((x) => x.id === cid);
+                    if (!chObj || cbtn.disabled) return;
+                    const curU = String(chObj.username || '').replace(/^@+/, '');
+                    byId('tfPvSubModal')?.remove();
+                    const ov = document.createElement('div');
+                    ov.id = 'tfPvSubModal';
+                    ov.className = 'fixed inset-0 z-[142] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4';
+                    ov.innerHTML = `
+                        <div class="w-full max-w-[340px] rounded-2xl border border-indigo-400/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="text-sm font-black text-white truncate">✏️ Đổi ID TikTok</div>
+                                <button type="button" id="tfPvSubClose" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-rose-600 text-white font-bold text-xs flex items-center justify-center cursor-pointer">×</button>
+                            </div>
+                            <div class="text-[11px] font-bold text-amber-300">@${esc(curU)}</div>
+                            <input id="tfPvSubUidInput" type="text" value="${esc(curU)}" autocomplete="off" spellcheck="false" class="w-full rounded-lg bg-[#0d1323] border border-pink-400/50 px-3 py-2 text-xs text-white font-mono outline-none focus:border-pink-300" />
+                            <div id="tfPvSubUidMsg" class="text-[11px] font-bold min-h-[14px]"></div>
+                            <div class="flex justify-end gap-2 pt-1">
+                                <button type="button" id="tfPvSubUidCancel" class="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold cursor-pointer">Đóng</button>
+                                <button type="button" id="tfPvSubUidSave" disabled class="h-8 px-3.5 rounded-lg bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] enabled:hover:brightness-115 disabled:opacity-45 text-white font-extrabold cursor-pointer disabled:cursor-not-allowed">Đổi ID</button>
+                            </div>
+                        </div>`;
+                    const closeOv = () => ov.remove();
+                    ov.addEventListener('pointerdown', (ev) => { if (ev.target === ov) closeOv(); });
+                    document.body.appendChild(ov);
+                    byId('tfPvSubClose').onclick = closeOv;
+                    byId('tfPvSubUidCancel').onclick = closeOv;
+                    const inp = byId('tfPvSubUidInput');
+                    const saveBtn = byId('tfPvSubUidSave');
+                    const msgEl = byId('tfPvSubUidMsg');
+                    const syncBtn = () => {
+                        const v = (inp.value || '').trim().replace(/^@+/, '');
+                        saveBtn.disabled = !v || v.toLowerCase() === curU.toLowerCase();
+                    };
+                    inp.oninput = syncBtn;
+                    saveBtn.onclick = async () => {
+                        const nh = (inp.value || '').trim().replace(/^@+/, '');
+                        if (!nh || nh.toLowerCase() === curU.toLowerCase()) return;
+                        if (!window.confirm(`Đổi ID TikTok thành @${nh}? (TikTok giới hạn 30 ngày mới được đổi lại)`)) return;
+                        saveBtn.disabled = true;
+                        msgEl.className = 'text-[11px] font-bold text-cyan-300';
+                        msgEl.textContent = 'Đang đổi ID…';
+                        try {
+                            const ur = await apiCmd('utility_action', { kind: 'change_username', channel_id: chObj.id, new_username: nh }, 30);
+                            if (ur?.success) {
+                                const newHandle = String(ur.username || `@${nh}`);
+                                chObj.username = newHandle;
+                                msgEl.className = 'text-[11px] font-bold text-emerald-300';
+                                msgEl.textContent = `✅ Đã đổi thành ${newHandle}!`;
+                                toast(`Đã đổi ID TikTok thành ${newHandle}!`, 'success');
+                                refreshState(false);
+                                setTimeout(closeOv, 600);
+                            } else {
+                                msgEl.className = 'text-[11px] font-bold text-rose-400';
+                                msgEl.textContent = `❌ ${ur?.error || 'Đổi ID thất bại'}`;
+                                syncBtn();
+                            }
+                } catch (err) {
+                            msgEl.className = 'text-[11px] font-bold text-rose-400';
+                            msgEl.textContent = `❌ ${err.message}`;
+                            syncBtn();
+                        }
+                    };
+                };
+            });
+            mobileGrid.querySelectorAll('[data-tf-mob-yt-cfg]').forEach((ybtn) => {
+                ybtn.onclick = (e) => {
+                    e.stopPropagation();
+                    const cid = ybtn.getAttribute('data-tf-mob-yt-cfg');
+                    if (cid) openMobileYoutubeConfigModal(cid);
+                };
+            });
+            mobileGrid.querySelectorAll('[data-tf-mob-yt-start]').forEach((ybtn) => {
+                ybtn.onclick = async (e) => {
+                    e.stopPropagation();
+                    const cid = ybtn.getAttribute('data-tf-mob-yt-start');
+                    const chObj = rows.find((x) => x.id === cid);
+                    if (!cid || !chObj) return;
+                    const curPreset = String(chObj.youtube_render_preset || '').trim();
+                    if (chObj.youtube_auto_render_enabled && (!curPreset || curPreset.toLowerCase() === 'mặc định')) {
+                        openMobileYoutubeConfigModal(cid);
+                        return toast('Hãy chọn cấu hình render trước khi theo dõi.', 'warn');
+                    }
+                    try {
+                        await apiCmd('youtube_watch_start', { channel_id: cid });
+                        toast('Đã bật theo dõi YouTube 3s!', 'success');
+                        refreshState(false);
+                } catch (err) { toast(err.message, 'error'); }
+                };
+            });
+            mobileGrid.querySelectorAll('[data-tf-mob-yt-stop]').forEach((ybtn) => {
+                ybtn.onclick = async (e) => {
+                    e.stopPropagation();
+                    const cid = ybtn.getAttribute('data-tf-mob-yt-stop');
+                    if (!cid) return;
+                    try {
+                        await apiCmd('youtube_watch_stop', { channel_id: cid }).catch(() => {});
+                        await apiCmd('stop_channel', { channel_id: cid }).catch(() => {});
+                        toast('Đã dừng theo dõi YouTube.', 'warn');
+                        refreshState(false);
+                } catch (err) { toast(err.message, 'error'); }
+                };
+            });
+            mobileGrid.querySelectorAll('[data-tf-mob-card]').forEach((card) => {
+                card.onclick = (e) => {
+                    if (e.target.closest('button, input, label, a')) return;
+                    if (card._tfClickTimer) { clearTimeout(card._tfClickTimer); card._tfClickTimer = null; }
+                    const cid = card.getAttribute('data-tf-mob-card');
+                    const chObj = rows.find((x) => x.id === cid);
+                    card._tfClickTimer = setTimeout(() => {
+                        card._tfClickTimer = null;
+                        if (chObj) openContextChannelProfile(chObj);
+                    }, 280);
+                };
+                card.ondblclick = (e) => {
+                    if (e.target.closest('button, input, label, a')) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (card._tfClickTimer) { clearTimeout(card._tfClickTimer); card._tfClickTimer = null; }
+                    const cid = card.getAttribute('data-tf-mob-card');
+                    const chObj = rows.find((x) => x.id === cid);
+                    if (!chObj) return;
+                    if (!chObj.has_cookie) {
+                        toast('Kênh chưa có cookie để Check Post.', 'warn');
+                        return;
+                    }
+                    openCheckPostModal(cid).catch((err) => toast(err.message, 'error'));
+                };
+            });
+            mobileGrid.querySelectorAll('[data-tf-mob-chk]').forEach((chk) => {
+                chk.onchange = () => {
+                    const cid = chk.getAttribute('data-tf-mob-chk');
+                    if (chk.checked) selectedChannelIds.add(cid);
+                    else selectedChannelIds.delete(cid);
+                    syncSelectedRowsVisual();
+                };
+            });
+        } else {
         tbody.innerHTML = rows.map((ch, i) => {
             const rt = ch.runtime || {};
             const st = rt.status || 'idle';
             const running = ['uploading', 'queued', 'rendering', 'queued_render', 'stopping'].includes(st);
             const isBrowserOpen = openBrowserIds.has(ch.id);
+            const browserKey = JSON.stringify([tableAgentId, ch.id]);
+            const opening = openingBrowsers.get(browserKey);
+            if (opening && (isBrowserOpen || Date.now() >= opening.expires)) openingBrowsers.delete(browserKey);
+            const isBrowserOpening = openingBrowsers.has(browserKey);
             const selected = selectedChannelIds.has(ch.id);
             const s = ch.stats || {};
             const upToday = Number(ch.uploaded_today || 0);
             const limit = Number(ch.daily_upload_limit || 3);
             const doneToday = upToday >= limit;
+            const sc = merged ? buildStatsCells(ch) : null;
 
-            let statusPill = ch.login_completed || ch.has_cookie
-                ? `<span class="px-2.5 py-1 rounded-md bg-[#123624] border border-emerald-500/50 text-emerald-300 font-bold text-[10.5px] whitespace-nowrap">Đã đăng nhập</span>`
+            const isLoggedIn = Boolean(ch.login_completed || ch.has_cookie);
+            let statusPill = isLoggedIn
+                ? (merged && sc ? sc.statusCellHtml : `<span class="px-2.5 py-1 rounded-md bg-[#123624] border border-emerald-500/50 text-emerald-300 font-bold text-[10.5px] whitespace-nowrap">Đã đăng nhập</span>`)
                 : `<span class="px-2.5 py-1 rounded-md bg-[#2a2217] border border-amber-500/50 text-amber-300 font-bold text-[10.5px] whitespace-nowrap">Chưa đăng nhập</span>`;
             const login = snap.auto_login;
             const isLoggingIn = login?.running && (login.active_channel_id === ch.id
@@ -3004,20 +6563,41 @@
             if (isLoggingIn || running) {
                 const label = { uploading: 'Đang upload', queued: 'Chờ upload', rendering: 'Đang render', queued_render: 'Chờ render', stopping: 'Đang dừng' }[st];
                 statusPill = `<span class="px-2.5 py-1 rounded-md bg-cyan-950 border border-cyan-400/70 text-cyan-200 font-bold text-[10.5px] whitespace-nowrap">${isLoggingIn ? 'Đang đăng nhập' : label}</span>`;
-            } else if (isBrowserOpen) {
-                statusPill = `<span class="px-2.5 py-1 rounded-md bg-[#0f2e3a] border border-cyan-400/60 text-cyan-200 font-bold text-[10.5px] whitespace-nowrap">🌐 Đang mở Chrome</span>`;
+            } else if (isBrowserOpen && !ch.login_completed && !ch.has_cookie) {
+                statusPill = `<span class="px-2.5 py-1 rounded-md bg-[#0f2e3a] border border-cyan-400/60 text-cyan-200 font-bold text-[10.5px] whitespace-nowrap">🌐 Chờ đăng nhập</span>`;
             } else if (st === 'error') {
                 statusPill = `<span title="${esc(rt.message)}" class="px-2 py-0.5 rounded bg-rose-950 border border-rose-500/60 text-rose-300 font-bold text-[10px] whitespace-nowrap">Lỗi</span>`;
             }
 
+            const proxiesListT = snap.proxies || [];
+            const useProxyRouteT = proxiesListT.length > 0;
             let routeEdit = channelRouteEdits.get(ch.id);
-            if (routeEdit && !routeEdit.saving && (ch.pia_region === routeEdit.region || Date.now() >= routeEdit.expires)) {
+            if (routeEdit && !routeEdit.saving && ((useProxyRouteT ? (ch.proxy_id || '') === routeEdit.region : ch.pia_region === routeEdit.region) || Date.now() >= routeEdit.expires)) {
                 channelRouteEdits.delete(ch.id);
                 routeEdit = null;
             }
-            const route = routeEdit?.region || ch.pia_region || 'none';
-            const routeFlag = regionFlagImg(route, 'w-4 h-3');
-            const routeLbl = routeEdit?.saving ? 'Đang lưu…' : (REGION_LABELS[route] || regions.find((r) => r.id === route)?.label || route);
+            let route = 'none';
+            let routeFlag = '';
+            let routeLbl = '';
+            if (useProxyRouteT) {
+                const pidVal = routeEdit ? routeEdit.region : String(ch.proxy_id || '');
+                const pxObj = proxiesListT.find((x) => String(x.id) === pidVal) || null;
+                route = pidVal;
+                const pCcT = pxObj ? (() => {
+                    const c = String(pxObj.country || '').trim().toLowerCase();
+                    if (c === 'uk') return 'gb';
+                    if (c && c.length === 2) return c;
+                    const m = String(pxObj.username || '').toLowerCase().match(/cr\.([a-z]{2})/);
+                    return m ? (m[1] === 'uk' ? 'gb' : m[1]) : 'none';
+                })() : 'none';
+                routeFlag = pxObj ? regionFlagImg(pCcT, 'w-4 h-3') : '<span class="text-[10px]">⛔</span>';
+                const pNmT = pxObj ? (String(pxObj.name || '').replace(/^DataImpulse\s*[·•-]\s*/i, '').trim() || (pxObj.country ? `${pxObj.country}${pxObj.region ? ' - ' + pxObj.region : ''}` : `${pxObj.host}:${pxObj.port}`)) : 'Không Proxy';
+                routeLbl = routeEdit?.saving ? 'Đang lưu…' : pNmT;
+            } else {
+                route = routeEdit?.region || ch.pia_region || 'none';
+                routeFlag = regionFlagImg(route, 'w-4 h-3');
+                routeLbl = routeEdit?.saving ? 'Đang lưu…' : (REGION_LABELS[route] || regions.find((r) => r.id === route)?.label || route);
+            }
             const piaStatus = rt.pia_prepare_status;
             const piaStatusLabel = { preparing: 'Đang xin IP', ready: 'Đã có IP', waiting: 'PIA chưa cấp IP', deferred: 'Áp dụng lượt sau' }[piaStatus];
             const todayPill = ch.upload_folder_all
@@ -3033,26 +6613,32 @@
                     <td class="text-center">
                         <div class="inline-flex flex-col items-center">
                             <div class="leading-tight whitespace-nowrap">
-                                <span data-tf-copy="${esc(ch.display_name || ch.username)}" data-tf-copy-label="Tên kênh" title="Click để copy: ${esc(ch.display_name || ch.username)}" class="tf-copy-chip font-bold text-[#fbbf24] text-[11.5px]">${esc(ch.display_name || ch.username)}</span>
-                                <span data-tf-copy="${esc(ch.username)}" data-tf-copy-label="User" title="Click để copy: ${esc(ch.username)}" class="tf-copy-chip text-[10.5px] text-sky-300 ml-0.5">${esc(ch.username)}</span>
+                                <span data-tf-copy="${esc(ch.display_name || ch.username)}" data-tf-copy-label="Tên kênh" class="tf-copy-chip font-bold text-[#fbbf24] text-[11.5px]">${esc(ch.display_name || ch.username)}</span>
+                                <span data-tf-copy="${esc(String(ch.username || '').replace(/^@+/, ''))}" data-tf-copy-label="User" class="tf-copy-chip text-[10.5px] text-sky-300 ml-0.5">${esc(ch.username)}</span>
                             </div>
-                            <input type="text" data-tf-folder-input="${esc(ch.id)}" autocomplete="off" spellcheck="false" value="${esc(ch.folder || '')}" placeholder="Dán đường dẫn folder upload..." onclick="event.stopPropagation()" ondblclick="event.stopPropagation()" style="width:${maxFolderCh}ch;" class="tf-folder-input mt-0.5 text-center" />
+                            <input type="text" data-tf-folder-input="${esc(ch.id)}" autocomplete="off" spellcheck="false" value="${esc(folderValueOf(ch))}" placeholder="Dán đường dẫn folder upload..." onclick="event.stopPropagation()" ondblclick="event.stopPropagation()" style="width:${maxFolderCh}ch;" class="tf-folder-input mt-0.5 text-center" />
                         </div>
                     </td>
-                    <td class="text-center text-slate-300 text-[11px] max-w-[175px]">
+                    <td class="text-center text-slate-300 text-[11px] max-w-[140px]">
                         ${renderEmailCellHtml(ch)}
                     </td>
                     <td class="text-center">${statusPill}</td>
                     <td class="text-center" onclick="event.stopPropagation()">
-                        <button type="button" data-tf-route-btn="${esc(ch.id)}" data-region="${esc(route)}" ${routeEdit?.saving ? 'disabled' : ''} class="inline-flex items-center justify-between gap-2 rounded-lg bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 px-2.5 py-1 text-[11px] font-semibold text-sky-100 transition cursor-pointer min-w-[140px]">
-                            <span class="inline-flex items-center gap-1.5 min-w-0">
+                        <button type="button" data-tf-route-btn="${esc(ch.id)}" data-region="${esc(route)}" ${routeEdit?.saving ? 'disabled' : ''} class="relative inline-flex items-center justify-center w-[122px] pl-2 pr-5 py-1 rounded-lg bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 text-[11px] font-semibold text-sky-100 transition cursor-pointer">
+                            <span class="inline-flex items-center justify-center gap-1 max-w-full min-w-0">
                                 <span data-tf-route-flag="${esc(ch.id)}" class="inline-flex items-center shrink-0">${routeFlag}</span>
                                 <span data-tf-route-lbl="${esc(ch.id)}" class="truncate">${esc(routeLbl)}</span>
                             </span>
-                            <i class="fa-solid fa-chevron-down text-[9px] text-sky-300 shrink-0"></i>
+                            <i class="fa-solid fa-chevron-down text-[9px] text-sky-300 pointer-events-none" style="position:absolute;right:8px;top:50%;transform:translateY(-50%)"></i>
                         </button>
                         ${piaStatusLabel ? `<div class="mt-1 text-[10px] ${piaStatus === 'ready' ? 'text-emerald-300' : 'text-amber-300'}" title="${esc(rt.pia_prepare_message || '')}">${piaStatusLabel}</div>` : ''}
                     </td>
+                    <td class="text-center">${(() => {
+                        const cc = String(ch.monetize?.country || '').trim().toUpperCase();
+                        return (cc && cc !== '—')
+                            ? `<div class="inline-flex flex-col items-center justify-center leading-none"><div class="h-3.5 flex items-center justify-center">${regionFlagImg(cc, 'w-4 h-3', '')}</div><div class="text-[10px] font-bold text-slate-200 mt-0.5">${esc(cc)}</div></div>`
+                            : '—';
+                    })()}</td>
                     <td class="text-center text-slate-200 font-semibold">${s.scanned ? fmtNum(s.followers) : '—'}</td>
                     <td class="text-center text-slate-200 font-semibold">${s.scanned ? fmtNum(s.views_30d) : '—'}</td>
                     <td class="text-center text-slate-200 font-semibold">${s.scanned ? fmtNum(s.total_views) : '—'}</td>
@@ -3060,6 +6646,9 @@
                     <td class="text-center text-slate-200 font-semibold">${s.scanned ? fmtNum(s.total_videos) : '—'}</td>
                     <td title="${esc(ch.resolved_upload_folder || (ch.folder_exists && ch.pending_videos === 0 ? 'Kênh chưa có thư mục video được gán' : ''))}" class="text-center font-extrabold ${ch.pending_videos > 0 ? 'text-amber-300' : 'text-slate-400'}">${ch.pending_videos}</td>
                     <td class="text-center">${todayPill}</td>
+                    <td class="text-center" onclick="event.stopPropagation()">
+                        <button type="button" data-tf-notices="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="Xem thông báo hệ thống TikTok" class="h-7 px-2.5 rounded-md bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] hover:brightness-110 border border-sky-300/60 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shadow-sm transition"><i class="fa-regular fa-bell text-amber-300 text-[10.5px]"></i><span>Xem</span></button>
+                    </td>
                     <td class="text-center whitespace-nowrap" onclick="event.stopPropagation()">
                         <div class="tf-row-actions inline-flex items-center gap-1">
                             ${running
@@ -3067,10 +6656,21 @@
                                 : `<button type="button" data-tf-play="${esc(ch.id)}" title="Chạy upload kênh này" class="w-7 h-7 rounded-md bg-gradient-to-br from-[#f97316] to-[#ea580c] hover:brightness-110 text-white font-bold text-xs flex items-center justify-center">▶</button>`}
                             ${isBrowserOpen
                                 ? `<button type="button" data-tf-close="${esc(ch.id)}" title="Đóng cửa sổ Orbita 146 đang mở" class="h-7 px-2 rounded-md bg-gradient-to-br from-[#059669] to-[#047857] hover:brightness-110 text-white font-extrabold text-[11px]">Đóng</button>`
-                                : `<button type="button" data-tf-open="${esc(ch.id)}" title="Mở Orbita 146 của kênh" class="h-7 px-2 rounded-md bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] hover:brightness-110 text-white font-extrabold text-[11px]">Mở</button>`}
+                                : `<button type="button" data-tf-open="${esc(ch.id)}" ${isBrowserOpening ? 'disabled aria-busy="true"' : ''} title="Mở Orbita 146 của kênh" class="h-7 px-2 rounded-md bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] enabled:hover:brightness-110 disabled:cursor-wait text-white font-extrabold text-[11px]">${isBrowserOpening ? 'Đang mở…' : 'Mở'}</button>`}
                             <button type="button" data-tf-del="${esc(ch.id)}" title="Xóa kênh" class="w-7 h-7 rounded-md bg-gradient-to-br from-[#e11d48] to-[#be123c] hover:brightness-110 text-white font-bold text-xs flex items-center justify-center">🗑</button>
                         </div>
                     </td>
+                    ${merged && sc ? `
+                        <td class="tf-dash-merged-td text-center min-w-[78px]">${sc.violHtml}</td>
+                        <td class="tf-dash-merged-td text-center min-w-[72px] ${sc.earnedCls}">${esc(sc.earnedText)}</td>
+                        <td class="tf-dash-merged-td text-center min-w-[62px] text-orange-400 font-semibold">${esc(sc.rpmText)}</td>
+                        <td class="tf-dash-merged-td text-center min-w-[76px] ${sc.balCls}">${esc(sc.balText)}</td>
+                        <td class="tf-dash-merged-td text-center min-w-[104px]">${sc.xmdtHtml}</td>
+                        <td class="tf-dash-merged-td text-center min-w-[135px]">${sc.noteHtml}</td>
+                        <td class="tf-dash-merged-td text-center w-[80px] min-w-[80px] max-w-[80px] break-words">${sc.appealHtml}</td>
+                        <td class="tf-dash-merged-td text-center min-w-[105px]">${sc.reapplyHtml}</td>
+                        <td class="tf-dash-merged-td text-center min-w-[104px]">${sc.paypalHtml}</td>
+                    ` : ''}
                 </tr>
             `;
         }).join('');
@@ -3079,33 +6679,49 @@
         wireCopyChips(tbody);
         wireMailCodeActions(tbody);
         wireMultiSelectRows(tbody, 'data-tf-row', rows.map((r) => r.id));
-        tbody.querySelectorAll('[data-tf-play]').forEach((b) => {
+        if (merged) {
+            wireStatsActionButtons(tbody);
+            syncMergedDashColWidths();
+        }
+        }
+        activeRoot.querySelectorAll('[data-tf-play]').forEach((b) => {
             b.onclick = () => runStartChannels([b.getAttribute('data-tf-play')]);
         });
-        tbody.querySelectorAll('[data-tf-stop]').forEach((b) => {
+        activeRoot.querySelectorAll('[data-tf-notices]').forEach((b) => {
+            b.onclick = () => renderSystemNoticesModal(b.getAttribute('data-tf-notices')).catch((e) => toast(e.message, 'error'));
+        });
+        activeRoot.querySelectorAll('[data-tf-stop]').forEach((b) => {
             b.onclick = async () => {
-                try { await apiCmd('stop_channel', { channel_id: b.getAttribute('data-tf-stop') }); toast('Đã dừng kênh.', 'warn'); refreshState(false); }
+                const cid = b.getAttribute('data-tf-stop');
+                optimisticStartingChannels.delete(cid);
+                try { await apiCmd('stop_channel', { channel_id: cid }); toast('Đã dừng kênh.', 'warn'); refreshState(false); }
                 catch (e) { toast(e.message, 'error'); }
             };
         });
-        tbody.querySelectorAll('[data-tf-open]').forEach((b) => {
+        activeRoot.querySelectorAll('[data-tf-open]').forEach((b) => {
             b.onclick = async () => {
                 const cid = b.getAttribute('data-tf-open');
-                b.disabled = true;
-                b.textContent = 'Mở…';
+                const key = JSON.stringify([tableAgentId, cid]);
+                if (openingBrowsers.has(key)) return;
+                const opening = { expires: Infinity };
+                openingBrowsers.set(key, opening);
+                renderAll();
                 try {
+                    const chObj = rows.find((x) => x.id === cid) || {};
+                    const openTarget = (chObj.login_completed || chObj.has_cookie) ? 'https://www.tiktok.com/' : 'https://www.tiktok.com/login';
                     toast('Đang mở cửa sổ Orbita 146 trên máy chủ…', 'info');
-                    await apiCmd('open_browser', { channel_id: cid, target_url: 'https://www.tiktok.com/' }, 45);
+                    await apiCmd('open_browser', { channel_id: cid, target_url: openTarget }, 90, tableAgentId);
+                    opening.expires = Date.now() + 20000;
                     toast('Đã mở Orbita 146!', 'success');
                     await refreshState(false);
                 } catch (e) {
-                    b.disabled = false;
-                    b.textContent = 'Mở';
+                    if (openingBrowsers.get(key) === opening) openingBrowsers.delete(key);
+                    renderAll();
                     toast(e.message, 'error');
                 }
             };
         });
-        tbody.querySelectorAll('[data-tf-close]').forEach((b) => {
+        activeRoot.querySelectorAll('[data-tf-close]').forEach((b) => {
             b.onclick = async () => {
                 const cid = b.getAttribute('data-tf-close');
                 b.disabled = true;
@@ -3121,7 +6737,7 @@
                 }
             };
         });
-        tbody.querySelectorAll('[data-tf-del]').forEach((b) => {
+        activeRoot.querySelectorAll('[data-tf-del]').forEach((b) => {
             b.onclick = async () => {
                 const cid = b.getAttribute('data-tf-del');
                 if (!confirm('Xóa tài khoản này khỏi danh sách?')) return;
@@ -3129,58 +6745,97 @@
                 catch (e) { toast(e.message, 'error'); }
             };
         });
-        tbody.querySelectorAll('[data-tf-route-btn]').forEach((btn) => {
+        activeRoot.querySelectorAll('[data-tf-route-btn]').forEach((btn) => {
             btn.onclick = (e) => {
                 e.stopPropagation();
                 const cid = btn.getAttribute('data-tf-route-btn');
                 const selectedRoutes = rows.filter((ch) => selectedChannelIds.has(ch.id)).map((ch) => ch.id);
-                const targetIds = selectedRoutes.length > 1 ? selectedRoutes : [cid];
-                const curReg = btn.getAttribute('data-region') || 'none';
-                const html = regions.map((r) => {
-                    const active = r.id === curReg;
-                    const lbl = REGION_LABELS[r.id] || r.label;
-                    const fl = regionFlagImg(r.id, 'w-4 h-3');
-                    return `<button type="button" data-tf-pick-reg="${esc(r.id)}" class="tf-util-item ${active ? 'active' : ''}">${fl}<span>${esc(lbl)}</span></button>`;
-                }).join('');
-                openCustomDropdown(btn, html, { align: 'center', minWidth: 165, key: 'route:' + cid });
+                const targetIds = (selectedRoutes.length > 1 && selectedChannelIds.has(cid)) ? selectedRoutes : [cid];
+                const curVal = btn.getAttribute('data-region') || '';
+                const isMobDrop = dashViewMode === 'mobile';
+                const proxiesList = snap.proxies || [];
+                const useProxyRoute = proxiesList.length > 0;
+                const mobCls = isMobDrop ? '!h-[22px] !py-0 !px-2 !text-[10px] !gap-1.5 !min-h-0 leading-none' : '';
+                let html = '';
+                if (useProxyRoute) {
+                    const pName = (p) => String(p.name || '').replace(/^DataImpulse\s*[·•-]\s*/i, '').trim() || (p.country ? `${p.country}${p.region ? ' - ' + p.region : ''}` : `${p.host}:${p.port}`);
+                    const pCc = (p) => {
+                        const c = String(p.country || '').trim().toLowerCase();
+                        if (c === 'uk') return 'gb';
+                        if (c && c.length === 2) return c;
+                        const m = String(p.username || '').toLowerCase().match(/cr\.([a-z]{2})/);
+                        return m ? (m[1] === 'uk' ? 'gb' : m[1]) : 'none';
+                    };
+                    html = `<button type="button" data-tf-pick-reg="" class="tf-util-item ${mobCls} ${!curVal ? 'active' : ''}"><span>⛔</span><span class="truncate">Không dùng Proxy</span></button>`
+                        + proxiesList.map((p) => {
+                            const active = String(p.id) === curVal;
+                            const fl = regionFlagImg(pCc(p), isMobDrop ? 'w-3 h-2 shrink-0' : 'w-4 h-3');
+                            return `<button type="button" data-tf-pick-reg="${esc(p.id)}" class="tf-util-item ${mobCls} ${active ? 'active' : ''}">${fl}<span class="truncate">${esc(pName(p))}</span></button>`;
+                        }).join('');
+                } else {
+                    html = regions.map((r) => {
+                        const active = r.id === (curVal || 'none');
+                        const lbl = REGION_LABELS[r.id] || r.label;
+                        const fl = regionFlagImg(r.id, isMobDrop ? 'w-3 h-2 shrink-0' : 'w-4 h-3');
+                        return `<button type="button" data-tf-pick-reg="${esc(r.id)}" class="tf-util-item ${mobCls} ${active ? 'active' : ''}">${fl}<span class="truncate">${esc(lbl)}</span></button>`;
+                    }).join('');
+                }
+                openCustomDropdown(btn, html, {
+                    align: 'center',
+                    minWidth: isMobDrop ? 132 : 165,
+                    key: 'route:' + cid,
+                    compact: isMobDrop,
+                    centerEl: isMobDrop ? btn.closest('[data-tf-mob-card]') : null,
+                });
                 byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-pick-reg]').forEach((opt) => {
                     opt.onclick = async (ev) => {
                         ev.stopPropagation();
-                        const newReg = opt.getAttribute('data-tf-pick-reg');
+                        const newVal = opt.getAttribute('data-tf-pick-reg') || '';
                         closeFloatingMenus();
                         if (!tableAgentId || tableAgentId !== selectedAgentId || tableAgentId !== latestState?.selected_agent_id) {
                             toast('Đã chuyển máy. Hãy chọn lại proxy trên bảng hiện tại.', 'warn');
                             return;
                         }
                         if (targetIds.some((id) => channelRouteEdits.get(id)?.saving)) {
-                            toast('Đang lưu server PIA cho các kênh đã chọn.', 'warn');
+                            toast('Đang lưu proxy cho các kênh đã chọn.', 'warn');
                             return;
                         }
                         const edits = targetIds.map((id) => {
-                            const edit = { region: newReg, saving: true };
+                            const edit = { region: newVal, saving: true };
                             channelRouteEdits.set(id, edit);
                             return [id, edit];
                         });
                         renderAll();
-                        const results = await Promise.allSettled(edits.map(async ([id, edit]) => {
+                        if (useProxyRoute) {
                             try {
-                                const result = await apiCmd('set_channel_route', { channel_id: id, pia_region: newReg }, undefined, tableAgentId);
-                                edit.saving = false;
-                                edit.expires = Date.now() + 15000;
-                                return result;
-                            } catch (err) {
-                                if (channelRouteEdits.get(id) === edit) channelRouteEdits.delete(id);
-                                throw err;
+                                await apiCmd('assign_proxy_bulk', { channel_ids: targetIds, proxy_id: newVal }, undefined, tableAgentId);
+                                edits.forEach(([, edit]) => { edit.saving = false; edit.expires = Date.now() + 15000; });
+                                toast(newVal ? `Đã đổi Proxy cho ${targetIds.length} kênh.` : `Đã gỡ Proxy cho ${targetIds.length} kênh.`, 'success');
+                } catch (err) {
+                                edits.forEach(([id, edit]) => { if (channelRouteEdits.get(id) === edit) channelRouteEdits.delete(id); });
+                                toast(err?.message || 'Lỗi khi lưu Proxy.', 'error');
                             }
-                        }));
-                        if (tableAgentId !== selectedAgentId) return;
-                        const updated = results.filter((result) => result.status === 'fulfilled').length;
-                        const failure = results.find((result) => result.status === 'rejected');
-                        if (failure) {
-                            toast(`Đã cập nhật ${updated}/${targetIds.length} kênh. ${failure.reason?.message || 'Lỗi khi lưu server PIA.'}`, 'error');
                         } else {
-                            const requesting = results.filter((result) => result.value?.pia_prepare_status === 'preparing').length;
-                            toast(`Đã lưu vùng PIA cho ${updated} kênh.${requesting ? ` Đang xin IP cho ${requesting} kênh.` : ''}`, 'success');
+                            const results = await Promise.allSettled(edits.map(async ([id, edit]) => {
+                                try {
+                                    const result = await apiCmd('set_channel_route', { channel_id: id, pia_region: newVal }, undefined, tableAgentId);
+                                    edit.saving = false;
+                                    edit.expires = Date.now() + 15000;
+                                    return result;
+                } catch (err) {
+                                    if (channelRouteEdits.get(id) === edit) channelRouteEdits.delete(id);
+                                    throw err;
+                                }
+                            }));
+                            if (tableAgentId !== selectedAgentId) return;
+                            const updated = results.filter((result) => result.status === 'fulfilled').length;
+                            const failure = results.find((result) => result.status === 'rejected');
+                            if (failure) {
+                                toast(`Đã cập nhật ${updated}/${targetIds.length} kênh. ${failure.reason?.message || 'Lỗi khi lưu server PIA.'}`, 'error');
+                            } else {
+                                const requesting = results.filter((result) => result.value?.pia_prepare_status === 'preparing').length;
+                                toast(`Đã lưu vùng PIA cho ${updated} kênh.${requesting ? ` Đang xin IP cho ${requesting} kênh.` : ''}`, 'success');
+                            }
                         }
                         renderAll();
                         refreshState();
@@ -3188,221 +6843,256 @@
                 });
             };
         });
-        tbody.querySelectorAll('[data-tf-folder-input]').forEach((inp) => {
+        activeRoot.querySelectorAll('[data-tf-folder-input]').forEach((inp) => {
             const cid = inp.getAttribute('data-tf-folder-input');
             const ch = rows.find((x) => x.id === cid);
             if (!ch) return;
             inp.onkeydown = (e) => {
                 if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
             };
+            if (dashViewMode === 'mobile') {
+                inp.onpaste = () => {
+                    setTimeout(() => {
+                        if (isYoutubeLink(inp.value.trim())) inp.blur();
+                    }, 30);
+                };
+            }
             inp.onchange = async () => {
                 const newPath = inp.value.trim();
+                if (dashViewMode === 'mobile' && isYoutubeLink(newPath)) {
+                    const normUrl = normalizeYoutubeLink(newPath);
+                    const prevYt = String(ch.youtube_watch_url || '');
+                    ch.youtube_watch_url = normUrl;
+                    inp.value = normUrl;
+                    try {
+                        const res = await apiCmd('update_youtube_row', { channel_id: ch.id, youtube_watch_url: normUrl });
+                        const liveChNow = (latestState?.snapshot?.channels || []).find((x) => x.id === ch.id);
+                        if (liveChNow) liveChNow.youtube_watch_url = normUrl;
+                        if (res?.restarted) toast('Đã đổi link YouTube & tự khởi động lại theo dõi.', 'success');
+                        else if (res?.restart_error) toast(`Đã lưu link mới nhưng chưa khởi động lại được: ${res.restart_error}`, 'warn');
+                        else toast('Đã chuyển sang chế độ theo dõi YouTube.', 'success');
+                        refreshState(false);
+                        openMobileYoutubeConfigModal(ch.id, normUrl);
+                } catch (err) {
+                        ch.youtube_watch_url = prevYt;
+                        inp.value = prevYt || folderValueOf(ch);
+                        toast(err.message, 'error');
+                    }
+                    return;
+                }
+                if (dashViewMode === 'mobile' && !newPath && String(ch.youtube_watch_url || '').trim()) {
+                    const prevYt = String(ch.youtube_watch_url || '');
+                    ch.youtube_watch_url = '';
+                    try {
+                        await apiCmd('update_youtube_row', { channel_id: ch.id, youtube_watch_url: '' });
+                        toast('Đã gỡ link YouTube — chuyển về chế độ Folder upload.', 'info');
+                        refreshState(false);
+                } catch (err) {
+                        ch.youtube_watch_url = prevYt;
+                        inp.value = prevYt;
+                        toast(err.message, 'error');
+                    }
+                    return;
+                }
+                if (dashViewMode === 'mobile' && String(ch.youtube_watch_url || '').trim()) {
+                    ch.youtube_watch_url = '';
+                    apiCmd('update_youtube_row', { channel_id: ch.id, youtube_watch_url: '' }).catch(() => {});
+                }
+                const prevPath = String(ch.folder || '');
+                const edit = { folder: newPath, saving: true, expires: Infinity };
+                channelFolderEdits.set(ch.id, edit);
+                ch.folder = newPath;
                 try {
                     await apiCmd('save_channel', { id: ch.id, username: ch.username, folder: newPath });
-                    ch.folder = newPath;
+                    if (channelFolderEdits.get(ch.id) === edit) {
+                        edit.saving = false;
+                        edit.expires = Date.now() + 15000;
+                    }
                     toast(newPath ? `Đã lưu folder upload: ${newPath}` : 'Đã xóa đường dẫn folder upload.', 'success');
                     refreshState(false);
-                } catch (err) { toast(err.message, 'error'); }
+                } catch (err) {
+                    if (channelFolderEdits.get(ch.id) === edit) channelFolderEdits.delete(ch.id);
+                    ch.folder = prevPath;
+                    inp.value = prevPath;
+                    toast(err.message, 'error');
+                }
             };
         });
     }
 
     const PAYOUT_SETUP_URL = 'https://www.tiktok.com/reward-onboarding?wallet_type=MONTHLY_EARNING&click_entrance=monthly_earnings_payout_setup';
 
-    function renderStatsTable(snap, rows) {
-        const tbody = byId('tfStatsTbody');
-        if (!tbody) return;
-        if (dragSelectCtx && dragSelectCtx.tbody === tbody) return;
-        if (!rows.length) {
-            tbody.innerHTML = `<tr><td colspan="17" class="p-8 text-center text-slate-400">Không có kênh nào.</td></tr>`;
-            return;
+    function buildStatsCells(ch) {
+        const s = ch.stats || {};
+        const mc = ch.monetize || {};
+
+        // 1. Trạng thái BKT (1:1 Desktop App)
+        const bktText = String(mc.bkt_status || '').trim() || 'Chưa check';
+        const bktState = String(mc.bkt_state || '').trim() || (mc.bkt_status ? 'warning' : 'unchecked');
+        const bktTip = esc(mc.bkt_tooltip || bktText);
+        const bktLinesHtml = esc(bktText).replace(/\n/g, '<br>');
+        let statusCellHtml = '';
+        if (bktState === 'ready_to_apply') {
+            statusCellHtml = `
+                <div class="inline-flex flex-col items-center gap-0.5" title="${bktTip}">
+                    <span class="px-2 py-0.5 rounded border border-emerald-500/60 bg-[#0d3324] text-emerald-300 text-[10px] font-bold leading-tight whitespace-nowrap">Đủ điều kiện</span>
+                    <button type="button" data-tf-st-apply="${esc(ch.id)}" onclick="event.stopPropagation()" class="px-2.5 py-0.5 rounded bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 border border-emerald-200/70 text-white text-[10.5px] font-extrabold leading-tight shadow-sm whitespace-nowrap cursor-pointer">Bật kiếm tiền</button>
+                </div>`;
+        } else if (bktState === 'ready') {
+            statusCellHtml = `<span title="${bktTip}" class="inline-block px-2.5 py-1 rounded-md border border-emerald-500/70 bg-[#0e3826] text-emerald-300 text-[11px] font-bold leading-tight whitespace-nowrap">${bktLinesHtml}</span>`;
+        } else if (bktState === 'apply_pending') {
+            statusCellHtml = `<span title="${bktTip}" class="inline-block px-2.5 py-1 rounded-md border border-sky-400/70 bg-[#0f2b4a] text-sky-200 text-[11px] font-bold leading-tight">${bktLinesHtml}</span>`;
+        } else if (bktState === 'error') {
+            statusCellHtml = `<span title="${bktTip}" class="inline-block px-2.5 py-1 rounded-md border border-rose-500/70 bg-[#3c1522] text-rose-300 text-[11px] font-bold leading-tight">${bktLinesHtml}</span>`;
+        } else if (bktState === 'warning') {
+            statusCellHtml = `<span title="${bktTip}" class="inline-block px-2.5 py-1 rounded-md border border-amber-500/70 bg-[#3d2509] text-amber-200 text-[11px] font-bold leading-tight">${bktLinesHtml}</span>`;
+        } else {
+            statusCellHtml = `<span title="Chưa có dữ liệu Check BKT" class="inline-block px-2.5 py-1 rounded-md border border-slate-600/70 bg-slate-800/70 text-slate-300 text-[11px] font-semibold leading-tight">Chưa check</span>`;
         }
-        tbody.innerHTML = rows.map((ch, i) => {
-            const s = ch.stats || {};
-            const mc = ch.monetize || {};
-            const selected = selectedChannelIds.has(ch.id);
 
-            // 1. Trạng thái BKT (1:1 Desktop App)
-            const bktText = String(mc.bkt_status || '').trim() || 'Chưa check';
-            const bktState = String(mc.bkt_state || '').trim() || (mc.bkt_status ? 'warning' : 'unchecked');
-            const bktTip = esc(mc.bkt_tooltip || bktText);
-            const bktLinesHtml = esc(bktText).replace(/\n/g, '<br>');
-            let statusCellHtml = '';
-            if (bktState === 'ready_to_apply') {
-                statusCellHtml = `
-                    <div class="inline-flex flex-col items-center gap-0.5" title="${bktTip}">
-                        <span class="px-2 py-0.5 rounded border border-emerald-500/60 bg-[#0d3324] text-emerald-300 text-[10px] font-bold leading-tight whitespace-nowrap">Đủ điều kiện</span>
-                        <button type="button" data-tf-st-apply="${esc(ch.id)}" onclick="event.stopPropagation()" class="px-2.5 py-0.5 rounded bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 border border-emerald-200/70 text-white text-[10.5px] font-extrabold leading-tight shadow-sm whitespace-nowrap cursor-pointer">Bật kiếm tiền</button>
-                    </div>`;
-            } else if (bktState === 'ready') {
-                statusCellHtml = `<span title="${bktTip}" class="inline-block px-2.5 py-1 rounded-md border border-emerald-500/70 bg-[#0e3826] text-emerald-300 text-[11px] font-bold leading-tight whitespace-nowrap">${bktLinesHtml}</span>`;
-            } else if (bktState === 'apply_pending') {
-                statusCellHtml = `<span title="${bktTip}" class="inline-block px-2.5 py-1 rounded-md border border-sky-400/70 bg-[#0f2b4a] text-sky-200 text-[11px] font-bold leading-tight">${bktLinesHtml}</span>`;
-            } else if (bktState === 'error') {
-                statusCellHtml = `<span title="${bktTip}" class="inline-block px-2.5 py-1 rounded-md border border-rose-500/70 bg-[#3c1522] text-rose-300 text-[11px] font-bold leading-tight">${bktLinesHtml}</span>`;
-            } else if (bktState === 'warning') {
-                statusCellHtml = `<span title="${bktTip}" class="inline-block px-2.5 py-1 rounded-md border border-amber-500/70 bg-[#3d2509] text-amber-200 text-[11px] font-bold leading-tight">${bktLinesHtml}</span>`;
-            } else {
-                statusCellHtml = `<span title="Chưa có dữ liệu Check BKT" class="inline-block px-2.5 py-1 rounded-md border border-slate-600/70 bg-slate-800/70 text-slate-300 text-[11px] font-semibold leading-tight">Chưa check</span>`;
-            }
+        // 2. Vi phạm (đồng bộ kích thước & khoảng cách với cột XMDT)
+        let violHtml = '—';
+        const violNum = Number(s.violations || 0);
+        if (mc.has_violation || violNum > 0) {
+            const violLabel = (mc.violation_text && !['—', '0', '0 gậy', 'Không'].includes(String(mc.violation_text).trim()))
+                ? String(mc.violation_text).trim()
+                : `${violNum} gậy`;
+            violHtml = `
+                <div class="inline-flex flex-col items-center justify-center" style="row-gap:4px!important">
+                    <span class="text-[12px] font-semibold text-rose-400 leading-none whitespace-nowrap">${esc(violLabel)}</span>
+                    <button type="button" data-tf-st-appeal="${esc(ch.id)}" onclick="event.stopPropagation()" class="px-2.5 py-0.5 rounded-md bg-rose-600 hover:bg-rose-500 border border-rose-300/60 text-white text-[10.5px] font-bold leading-tight shadow-sm cursor-pointer whitespace-nowrap">Xem/Kháng</button>
+                </div>`;
+        } else if (mc.violation_text && mc.violation_text !== '—') {
+            violHtml = `<span class="text-emerald-300 font-semibold">${esc(mc.violation_text)}</span>`;
+        } else if (s.scanned) {
+            violHtml = `<span class="text-emerald-300 font-semibold">0</span>`;
+        }
 
-            // 2. Vi phạm
-            let violHtml = '—';
-            if (mc.has_violation) {
-                violHtml = `
-                    <div class="inline-flex flex-col items-center gap-0.5">
-                        <span class="text-rose-400 font-bold text-[11px] leading-tight">${esc(mc.violation_text || `${s.violations} gậy`)}</span>
-                        <button type="button" data-tf-st-appeal="${esc(ch.id)}" onclick="event.stopPropagation()" class="px-2 py-0.5 rounded bg-rose-700 hover:bg-rose-600 border border-rose-400/60 text-white text-[10px] font-bold leading-tight cursor-pointer">Xem/Kháng</button>
-                    </div>`;
-            } else if (mc.violation_text && mc.violation_text !== '—') {
-                violHtml = `<span class="text-emerald-300 font-semibold">${esc(mc.violation_text)}</span>`;
-            } else if (s.scanned) {
-                violHtml = s.violations > 0
-                    ? `<span class="text-rose-400 font-bold">${s.violations} gậy</span>`
-                    : `<span class="text-emerald-300 font-semibold">0</span>`;
-            }
+        // 3. View 30d
+        const savedViews = s.scanned ? Number(s.views_30d || 0) : null;
+        const bktViews = mc.views_30d == null ? null : Number(mc.views_30d);
+        const v30Val = savedViews ?? bktViews;
+        const v30Html = v30Val != null
+            ? `<span class="${v30Val >= 100000 ? 'text-emerald-300 font-bold' : 'text-slate-100 font-semibold'}" title="${fmtNum(v30Val)} / 100,000 view 30 ngày">${fmtNum(v30Val)}</span>`
+            : '—';
 
-            // 3. View 30d
-            const savedViews = s.scanned ? Number(s.views_30d || 0) : null;
-            const bktViews = mc.views_30d == null ? null : Number(mc.views_30d);
-            const v30Val = savedViews ?? bktViews;
-            const v30Html = v30Val != null
-                ? `<span class="${v30Val >= 100000 ? 'text-emerald-300 font-bold' : 'text-slate-100 font-semibold'}" title="${fmtNum(v30Val)} / 100,000 view 30 ngày">${fmtNum(v30Val)}</span>`
-                : '—';
+        // 4. $Earned / $Balance / RPM
+        const earnedText = mc.earned_text || '—';
+        const earnedCls = (mc.earned != null && Number(mc.earned) > 0) ? 'text-emerald-300 font-bold' : 'text-amber-300 font-semibold';
+        const balText = mc.balance_text || '—';
+        const balCls = (Number(mc.balance || 0) > 0) ? 'text-emerald-300 font-bold' : 'text-amber-300 font-bold';
+        const rpmText = mc.rpm || '—';
 
-            // 4. $Earned / $Balance / RPM
-            const earnedText = mc.earned_text || '—';
-            const earnedCls = (mc.earned != null && Number(mc.earned) > 0) ? 'text-emerald-300 font-bold' : 'text-amber-300 font-semibold';
-            const balText = mc.balance_text || '—';
-            const balCls = (Number(mc.balance || 0) > 0) ? 'text-emerald-300 font-bold' : 'text-amber-300 font-bold';
+        // 5. QG (2 dòng: dòng 1 icon cờ, dòng 2 tên/mã quốc gia)
+        const ccCode = String(mc.country || '').trim().toUpperCase();
+        const qgHtml = ccCode && ccCode !== '—'
+            ? `<div class="inline-flex flex-col items-center justify-center leading-none">
+                   <div class="h-4 flex items-center justify-center">${regionFlagImg(ccCode, 'w-5 h-3.5', '')}</div>
+                   <div class="text-[11px] font-bold text-slate-200 mt-0.5">${esc(ccCode)}</div>
+               </div>`
+            : '—';
 
-            // 5. QG (2 dòng: dòng 1 icon cờ, dòng 2 tên/mã quốc gia)
-            const ccCode = String(mc.country || '').trim().toUpperCase();
-            const qgHtml = ccCode && ccCode !== '—'
-                ? `<div class="inline-flex flex-col items-center justify-center leading-none">
-                       <div class="h-4 flex items-center justify-center">${regionFlagImg(ccCode, 'w-5 h-3.5', '')}</div>
-                       <div class="text-[11px] font-bold text-slate-200 mt-0.5">${esc(ccCode)}</div>
-                   </div>`
-                : '—';
+        // 6. XMDT (1:1 Desktop: Chưa xác minh + nút Xác minh | Đã xác minh)
+        const xmdtRaw = String(mc.xmdt || '').trim();
+        const xmdtFlat = xmdtRaw.replace(/\s+/g, ' ').trim();
+        let xmdtHtml = '—';
+        if (xmdtFlat === 'Chưa xác minh' || xmdtFlat === 'Xác minh không đạt') {
+            const identityTip = xmdtFlat === 'Xác minh không đạt'
+                ? 'TikTok chưa chấp nhận hồ sơ xác minh. Bấm Xác minh để xem lại.'
+                : 'Tài khoản chưa xác minh danh tính. Bấm Xác minh để mở trang xác minh của TikTok.';
+            xmdtHtml = `
+                <div class="inline-flex flex-col items-center justify-center" style="row-gap:4px!important" title="${esc(identityTip)}">
+                    <span class="text-[12px] font-semibold text-rose-400 leading-none whitespace-nowrap">${esc(xmdtFlat)}</span>
+                    <button type="button" data-tf-st-payout="${esc(ch.id)}" data-kind="kyc" onclick="event.stopPropagation()" title="Mở trang xác minh danh tính của TikTok" class="px-2.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-white text-[10.5px] font-bold leading-tight shadow-sm cursor-pointer whitespace-nowrap">Xác minh</button>
+                </div>`;
+        } else if (xmdtFlat.toLowerCase().includes('đã xác minh') || xmdtFlat === 'Đã XM') {
+            xmdtHtml = `<span title="TikTok đã xác minh danh tính của tài khoản này." class="text-[12px] font-bold text-emerald-300 whitespace-nowrap">Đã xác minh</span>`;
+        } else if (xmdtFlat === 'Đang xác minh') {
+            xmdtHtml = `<span title="TikTok đang xem xét hồ sơ xác minh danh tính." class="text-[12px] font-bold text-amber-300 whitespace-nowrap">Đang xác minh</span>`;
+        } else if (xmdtFlat && xmdtFlat !== '—') {
+            xmdtHtml = `<span class="text-[11px] text-slate-300">${esc(xmdtFlat)}</span>`;
+        }
 
-            // 6. XMDT (1:1 Desktop: Chưa xác minh + nút Xác minh | Đã xác minh)
-            const xmdtRaw = String(mc.xmdt || '').trim();
-            const xmdtFlat = xmdtRaw.replace(/\s+/g, ' ').trim();
-            let xmdtHtml = '—';
-            if (xmdtFlat === 'Chưa xác minh' || xmdtFlat === 'Xác minh không đạt') {
-                const identityTip = xmdtFlat === 'Xác minh không đạt'
-                    ? 'TikTok chưa chấp nhận hồ sơ xác minh. Bấm Xác minh để xem lại.'
-                    : 'Tài khoản chưa xác minh danh tính. Bấm Xác minh để mở trang xác minh của TikTok.';
-                xmdtHtml = `
-                    <div class="inline-flex flex-col items-center justify-center" style="row-gap:4px!important" title="${esc(identityTip)}">
-                        <span class="text-[12px] font-semibold text-rose-400 leading-none whitespace-nowrap">${esc(xmdtFlat)}</span>
-                        <button type="button" data-tf-st-payout="${esc(ch.id)}" data-kind="kyc" onclick="event.stopPropagation()" title="Mở trang xác minh danh tính của TikTok" class="px-2.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-white text-[10.5px] font-bold leading-tight shadow-sm cursor-pointer whitespace-nowrap">Xác minh</button>
-                    </div>`;
-            } else if (xmdtFlat.toLowerCase().includes('đã xác minh') || xmdtFlat === 'Đã XM') {
-                xmdtHtml = `<span title="TikTok đã xác minh danh tính của tài khoản này." class="text-[12px] font-bold text-emerald-300 whitespace-nowrap">Đã xác minh</span>`;
-            } else if (xmdtFlat === 'Đang xác minh') {
-                xmdtHtml = `<span title="TikTok đang xem xét hồ sơ xác minh danh tính." class="text-[12px] font-bold text-amber-300 whitespace-nowrap">Đang xác minh</span>`;
-            } else if (xmdtFlat && xmdtFlat !== '—') {
-                xmdtHtml = `<span class="text-[11px] text-slate-300">${esc(xmdtFlat)}</span>`;
-            }
-
-            // 7. Note (multi-line desktop color highlight)
-            const noteRaw = String(mc.note || '').trim();
-            let noteHtml = '—';
-            if (noteRaw && noteRaw !== '—') {
-                noteHtml = noteRaw.split('\n').map((ln, idxLn) => {
-                    const low = ln.toLowerCase();
-                    if (idxLn === 0 && ln.startsWith('Đã gửi BKT')) return `<div class="text-sky-300 font-bold leading-tight">${esc(ln)}</div>`;
-                    if (/(vi phạm|violation|bảo mật|security|bất thường|abnormal|nguyên bản|unoriginal|gian lận|fraud|không đủ|not eligible|bị loại|disqualified)/.test(low) || (ln.startsWith('(') && ln.endsWith(')'))) {
-                        return `<div class="text-rose-400 font-semibold leading-tight text-[11px]">${esc(ln)}</div>`;
-                    }
-                    return `<div class="text-slate-200 leading-tight text-[11px]">${esc(ln)}</div>`;
-                }).join('');
-            }
-
-            // 8. Kháng BKT
-            const apRaw = String(mc.appeal_bkt || '').trim();
-            let appealHtml = '—';
-            if (apRaw === 'Có thể kháng') {
-                appealHtml = `<button type="button" data-tf-st-appeal="${esc(ch.id)}" onclick="event.stopPropagation()" class="px-3 py-1 rounded-md bg-gradient-to-r from-orange-500 to-rose-600 hover:brightness-110 border border-rose-300/60 text-white text-[11px] font-bold cursor-pointer">Kháng</button>`;
-            } else if (apRaw === 'Chờ kết quả') {
-                appealHtml = `<span class="text-amber-300 font-bold text-[11px]">Chờ kết quả</span>`;
-            } else if (apRaw === 'Không thể kháng' || apRaw === 'Kháng bị từ chối') {
-                appealHtml = `<span class="text-rose-400 font-semibold text-[11px]">${esc(apRaw)}</span>`;
-            } else if (apRaw && apRaw !== '—') {
-                appealHtml = `<span class="text-slate-300 text-[11px]">${esc(apRaw)}</span>`;
-            }
-
-            // 9. Re.Apply
-            const reRaw = String(mc.reapply || '').trim();
-            let reapplyHtml = '—';
-            if (reRaw && reRaw !== '—') {
-                if (reRaw.toLowerCase() === 'không') {
-                    reapplyHtml = `<span class="text-rose-400 font-semibold text-[11px]">Không</span>`;
-                } else {
-                    const fmtRe = esc(reRaw).replace(/\n/g, '<br>').replace(/(\(còn\s+)(\d+)(\s+ngày\))/g, '$1<span class="text-amber-300 font-bold">$2</span>$3');
-                    reapplyHtml = `<div class="text-[11px] text-slate-100 leading-tight" title="${esc(mc.reapply_tooltip || reRaw)}">${fmtRe}</div>`;
+        // 7. Note (multi-line desktop color highlight)
+        const noteRaw = String(mc.note || '').trim();
+        let noteHtml = '—';
+        if (noteRaw && noteRaw !== '—') {
+            noteHtml = noteRaw.split('\n').map((ln, idxLn) => {
+                const low = ln.toLowerCase();
+                if (idxLn === 0 && ln.startsWith('Đã gửi BKT')) return `<div class="text-sky-300 font-bold leading-tight">${esc(ln)}</div>`;
+                if (/(vi phạm|violation|bảo mật|security|bất thường|abnormal|nguyên bản|unoriginal|gian lận|fraud|không đủ|not eligible|bị loại|disqualified)/.test(low) || (ln.startsWith('(') && ln.endsWith(')'))) {
+                    return `<div class="text-rose-400 font-semibold leading-tight text-[11px]">${esc(ln)}</div>`;
                 }
+                return `<div class="text-slate-200 leading-tight text-[11px]">${esc(ln)}</div>`;
+            }).join('');
+        }
+
+        // 8. Kháng BKT
+        const apRaw = String(mc.appeal_bkt || '').trim();
+        const apDate = String(mc.appeal_date || '').trim();
+        const apTip = String(mc.appeal_tooltip || (apDate ? `Ngày kháng: ${apDate}` : '')).trim();
+        let appealHtml = '—';
+        if (apRaw === 'Có thể kháng') {
+            appealHtml = `<button type="button" data-tf-st-appeal="${esc(ch.id)}" onclick="event.stopPropagation()" class="px-3 py-1 rounded-md bg-gradient-to-r from-orange-500 to-rose-600 hover:brightness-110 border border-rose-300/60 text-white text-[11px] font-bold cursor-pointer">Kháng</button>`;
+        } else if (apRaw === 'Chờ kết quả') {
+            appealHtml = apDate
+                ? `<div class="inline-flex flex-col items-center leading-tight" title="${esc(apTip)}"><span class="text-amber-300 font-bold text-[11px]">Chờ kết quả</span><span class="text-[10px] text-slate-300 font-mono">${esc(apDate)}</span></div>`
+                : `<span class="text-amber-300 font-bold text-[11px]" title="${esc(apTip)}">Chờ kết quả</span>`;
+        } else if (apRaw === 'Không thể kháng' || apRaw === 'Kháng bị từ chối') {
+            appealHtml = (apRaw === 'Kháng bị từ chối' && apDate)
+                ? `<div class="inline-flex flex-col items-center leading-tight" title="${esc(apTip)}"><span class="text-rose-400 font-semibold text-[11px]">${esc(apRaw)}</span><span class="text-[10px] text-slate-400 font-mono">${esc(apDate)}</span></div>`
+                : `<span class="text-rose-400 font-semibold text-[11px]" title="${esc(apTip)}">${esc(apRaw)}</span>`;
+        } else if (apRaw && apRaw !== '—') {
+            appealHtml = `<span class="text-slate-300 text-[11px]">${esc(apRaw)}</span>`;
+        }
+
+        // 9. Re.Apply
+        const reRaw = String(mc.reapply || '').trim();
+        let reapplyHtml = '—';
+        if (reRaw && reRaw !== '—') {
+            if (reRaw.toLowerCase() === 'không') {
+                reapplyHtml = `<span class="text-rose-400 font-semibold text-[11px]">Không</span>`;
+            } else {
+                const fmtRe = esc(reRaw).replace(/\n/g, '<br>').replace(/(\(còn\s+)(\d+)(\s+ngày\))/g, '$1<span class="text-amber-300 font-bold">$2</span>$3');
+                reapplyHtml = `<div class="text-[11px] text-slate-100 leading-tight" title="${esc(mc.reapply_tooltip || reRaw)}">${fmtRe}</div>`;
             }
+        }
 
-            // 10. Paypal (1:1 Desktop: Chưa thêm + nút Thêm | Đã thêm)
-            const ppRaw = String(mc.paypal || '').trim();
-            let paypalHtml = '—';
-            if (ppRaw === 'Chưa thêm') {
-                paypalHtml = `
-                    <div class="inline-flex flex-col items-center justify-center" style="row-gap:4px!important" title="Tài khoản chưa liên kết PayPal. Bấm Thêm để thiết lập phương thức nhận tiền.">
-                        <span class="text-[12px] font-semibold text-rose-400 leading-none whitespace-nowrap">Chưa thêm</span>
-                        <button type="button" data-tf-st-payout="${esc(ch.id)}" data-kind="paypal" onclick="event.stopPropagation()" title="Mở trang liên kết PayPal trên TikTok" class="px-3 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-white text-[10.5px] font-bold leading-tight shadow-sm cursor-pointer whitespace-nowrap">Thêm</button>
-                    </div>`;
-            } else if (ppRaw === 'Đã thêm') {
-                paypalHtml = `
-                    <div class="inline-flex flex-col items-center justify-center leading-tight" title="PayPal đã được liên kết với tài khoản TikTok này.">
-                        <span class="text-[12px] font-bold text-emerald-300 whitespace-nowrap">Đã thêm</span>
-                        ${mc.paypal_identity ? `<span class="text-[9.5px] text-sky-300 truncate max-w-[100px]">${esc(mc.paypal_identity)}</span>` : ''}
-                    </div>`;
-            } else if (ppRaw && ppRaw !== '—') {
-                paypalHtml = `<span class="text-[10.5px] text-sky-300">${esc(ppRaw)}</span>`;
-            }
+        // 10. Paypal (1:1 Desktop: Chưa thêm + nút Thêm | Đã thêm)
+        const ppRaw = String(mc.paypal || '').trim();
+        let paypalHtml = '—';
+        if (ppRaw === 'Chưa thêm') {
+            paypalHtml = `
+                <div class="inline-flex flex-col items-center justify-center" style="row-gap:4px!important" title="Tài khoản chưa liên kết PayPal. Bấm Thêm để thiết lập phương thức nhận tiền.">
+                    <span class="text-[12px] font-semibold text-rose-400 leading-none whitespace-nowrap">Chưa thêm</span>
+                    <button type="button" data-tf-st-payout="${esc(ch.id)}" data-kind="paypal" onclick="event.stopPropagation()" title="Mở trang liên kết PayPal trên TikTok" class="px-3 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 text-white text-[10.5px] font-bold leading-tight shadow-sm cursor-pointer whitespace-nowrap">Thêm</button>
+                </div>`;
+        } else if (ppRaw === 'Đã thêm') {
+            paypalHtml = `
+                <div class="inline-flex flex-col items-center justify-center leading-tight" title="PayPal đã được liên kết với tài khoản TikTok này.">
+                    <span class="text-[12px] font-bold text-emerald-300 whitespace-nowrap">Đã thêm</span>
+                    ${mc.paypal_identity ? `<span class="text-[9.5px] text-sky-300 truncate max-w-[100px]">${esc(mc.paypal_identity)}</span>` : ''}
+                </div>`;
+        } else if (ppRaw && ppRaw !== '—') {
+            paypalHtml = `<span class="text-[10.5px] text-sky-300">${esc(ppRaw)}</span>`;
+        }
 
-            return `
-                <tr data-tf-stats-row="${esc(ch.id)}" class="cursor-pointer ${selected ? 'tf-row-selected' : ''}">
-                    <td class="text-center font-bold text-slate-300">${i + 1}</td>
-                    <td class="text-center">${avatarHtml(ch, i)}</td>
-                    <td class="text-center">
-                        <div class="leading-tight"><span data-tf-copy="${esc(ch.display_name || ch.username)}" data-tf-copy-label="Tên kênh" title="Click để copy: ${esc(ch.display_name || ch.username)}" class="tf-copy-chip font-bold text-amber-300">${esc(ch.display_name || ch.username)}</span></div>
-                        <div class="leading-tight"><span data-tf-copy="${esc(ch.username)}" data-tf-copy-label="User" title="Click để copy: ${esc(ch.username)}" class="tf-copy-chip text-[10px] text-sky-300">${esc(ch.username)}</span></div>
-                    </td>
-                    <td class="text-center text-[10.5px] text-slate-300 max-w-[165px]">
-                        ${renderEmailCellHtml(ch)}
-                    </td>
-                    <td class="text-center">${statusCellHtml}</td>
-                    <td class="text-center font-semibold">${s.scanned ? fmtNum(s.followers) : '—'}</td>
-                    <td class="text-center">${violHtml}</td>
-                    <td class="text-center min-w-[96px] px-2">${v30Html}</td>
-                    <td class="text-center ${earnedCls}">${esc(earnedText)}</td>
-                    <td class="text-center ${balCls}">${esc(balText)}</td>
-                    <td class="text-center text-slate-200">${esc(mc.rpm || '—')}</td>
-                    <td class="text-center">${qgHtml}</td>
-                    <td class="text-center">${xmdtHtml}</td>
-                    <td class="text-center">${noteHtml}</td>
-                    <td class="text-center max-w-[80px] break-words">${appealHtml}</td>
-                    <td class="text-center">${reapplyHtml}</td>
-                    <td class="text-center">${paypalHtml}</td>
-                </tr>
-            `;
-        }).join('');
-        wireCopyChips(tbody);
-        wireMailCodeActions(tbody);
-        wireMultiSelectRows(tbody, 'data-tf-stats-row', rows.map((r) => r.id));
+        return { statusCellHtml, violHtml, v30Html, earnedText, earnedCls, balText, balCls, rpmText, qgHtml, xmdtHtml, noteHtml, appealHtml, reapplyHtml, paypalHtml };
+    }
 
-        // Wire 1:1 Desktop Action Buttons (Xác minh / Thêm Paypal / Bật kiếm tiền / Kháng)
+    function wireStatsActionButtons(tbody) {
+        if (!tbody) return;
         tbody.querySelectorAll('[data-tf-st-payout]').forEach((btn) => {
             btn.onmousedown = (e) => e.stopPropagation();
             btn.onclick = async (e) => {
                 e.stopPropagation();
                 const cid = btn.getAttribute('data-tf-st-payout');
                 const kind = btn.getAttribute('data-kind');
-                const lbl = kind === 'kyc' ? 'Xác minh danh tính (Payout setup)' : 'Thêm PayPal (Payout setup)';
+                if (kind === 'kyc') {
+                    handleUtilityClick('kyc_link', 'Tạo Link KYC', [cid]);
+                    return;
+                }
+                const lbl = 'Thêm PayPal (Payout setup)';
                 try {
                     toast(`Đang mở Orbita 146 tới trang ${lbl}…`, 'info');
                     await apiCmd('open_browser', { channel_id: cid, target_url: PAYOUT_SETUP_URL }, 45);
@@ -3425,6 +7115,52 @@
                 renderAppealModal(btn.getAttribute('data-tf-st-appeal')).catch((err) => toast(err.message, 'error'));
             };
         });
+    }
+
+    function renderStatsTable(snap, rows) {
+        const tbody = byId('tfStatsTbody');
+        if (!tbody) return;
+        if (dragSelectCtx && dragSelectCtx.tbody === tbody) return;
+        if (!rows.length) {
+            tbody.innerHTML = `<tr><td colspan="17" class="p-8 text-center text-slate-400">Không có kênh nào.</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = rows.map((ch, i) => {
+            const s = ch.stats || {};
+            const selected = selectedChannelIds.has(ch.id);
+            const sc = buildStatsCells(ch);
+
+            return `
+                <tr data-tf-stats-row="${esc(ch.id)}" class="cursor-pointer ${selected ? 'tf-row-selected' : ''}">
+                    <td class="text-center font-bold text-slate-300">${i + 1}</td>
+                    <td class="text-center">${avatarHtml(ch, i)}</td>
+                    <td class="text-center">
+                        <div class="leading-tight"><span data-tf-copy="${esc(ch.display_name || ch.username)}" data-tf-copy-label="Tên kênh" class="tf-copy-chip font-bold text-amber-300">${esc(ch.display_name || ch.username)}</span></div>
+                        <div class="leading-tight"><span data-tf-copy="${esc(String(ch.username || '').replace(/^@+/, ''))}" data-tf-copy-label="User" class="tf-copy-chip text-[10px] text-sky-300">${esc(ch.username)}</span></div>
+                    </td>
+                    <td class="text-center text-[10.5px] text-slate-300 max-w-[165px]">
+                        ${renderEmailCellHtml(ch)}
+                    </td>
+                    <td class="text-center">${sc.statusCellHtml}</td>
+                    <td class="text-center font-semibold">${s.scanned ? fmtNum(s.followers) : '—'}</td>
+                    <td class="text-center">${sc.violHtml}</td>
+                    <td class="text-center min-w-[96px] px-2">${sc.v30Html}</td>
+                    <td class="text-center ${sc.earnedCls}">${esc(sc.earnedText)}</td>
+                    <td class="text-center text-orange-400 font-semibold">${esc(sc.rpmText)}</td>
+                    <td class="text-center ${sc.balCls}">${esc(sc.balText)}</td>
+                    <td class="text-center">${sc.qgHtml}</td>
+                    <td class="text-center">${sc.xmdtHtml}</td>
+                    <td class="text-center">${sc.noteHtml}</td>
+                    <td class="text-center max-w-[80px] break-words">${sc.appealHtml}</td>
+                    <td class="text-center">${sc.reapplyHtml}</td>
+                    <td class="text-center">${sc.paypalHtml}</td>
+                </tr>
+            `;
+        }).join('');
+        wireCopyChips(tbody);
+        wireMailCodeActions(tbody);
+        wireMultiSelectRows(tbody, 'data-tf-stats-row', rows.map((r) => r.id));
+        wireStatsActionButtons(tbody);
     }
 
     function buildYoutubeChannelLogRows(persisted, live, channelId) {
@@ -3555,18 +7291,8 @@
 
     function renderHiddenFolderLog(snap) {
         const panel = byId('tfDashHiddenUploadLog');
-        const box = byId('tfDashHiddenUploadLogScroll');
-        if (!panel || !box) return;
-        const channels = snap.channels || [];
-        const activeIds = new Set([...(snap.active_upload_ids || []), ...(snap.queued_upload_ids || [])]);
-        const folderLogs = collectFolderUploadLogs(snap);
-        const hiddenActive = channels.some((ch) => activeIds.has(ch.id) && ch.runtime?.hidden_upload)
-            || folderLogs.some((row) => activeIds.has(row.channel_id) && row.hidden_upload);
-        const channel = getScopedChannels(snap).find((ch) => ch.id === dashboardLogChannelId);
-        const channelId = channel?.id;
-        const channelLogs = channelId ? folderLogs.filter((row) => row.channel_id === channelId && row.hidden_upload) : [];
-        panel.classList.toggle('hidden', folderMonitorEnabled(snap) && !hiddenActive && !channelLogs.length);
-        if (panel.classList.contains('hidden')) return;
+        if (panel) panel.classList.add('hidden');
+        return;
         const name = channel?.username || channel?.email || channelId;
         const progress = channelId ? liveFolderUploadProgress(snap, folderLogs)
             .filter((row) => row.channel_id === channelId && row.hidden_upload) : [];
@@ -3786,7 +7512,10 @@
                 <div id="tfChLogPresetCard" class="rounded-xl border border-[#3e749c] bg-[#102033] p-3"></div>
                 <div id="tfChLogBox" class="h-64 overflow-y-auto custom-scrollbar rounded-xl border border-[#4f86b8] p-3" style="overflow-anchor:none;background:linear-gradient(180deg,#091221 0%,#172238 100%);"><div id="tfChLogContent" class="space-y-1 font-sans text-[11px]"></div></div>
                 <div class="flex items-center justify-between pt-1">
-                    <button type="button" id="tfChLogClear" class="px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-600 border border-rose-400/50 text-white font-semibold text-xs">🗑️ Xóa log</button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="tfChLogClear" class="px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-600 border border-rose-400/50 text-white font-semibold text-xs">🗑️ Xóa log</button>
+                        <button type="button" id="tfChLogForceStop" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 border border-amber-300/60 text-white font-bold text-xs">⏹ Dừng ngay</button>
+                    </div>
                     <div class="flex items-center gap-2">
                         <button type="button" id="tfChLogRefresh" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 border border-teal-300/50 text-white font-semibold text-xs">🔄 Làm mới</button>
                         <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 border border-indigo-300/50 text-white font-semibold text-xs">Đóng</button>
@@ -3821,6 +7550,20 @@
             }
         }, 700);
         byId('tfChLogRefresh')?.addEventListener('click', async () => { await refreshState(false); renderLogs(); });
+        byId('tfChLogForceStop')?.addEventListener('click', async () => {
+            const btn = byId('tfChLogForceStop');
+            if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang dừng...'; }
+            try {
+                await apiCmd('stop_youtube_watch', { channel_id: cid });
+                await refreshState(false);
+                renderLogs();
+                toast('Đã dừng ngay toàn bộ luồng (YouTube + Tải + Gemini + Render + Upload)!', 'warn');
+            } catch (e) {
+                toast(e.message || 'Không thể dừng kênh', 'error');
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = '⏹ Dừng ngay'; }
+            }
+        });
         byId('tfChLogClear')?.addEventListener('click', async () => {
             if (!confirm(`Xóa nhật ký hiển thị của kênh ${ch.username || cid}?`)) return;
             try {
@@ -3910,7 +7653,7 @@
                     <td class="text-center font-bold text-slate-300">${i + 1}</td>
                     <td class="text-center">${avatarHtml(ch, i)}</td>
                     <td class="min-w-[235px]">
-                        <div class="leading-tight whitespace-nowrap"><span data-tf-copy="${esc(ch.display_name || ch.username)}" data-tf-copy-label="Tên kênh" title="Click để copy: ${esc(ch.display_name || ch.username)}" class="tf-copy-chip font-bold text-amber-300 text-[11.5px]">${esc(ch.display_name || ch.username)}</span> <span data-tf-copy="${esc(ch.username)}" data-tf-copy-label="User" title="Click để copy: ${esc(ch.username)}" class="tf-copy-chip text-sky-300 font-normal text-[10.5px]">${esc(ch.username)}</span></div>
+                        <div class="leading-tight whitespace-nowrap"><span data-tf-copy="${esc(ch.display_name || ch.username)}" data-tf-copy-label="Tên kênh" class="tf-copy-chip font-bold text-amber-300 text-[11.5px]">${esc(ch.display_name || ch.username)}</span> <span data-tf-copy="${esc(String(ch.username || '').replace(/^@+/, ''))}" data-tf-copy-label="User" class="tf-copy-chip text-sky-300 font-normal text-[10.5px]">${esc(ch.username)}</span></div>
                         <input data-tf-yt-url="${esc(ch.id)}" autocomplete="off" spellcheck="false" value="${esc(ch.youtube_watch_url || '')}" placeholder="Dán link kênh YouTube theo dõi..." class="mt-0.5 w-full rounded bg-slate-950 border border-slate-700 focus:border-cyan-400 px-2 py-0.5 text-[10.5px] leading-snug text-white font-mono outline-none" />
                     </td>
                     <td class="text-center max-w-[165px]">
@@ -3957,7 +7700,13 @@
         wireMultiSelectRows(tbody, 'data-tf-yt-row', rows.map((row) => row.id));
         tbody.querySelectorAll('[data-tf-yt-url]').forEach((inp) => {
             inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
-            inp.onchange = () => apiCmd('update_youtube_row', { channel_id: inp.getAttribute('data-tf-yt-url'), youtube_watch_url: inp.value.trim() }).then(() => { toast('Đã lưu link YouTube.', 'success'); refreshState(false); }).catch((e) => toast(e.message, 'error'));
+            inp.onchange = () => apiCmd('update_youtube_row', { channel_id: inp.getAttribute('data-tf-yt-url'), youtube_watch_url: inp.value.trim() }).then((res) => {
+                if (res?.restarted) toast('Đã đổi link YouTube & tự khởi động lại theo dõi.', 'success');
+                else if (res?.stopped) toast('Đã xóa link & dừng theo dõi YouTube.', 'warn');
+                else if (res?.restart_error) toast(`Đã lưu link mới nhưng chưa khởi động lại được: ${res.restart_error}`, 'warn');
+                else toast('Đã lưu link YouTube.', 'success');
+                refreshState(false);
+            }).catch((e) => toast(e.message, 'error'));
         });
         tbody.querySelectorAll('[data-tf-yt-chk]').forEach((chk) => {
             chk.onchange = () => {
@@ -4015,7 +7764,7 @@
                         try {
                             await apiCmd('update_youtube_row', { channel_id: cid, youtube_render_preset: val });
                             toast(`Đã đổi cấu hình: ${val}`, 'success');
-                        } catch (err) { toast(err.message, 'error'); }
+                } catch (err) { toast(err.message, 'error'); }
                     };
                 });
             };
@@ -4049,6 +7798,318 @@
         });
         tbody.querySelectorAll('[data-tf-yt-log]').forEach((b) => {
             b.onclick = () => openChannelLogModal(b.getAttribute('data-tf-yt-log'));
+        });
+    }
+
+    function isYoutubeLink(raw) {
+        return /^(?:https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\//i.test(String(raw || '').trim());
+    }
+
+    function normalizeYoutubeLink(raw) {
+        const s = String(raw || '').trim();
+        return /^https?:\/\//i.test(s) ? s : `https://${s}`;
+    }
+
+    function openMobileYoutubeConfigModal(cid, initialUrl = '') {
+        byId('tfMobYtCfgModal')?.remove();
+        const snap = latestState?.snapshot || {};
+        const ch = (snap.channels || []).find((x) => x.id === cid);
+        if (!ch) return toast('Không tìm thấy thông tin kênh.', 'warn');
+        const effectiveUrl = String(initialUrl || ch.youtube_watch_url || '').trim();
+        if (effectiveUrl && !String(ch.youtube_watch_url || '').trim()) {
+            ch.youtube_watch_url = effectiveUrl;
+        }
+        const presets = snap.presets || [];
+        const allPresetNames = presets.map((p) => String(p.name || '').trim())
+            .filter((name) => name && name.toLowerCase() !== 'mặc định');
+        if (!window.__tfYtPending) window.__tfYtPending = {};
+        const ytPending = window.__tfYtPending;
+        const nowMs = Date.now();
+        const ytVal = (field) => {
+            const k = `${cid}:${field}`;
+            const ov = ytPending[k];
+            if (ov) {
+                if (nowMs > ov.until || ch[field] === ov.val) {
+                    delete ytPending[k];
+                } else {
+                    return ov.val;
+                }
+            }
+            return ch[field];
+        };
+
+        const activeWatchIds = new Set(snap.youtube_watch_active_ids || []);
+        const yw = ch.youtube_watch || {};
+        const yt = ch.youtube_tracking || {};
+        let watchRunning = activeWatchIds.has(cid) || Boolean(yw.running);
+        const trackLong = Boolean(ytVal('youtube_track_long_videos'));
+        const trackShorts = Boolean(ytVal('youtube_track_shorts'));
+        const autoDl = Boolean(ytVal('youtube_auto_download_enabled'));
+        const autoRender = Boolean(ytVal('youtube_auto_render_enabled'));
+        const autoUp = Boolean(ytVal('youtube_auto_upload_enabled'));
+        const tgOn = Boolean(ytVal('telegram_notify_enabled'));
+        const savedPreset = String(ytVal('youtube_render_preset') || '').trim();
+        const curPreset = savedPreset.toLowerCase() === 'mặc định' ? '' : savedPreset;
+
+        const buildStatus = (isRun) => {
+            const hasUrl = Boolean(String(byId('tfMobYtUrlInp')?.value ?? ch.youtube_watch_url ?? '').trim());
+            const hasFmt = Boolean(ytVal('youtube_track_long_videos') || ytVal('youtube_track_shorts'));
+            if (!hasUrl) return { txt: 'Thiếu link', cls: 'bg-[#3c1522] border-rose-500/70 text-rose-300' };
+            if (!hasFmt) return { txt: 'Thiếu định dạng', cls: 'bg-[#3c1522] border-rose-500/70 text-rose-300' };
+            if (isRun) return { txt: '● Đang theo dõi 3s', cls: 'bg-[#0d3336] border-cyan-400/70 text-cyan-200' };
+            if (yw.stage === 'error' || yt.last_error) return { txt: 'Có lỗi', cls: 'bg-[#3c1522] border-rose-500/70 text-rose-300' };
+            return { txt: 'Sẵn sàng 3 Giây', cls: 'bg-[#0f3629] border-emerald-500/70 text-emerald-300' };
+        };
+        const resolveYtName = (chObj, rawUrl) => {
+            const t = String(chObj?.youtube_tracking?.source_channel_title || '').trim();
+            if (t) return t;
+            const u = String(rawUrl || '').trim();
+            const m = u.match(/youtube\.com\/(@[^/?#]+)/i);
+            if (m) return m[1];
+            return u ? 'Đang lấy tên kênh…' : 'Chưa gắn kênh';
+        };
+        const stInit = buildStatus(watchRunning);
+
+        const ov = document.createElement('div');
+        ov.id = 'tfMobYtCfgModal';
+        ov.className = 'fixed inset-0 z-[145] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4';
+        ov.innerHTML = `
+            <div id="tfMobYtDialog" class="rounded-2xl border border-cyan-400/60 bg-[#121622] shadow-2xl overflow-hidden text-xs text-slate-200 transition-[width] duration-150">
+                <div class="flex items-center justify-between gap-2 px-4 py-3 border-b border-white/10" style="background:linear-gradient(135deg,#1e1b4b,#0f172a);">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <span class="text-[13px] font-black text-white whitespace-nowrap">📺 Cài đặt theo dõi YouTube</span>
+                            <span id="tfMobYtStPill" class="px-2 py-0.5 rounded-md border text-[10px] font-bold whitespace-nowrap ${stInit.cls}">${esc(stInit.txt)}</span>
+                        </div>
+                        <div class="text-[11px] font-bold text-amber-300 truncate mt-0.5">${esc(ch.display_name || ch.username)} <span class="text-sky-300 font-semibold">${esc(ch.username)}</span></div>
+                    </div>
+                    <button type="button" id="tfMobYtClose" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold text-sm flex items-center justify-center cursor-pointer shrink-0">×</button>
+                </div>
+                <div class="p-4 space-y-3.5">
+                    <div class="space-y-1">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="text-[11px] font-extrabold text-cyan-300 whitespace-nowrap">Link kênh YouTube</div>
+                            <div class="text-[11px] truncate"><span class="text-white font-semibold">Tên kênh: </span><span id="tfMobYtChTitle" class="font-extrabold text-rose-300">${esc(resolveYtName(ch, effectiveUrl))}</span></div>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <input id="tfMobYtUrlInp" type="text" autocomplete="off" spellcheck="false" value="${esc(effectiveUrl)}" placeholder="Dán link kênh YouTube theo dõi..." class="flex-1 min-w-0 rounded-lg bg-slate-950 border border-slate-700 focus:border-cyan-400 px-2.5 py-1.5 text-[11px] text-white font-mono outline-none" />
+                            <button type="button" id="tfMobYtOpenUrl" class="w-8 h-8 rounded-lg bg-gradient-to-br from-red-600 to-rose-700 hover:brightness-115 text-white flex items-center justify-center shrink-0 cursor-pointer" title="Mở kênh YouTube"><i class="fa-brands fa-youtube text-sm"></i></button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="rounded-xl border border-white/10 bg-[#181d2e] p-2.5 space-y-1.5">
+                            <div class="text-[11px] font-extrabold text-amber-300">Định dạng</div>
+                            <label class="flex items-center gap-2 cursor-pointer text-[11.5px] font-semibold text-white"><input type="checkbox" data-tf-myt-chk="youtube_track_long_videos" ${trackLong ? 'checked' : ''} class="accent-cyan-500 w-3.5 h-3.5" /><span>Video dài</span></label>
+                            <label class="flex items-center gap-2 cursor-pointer text-[11.5px] font-semibold text-white"><input type="checkbox" data-tf-myt-chk="youtube_track_shorts" ${trackShorts ? 'checked' : ''} class="accent-cyan-500 w-3.5 h-3.5" /><span>Shorts</span></label>
+                        </div>
+                        <div class="rounded-xl border border-white/10 bg-[#181d2e] p-2.5 space-y-1.5">
+                            <div class="text-[11px] font-extrabold text-emerald-300">Bot Telegram</div>
+                            <label class="flex items-center gap-2 cursor-pointer text-[11.5px] font-semibold text-white"><input type="checkbox" data-tf-myt-chk="telegram_notify_enabled" ${tgOn ? 'checked' : ''} class="accent-sky-500 w-3.5 h-3.5" /><span>Báo Telegram</span></label>
+                        </div>
+                    </div>
+
+                    <div class="rounded-xl border border-white/10 bg-[#181d2e] p-2.5 space-y-2 text-center">
+                        <div class="text-[11px] font-extrabold text-sky-300">Quy trình</div>
+                        <div class="flex flex-wrap items-center justify-center gap-6 text-[11.5px] font-semibold text-white">
+                            <label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" data-tf-myt-chk="youtube_auto_download_enabled" ${autoDl ? 'checked' : ''} class="accent-sky-500 w-3.5 h-3.5" /><span>Tải</span></label>
+                            <label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" data-tf-myt-chk="youtube_auto_render_enabled" ${autoRender ? 'checked' : ''} class="accent-amber-500 w-3.5 h-3.5" /><span>Render</span></label>
+                            <label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" data-tf-myt-chk="youtube_auto_upload_enabled" ${autoUp ? 'checked' : ''} class="accent-emerald-500 w-3.5 h-3.5" /><span>Upload</span></label>
+                        </div>
+                    </div>
+
+                    <div class="rounded-xl border border-white/10 bg-[#181d2e] p-2.5 space-y-2 text-center">
+                        <div class="text-[11px] font-extrabold text-purple-300">Cấu hình render</div>
+                        <button type="button" id="tfMobYtPresetBtn" data-preset="${esc(curPreset)}" ${autoRender ? '' : 'disabled'} class="relative w-full inline-flex items-center justify-center rounded-lg bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 px-7 py-1.5 text-[11.5px] font-semibold text-sky-100 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">
+                            <span id="tfMobYtPresetLbl" class="truncate text-center">${autoRender ? esc(curPreset || 'Chọn cấu hình') : '—'}</span>
+                            <i class="fa-solid fa-chevron-down absolute right-2.5 text-[9px] text-sky-300"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="px-4 py-3 border-t border-white/10 bg-[#0d111c] flex items-center justify-center">
+                    <div class="tf-mob-yt-acts flex items-center justify-center gap-2.5">
+                        <button type="button" id="tfMobYtStartBtn" class="tf-btn !h-8 !px-4 !rounded-lg !text-[11.5px] !gap-1.5 ${watchRunning ? 'tf-yt-live-btn' : ''}" style="background:linear-gradient(135deg,#059669,#047857);">${watchRunning ? '<span class="w-2 h-2 rounded-full bg-lime-300 animate-pulse shrink-0"></span><span>Theo dõi</span>' : '▶ Theo dõi'}</button>
+                        <button type="button" id="tfMobYtStopBtn" class="tf-btn !h-8 !px-4 !rounded-lg !text-[11.5px]" style="background:linear-gradient(135deg,#dc2646,#b91c1c);">⏹ Dừng</button>
+                        <button type="button" id="tfMobYtLogBtn" class="tf-btn !h-8 !px-4 !rounded-lg !text-[11.5px]" style="background:linear-gradient(135deg,#2563eb,#1d4ed8);">Log</button>
+                    </div>
+                </div>
+            </div>
+        `;
+        const measureCanvas = document.createElement('canvas');
+        const fitModalWidth = (uStr) => {
+            const dlg = byId('tfMobYtDialog');
+            const inp = byId('tfMobYtUrlInp');
+            if (!dlg) return;
+            const ctx = measureCanvas.getContext('2d');
+            const cs = inp ? window.getComputedStyle(inp) : null;
+            if (ctx) {
+                ctx.font = cs ? `${cs.fontWeight || 600} ${cs.fontSize || '11px'} ${cs.fontFamily || 'monospace'}` : '600 11px monospace';
+            }
+            const sample = String(uStr || '').trim() || 'https://www.youtube.com/@channel';
+            const textPx = ctx ? Math.ceil(ctx.measureText(sample).width) : sample.length * 6.6;
+            const maxW = Math.max(340, window.innerWidth - 32);
+            // 32px modal padding + 22px input padding/border + 6px gap + 32px YT btn + 10px margin = 102px
+            const targetW = Math.max(335, Math.min(maxW, textPx + 102));
+            dlg.style.width = `${targetW}px`;
+        };
+        let titleSyncTimer = null;
+        const closeModal = () => {
+            if (titleSyncTimer) { clearInterval(titleSyncTimer); titleSyncTimer = null; }
+            document.removeEventListener('keydown', onEsc);
+            closeFloatingMenus();
+            ov.remove();
+        };
+        const onEsc = (e) => { if (e.key === 'Escape') closeModal(); };
+        document.addEventListener('keydown', onEsc);
+        ov.addEventListener('pointerdown', (ev) => { if (ev.target === ov) closeModal(); });
+        document.body.appendChild(ov);
+        fitModalWidth(effectiveUrl);
+        titleSyncTimer = setInterval(() => {
+            const liveCh = (latestState?.snapshot?.channels || []).find((x) => x.id === cid);
+            const titleEl = byId('tfMobYtChTitle');
+            const urlEl = byId('tfMobYtUrlInp');
+            if (liveCh && titleEl) {
+                titleEl.textContent = resolveYtName(liveCh, urlEl?.value || liveCh.youtube_watch_url || '');
+            }
+        }, 1000);
+
+        const stPill = byId('tfMobYtStPill');
+        const startBtn = byId('tfMobYtStartBtn');
+        const syncModalStatus = (isRun) => {
+            watchRunning = isRun;
+            const st = buildStatus(isRun);
+            if (stPill) {
+                stPill.textContent = st.txt;
+                stPill.className = `px-2 py-0.5 rounded-md border text-[10px] font-bold whitespace-nowrap ${st.cls}`;
+            }
+            if (startBtn) {
+                startBtn.classList.toggle('tf-yt-live-btn', isRun);
+                startBtn.innerHTML = isRun
+                    ? '<span class="w-2 h-2 rounded-full bg-lime-300 animate-pulse shrink-0"></span><span>Theo dõi</span>'
+                    : '▶ Theo dõi';
+            }
+        };
+
+        byId('tfMobYtClose').onclick = closeModal;
+
+        const urlInp = byId('tfMobYtUrlInp');
+        if (urlInp) {
+            urlInp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); urlInp.blur(); } };
+            urlInp.oninput = () => {
+                fitModalWidth(urlInp.value);
+                const titleEl = byId('tfMobYtChTitle');
+                if (titleEl) titleEl.textContent = resolveYtName(ch, urlInp.value);
+            };
+            urlInp.onchange = () => {
+                const raw = urlInp.value.trim();
+                const val = raw && isYoutubeLink(raw) ? normalizeYoutubeLink(raw) : raw;
+                urlInp.value = val;
+                ch.youtube_watch_url = val;
+                fitModalWidth(val);
+                const titleEl = byId('tfMobYtChTitle');
+                if (titleEl) titleEl.textContent = resolveYtName(ch, val);
+                apiCmd('update_youtube_row', { channel_id: cid, youtube_watch_url: val }).then((res) => {
+                    if (res?.restarted) toast('Đã đổi link YouTube & tự khởi động lại theo dõi.', 'success');
+                    else if (res?.stopped) { syncModalStatus(false); toast('Đã xóa link & dừng theo dõi YouTube.', 'warn'); }
+                    else if (res?.restart_error) toast(`Đã lưu link mới nhưng chưa khởi động lại được: ${res.restart_error}`, 'warn');
+                    else toast('Đã lưu link YouTube.', 'success');
+                    syncModalStatus(Boolean(res?.restarted) || (watchRunning && Boolean(val)));
+                    refreshState(false);
+                }).catch((e) => toast(e.message, 'error'));
+            };
+        }
+        byId('tfMobYtOpenUrl').onclick = () => {
+            const rawYt = String(urlInp?.value || ch.youtube_watch_url || '').trim();
+            if (!rawYt) return toast('Chưa có link kênh YouTube.', 'warn');
+            let u = normalizeYoutubeLink(rawYt);
+            u = u.split('#')[0].split('?')[0].replace(/\/+$/, '').replace(/\/(videos|shorts|featured|streams|playlists|community|about|releases)$/i, '');
+            window.open(`${u}/videos`, '_blank', 'noopener,noreferrer');
+        };
+
+        ov.querySelectorAll('[data-tf-myt-chk]').forEach((chk) => {
+            chk.onchange = () => {
+                const field = chk.getAttribute('data-tf-myt-chk');
+                const val = Boolean(chk.checked);
+                const k = `${cid}:${field}`;
+                ytPending[k] = { val, until: Date.now() + 5000 };
+                ch[field] = val;
+                if (field === 'youtube_auto_render_enabled') {
+                    const pBtn = byId('tfMobYtPresetBtn');
+                    const pLbl = byId('tfMobYtPresetLbl');
+                    if (pBtn) pBtn.disabled = !val;
+                    if (pLbl) pLbl.textContent = val ? (pBtn?.dataset.preset || 'Chọn cấu hình') : '—';
+                    if (!val) closeFloatingMenus();
+                }
+                syncModalStatus(watchRunning);
+                apiCmd('update_youtube_row', { channel_id: cid, [field]: val })
+                    .then((result) => {
+                        if (ytPending[k]?.val !== val) return;
+                        if (field === 'youtube_track_shorts' || field === 'youtube_track_long_videos') {
+                            if (result?.runtime_applied) toast('Định dạng đã áp dụng cho kênh đang theo dõi.', 'success');
+                            else if (result?.watch_running) toast('Đã lưu định dạng nhưng chưa áp dụng được cho luồng đang chạy.', 'warn');
+                        }
+                        refreshState(false);
+                    })
+                    .catch((e) => {
+                        if (ytPending[k]?.val !== val) return;
+                        delete ytPending[k];
+                        toast(e.message, 'error');
+                        refreshState(false);
+                    });
+            };
+        });
+
+        byId('tfMobYtPresetBtn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const btn = e.currentTarget;
+            if (btn.disabled) return;
+            if (!allPresetNames.length) return toast('Chưa có cấu hình render trên máy chạy Agent.', 'warn');
+            const cur = btn.dataset.preset;
+            const html = allPresetNames.map((nm) => `<button type="button" data-tf-mytp-pk="${esc(nm)}" class="tf-util-item ${nm === cur ? 'active' : ''}"><span>${esc(nm)}</span></button>`).join('');
+            openCustomDropdown(btn, html, { align: 'left', minWidth: 180, key: 'mob_ytp:' + cid });
+            byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-mytp-pk]').forEach((opt) => {
+                opt.onclick = async (ev) => {
+                    ev.stopPropagation();
+                    const val = opt.getAttribute('data-tf-mytp-pk');
+                    closeFloatingMenus();
+                    btn.setAttribute('data-preset', val);
+                    ch.youtube_render_preset = val;
+                    const lblEl = byId('tfMobYtPresetLbl');
+                    if (lblEl) lblEl.textContent = val;
+                    try {
+                        await apiCmd('update_youtube_row', { channel_id: cid, youtube_render_preset: val });
+                        toast(`Đã đổi cấu hình: ${val}`, 'success');
+                        refreshState(false);
+                } catch (err) { toast(err.message, 'error'); }
+                };
+            });
+        });
+
+        startBtn?.addEventListener('click', async () => {
+            const renderChk = ov.querySelector('[data-tf-myt-chk="youtube_auto_render_enabled"]');
+            const pBtn = byId('tfMobYtPresetBtn');
+            if (renderChk?.checked && !pBtn?.dataset.preset) {
+                pBtn?.focus();
+                return toast('Hãy chọn cấu hình render trước khi theo dõi.', 'warn');
+            }
+            try {
+                await apiCmd('youtube_watch_start', { channel_id: cid });
+                syncModalStatus(true);
+                toast('Đã bật theo dõi YouTube 3s!', 'success');
+                refreshState(false);
+            } catch (e) { toast(e.message, 'error'); }
+        });
+        byId('tfMobYtStopBtn')?.addEventListener('click', async () => {
+            try {
+                await apiCmd('youtube_watch_stop', { channel_id: cid }).catch(() => {});
+                await apiCmd('stop_channel', { channel_id: cid }).catch(() => {});
+                syncModalStatus(false);
+                toast('Đã dừng theo dõi kênh.', 'warn');
+                refreshState(false);
+            } catch (e) { toast(e.message, 'error'); }
+        });
+        byId('tfMobYtLogBtn')?.addEventListener('click', () => {
+            openChannelLogModal(cid);
         });
     }
 
@@ -4752,7 +8813,7 @@
             b.className = 'tf-set-tab w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition ' +
                 (active ? 'bg-cyan-700/85 text-white shadow' : 'text-slate-300 hover:bg-slate-800');
         });
-        ['download', 'proxy', 'backup', 'update', 'maintenance', 'presets'].forEach((k) => {
+        ['download', 'ui', 'proxy', 'backup', 'update', 'maintenance', 'presets'].forEach((k) => {
             byId('tfSetPanel_' + k)?.classList.toggle('hidden', k !== tab);
         });
         if (tab === 'presets' && !activePresetName && latestState?.snapshot?.presets?.length) {
@@ -4967,6 +9028,21 @@
         if (!disp) return;
         disp.innerHTML = `${regionFlagImg(val, 'w-5 h-3.5')}<span class="truncate">${esc(lbl)}</span>`;
     }
+    function formatProxyShortName(p) {
+        return String(p?.name || '').replace(/^DataImpulse\s*[·•-]\s*/i, '').trim()
+            || (p?.country ? `${p.country}${p.region ? ' - ' + p.region : ''}` : (p?.host && p?.port ? `${p.host}:${p.port}` : (p?.label || p?.raw || p?.id || '')));
+    }
+    function formatProxyFlagHtml(p) {
+        const c = String(p?.country || '').trim().toLowerCase();
+        let cc = '';
+        if (c === 'uk') cc = 'gb';
+        else if (c && c.length === 2) cc = c;
+        else {
+            const m = String(p?.username || '').toLowerCase().match(/cr\.([a-z]{2})/);
+            cc = m ? (m[1] === 'uk' ? 'gb' : m[1]) : '';
+        }
+        return cc ? regionFlagImg(cc, 'w-4 h-3 shrink-0', '') : '<i class="fa-solid fa-server text-sky-400 text-xs"></i>';
+    }
     function syncProxyPickerUi(inputId, dispId) {
         const snap = latestState?.snapshot || {};
         const val = byId(inputId)?.value || '';
@@ -4976,11 +9052,9 @@
         if (!px) {
             disp.innerHTML = `<span class="text-slate-300">⛔ Không chọn Proxy</span>`;
         } else {
-            const fl = px.country ? regionFlagImg(px.country, 'w-4 h-3', '') : '<i class="fa-solid fa-server text-sky-400 text-xs"></i>';
-            const lbl = px.host && px.port
-                ? `${String(px.protocol || 'http').toUpperCase()} · ${px.host}:${px.port}${px.country ? ' (' + px.country + ')' : ''}`
-                : (px.label || px.raw || px.id);
-            disp.innerHTML = `${fl}<span class="truncate font-mono text-[11px]">${esc(lbl)}</span>`;
+            const fl = formatProxyFlagHtml(px);
+            const lbl = formatProxyShortName(px);
+            disp.innerHTML = `${fl}<span class="truncate">${esc(lbl)}</span>`;
         }
     }
     function bindAccountGroupPicker(btnId, inputId, dispId) {
@@ -5059,11 +9133,9 @@
             const html = [
                 `<button type="button" data-tf-pk="" class="tf-util-item ${!curVal ? 'active' : ''}"><span>⛔ Không chọn Proxy</span></button>`,
             ].concat(proxies.map((p) => {
-                const fl = p.country ? regionFlagImg(p.country, 'w-4 h-3', '') : '<i class="fa-solid fa-server text-sky-400 text-xs"></i>';
-                const lbl = p.host && p.port
-                    ? `${String(p.protocol || 'http').toUpperCase()} · ${p.host}:${p.port}${p.country ? ' (' + p.country + ')' : ''}`
-                    : (p.label || p.raw || p.id);
-                return `<button type="button" data-tf-pk="${esc(p.id)}" class="tf-util-item ${curVal === p.id ? 'active' : ''}">${fl}<span class="font-mono text-[11px]">${esc(lbl)}</span></button>`;
+                const fl = formatProxyFlagHtml(p);
+                const lbl = formatProxyShortName(p);
+                return `<button type="button" data-tf-pk="${esc(p.id)}" class="tf-util-item ${curVal === p.id ? 'active' : ''}">${fl}<span class="truncate">${esc(lbl)}</span></button>`;
             })).join('');
             openCustomDropdown(btn, html, { align: 'center', minWidth: Math.round(btn.getBoundingClientRect().width), key: 'px:' + btnId });
             byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-pk]').forEach((opt) => {
@@ -5213,7 +9285,7 @@
                   style="background:linear-gradient(155deg,#1b174b,#14213f)">
                 <h3 class="text-lg font-bold text-amber-300">Sửa ${ids.length} kênh đã chọn</h3>
                 <div class="grid gap-3 sm:grid-cols-2">
-                    <div class="space-y-1"><label for="tfQuickRegionBtn" class="text-sky-300">Server PIA/SOCKS5</label>${picker('tfQuickRegion')}</div>
+                    <div class="space-y-1"><label for="tfQuickRegionBtn" class="text-sky-300">Server PIA VPN</label>${picker('tfQuickRegion')}</div>
                     <div class="space-y-1"><label for="tfQuickProxyBtn" class="text-sky-300">Proxy riêng</label>${picker('tfQuickProxy')}</div>
                 </div>
                 <label for="tfQuickFolder" class="block text-sky-300">Folder video</label>
@@ -5311,27 +9383,20 @@
         byId('tfAccLimit').disabled = Boolean(ch?.upload_folder_all);
 
         const defGrp = ch ? ch.group_id || '' : (latestState?.snapshot?.groups || []).find(group => group.id === selectedGroupId)?.id || '';
-        const defReg = ch?.pia_region || 'us-new-york';
         const defPx = ch?.proxy_id || '';
 
         if (byId('tfAccGroup')) byId('tfAccGroup').value = defGrp;
         if (byId('tfBulkGroup')) byId('tfBulkGroup').value = defGrp;
-        if (byId('tfAccRegion')) byId('tfAccRegion').value = defReg;
-        if (byId('tfBulkRegion')) byId('tfBulkRegion').value = defReg;
         if (byId('tfAccProxySelect')) byId('tfAccProxySelect').value = defPx;
         if (byId('tfBulkProxy')) byId('tfBulkProxy').value = defPx;
 
         syncGroupPickerUi('tfAccGroup', 'tfAccGroupDisp');
         syncGroupPickerUi('tfBulkGroup', 'tfBulkGroupDisp');
-        syncRegionPickerUi('tfAccRegion', 'tfAccRegionDisp');
-        syncRegionPickerUi('tfBulkRegion', 'tfBulkRegionDisp');
         syncProxyPickerUi('tfAccProxySelect', 'tfAccProxyDisp');
         syncProxyPickerUi('tfBulkProxy', 'tfBulkProxyDisp');
 
         bindAccountGroupPicker('tfAccGroupBtn', 'tfAccGroup', 'tfAccGroupDisp');
         bindAccountGroupPicker('tfBulkGroupBtn', 'tfBulkGroup', 'tfBulkGroupDisp');
-        bindRegionPickerBtn('tfAccRegionBtn', 'tfAccRegion', 'tfAccRegionDisp');
-        bindRegionPickerBtn('tfBulkRegionBtn', 'tfBulkRegion', 'tfBulkRegionDisp');
         bindProxyPickerBtn('tfAccProxyBtn', 'tfAccProxySelect', 'tfAccProxyDisp');
         bindProxyPickerBtn('tfBulkProxyBtn', 'tfBulkProxy', 'tfBulkProxyDisp');
 
@@ -5804,16 +9869,53 @@
 
     async function runStartChannels(ids, forceRender = undefined, { fromMonitor = false } = {}) {
         if (!ids.length) return toast('Chưa có kênh nào để chạy.', 'warn');
+        // Phản hồi tức thì 0ms: đổi nút ▶ -> ⏹ và giữ blur ổn định xuyên suốt các poll cũ cho đến khi backend xác nhận đang chạy!
+        const snapChs = latestState?.snapshot?.channels || [];
+        const idSet = new Set(ids);
+        const isHiddenNow = !folderMonitorEnabled(latestState?.snapshot);
+        const holdUntil = Date.now() + 7000;
+        for (const cid of ids) {
+            optimisticStartingChannels.set(cid, { until: holdUntil, hidden: isHiddenNow });
+        }
+        for (const c of snapChs) {
+            if (!idSet.has(c.id)) continue;
+            c.runtime = Object.assign({}, c.runtime || {}, {
+                status: 'uploading',
+                stage: 'Đang khởi chạy…',
+                message: 'Đang mở trình duyệt upload…',
+                progress: 0,
+                hidden_upload: isHiddenNow,
+            });
+        }
+        renderAll();
+        if (typeof window._tfSyncMobHiddenOverlays === 'function') {
+            window._tfSyncMobHiddenOverlays(snapChs, latestState?.snapshot);
+        }
         try {
             const overrides = {};
             if (forceRender !== undefined) overrides.render_before_upload = forceRender;
             const res = await apiCmd('start_channels', { channel_ids: ids, overrides });
-            const qn = (res.queued || []).length;
+            const queuedIds = new Set(Array.isArray(res.queued) ? res.queued : []);
+            for (const cid of ids) {
+                if (queuedIds.has(cid)) {
+                    optimisticStartingChannels.set(cid, { until: Date.now() + 6000, hidden: isHiddenNow });
+                } else {
+                    optimisticStartingChannels.delete(cid);
+                }
+            }
+            const qn = queuedIds.size;
             const sk = (res.skipped || []).length;
-            toast(`Đã chạy ${qn} kênh${sk ? ` (bỏ qua ${sk}: ${res.skipped[0].reason})` : ''}.`, qn > 0 ? 'success' : 'warn');
+            const msg = qn > 0
+                ? `Đã bắt đầu upload ${qn} kênh${sk ? ` (bỏ qua ${sk}: ${res.skipped[0].reason})` : ''}.`
+                : `Không chạy được kênh nào${sk ? ` (${res.skipped[0].reason})` : ''}.`;
+            toast(msg, qn > 0 ? 'info' : 'warn');
             if (!fromMonitor) openFolderMonitorAfterStart(res);
             refreshState(false);
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) {
+            for (const cid of ids) optimisticStartingChannels.delete(cid);
+            toast(e.message, 'error');
+            refreshState(false);
+        }
     }
 
     function targetChannelIdsForAction(fallbackAll = false) {
@@ -5855,7 +9957,14 @@
         ids.forEach((id) => allSelected ? selectedChannelIds.delete(id) : selectedChannelIds.add(id));
         syncSelectedRowsVisual(tbody, 'data-tf-yt-row');
     });
-    byId('tfSidebarMonitorBtn')?.addEventListener('click', () => {
+    byId('tfSidebarMonitorBtn')?.addEventListener('click', async () => {
+        if (latestState?.snapshot?.capabilities?.native_upload_monitor) {
+            try {
+                await apiCmd('show_native_upload_monitor', {}, 15);
+                toast('Đã mở bảng upload trên máy chạy Web Agent.', 'success');
+            } catch (error) { toast(error.message, 'error'); }
+            return;
+        }
         const ids = targetChannelIdsForAction();
         openUploadMonitorModal(ids[0], [], ids.length ? ids : null);
     });
@@ -5877,7 +9986,53 @@
     });
     byId('tfSetDownloadBat')?.addEventListener('click', downloadBatInstaller);
 
-    byId('tfTopPiaBtn')?.addEventListener('click', openProxyModal);
+    let piaSetupPending = false;
+    let piaIpPending = false;
+    function renderPiaStatus(state) {
+        const button = byId('tfTopPiaBtn');
+        const sub = byId('tfTopPiaSub');
+        const status = state?.snapshot?.orbita_vpn;
+        const configured = ['configured', 'ready'].includes(status?.state);
+        if (!button || !sub) return;
+        button.disabled = piaSetupPending || configured || !state?.online || !status;
+        sub.textContent = piaSetupPending ? 'Đang lưu quy tắc…' : !state?.online ? 'Agent offline'
+            : configured ? 'Đã tách' : status?.state === 'error' ? 'Chưa tách được' : 'Chưa tách';
+        sub.title = status?.state === 'error' ? status.message : sub.textContent;
+        sub.classList.toggle('text-emerald-300', configured);
+        const ipButton = byId('tfCheckOrbitaIp');
+        if (ipButton) ipButton.disabled = piaIpPending || !state?.online || !configured;
+    }
+    byId('tfTopPiaBtn')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        if (button.disabled) return;
+        piaSetupPending = true;
+        renderPiaStatus(latestState);
+        const snapshot = latestState?.snapshot;
+        try {
+            const status = await apiCmd('split_pia_orbita', {}, 15);
+            if (snapshot === latestState?.snapshot && status?.state === 'configured') snapshot.orbita_vpn = status;
+            toast('Đã tách PIA', 'success');
+        } catch (error) {
+            toast(error.message, 'error');
+        } finally {
+            piaSetupPending = false;
+            renderPiaStatus(latestState);
+            refreshState(false);
+        }
+    });
+    byId('tfCheckOrbitaIp')?.addEventListener('click', async () => {
+        piaIpPending = true;
+        renderPiaStatus(latestState);
+        try {
+            const result = await apiCmd('check_orbita_ip', {}, 45);
+            toast(result.message, result.ip ? 'success' : 'warn');
+        } catch (error) {
+            toast(error.message, 'error');
+        } finally {
+            piaIpPending = false;
+            renderPiaStatus(latestState);
+        }
+    });
     let autoLoginTargetIds = [];
     let autoLoginStarting = false;
 
@@ -5929,9 +10084,11 @@
         }
     }
 
-    function openAutoLoginModal() {
+    function openAutoLoginModal(explicitIds = null) {
         const snap = latestState?.snapshot || {};
-        autoLoginTargetIds = targetChannelIdsForAction(true);
+        autoLoginTargetIds = (Array.isArray(explicitIds) && explicitIds.length)
+            ? explicitIds.slice()
+            : targetChannelIdsForAction(true);
         if (!autoLoginTargetIds.length) return toast('Chưa có kênh để đăng nhập.', 'warn');
         const chMap = Object.fromEntries((snap.channels || []).map((c) => [c.id, c]));
         const list = byId('tfAlChannelList');
@@ -5943,6 +10100,9 @@
                 if (c.has_password) tags.push('<span class="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300">Pass TikTok</span>');
                 if (c.has_outlook_oauth) tags.push('<span class="px-1.5 py-0.5 rounded bg-sky-950 text-sky-300">Outlook OAuth2</span>');
                 if (c.has_totp) tags.push('<span class="px-1.5 py-0.5 rounded bg-purple-950 text-purple-300">2FA</span>');
+                if (c.has_email_password) tags.push('<span class="px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300">Pass Mail</span>');
+                if (c.has_recovery_email) tags.push('<span class="px-1.5 py-0.5 rounded bg-teal-950 text-teal-300">Mail KP</span>');
+                if (!c.has_outlook_oauth && !c.has_totp && c.has_email_password) tags.push('<span class="px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-300">Tự lấy OAuth2</span>');
                 if (!tags.length) tags.push('<span class="px-1.5 py-0.5 rounded bg-amber-950 text-amber-300">Chưa có Pass/OAuth2</span>');
                 return `
                     <label class="px-3 py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-900">
@@ -5984,12 +10144,12 @@
         try {
             const r = await apiCmd('auto_login', {
                 channel_ids: ids,
-                visible_browser: false,
+                visible_browser: visibleBrowserEnabled(),
+                recovery_suffix: localStorage.getItem('tikflow_mail_recovery_preview_suffix') || '',
             }, 30);
             toast(`Đã khởi chạy Auto Login cho ${r.queued} tài khoản!`, 'success');
-            const loginIds = (r.channel_ids || ids).filter((id) => ids.includes(id));
             byId('tfModalAutoLogin').classList.add('hidden');
-            openUploadMonitorModal(loginIds[0], loginIds);
+            refreshState(false);
         } catch (e) { toast(e.message, 'error'); }
         finally {
             autoLoginStarting = false;
@@ -6054,6 +10214,7 @@
         selectedGroupId = groupId;
         uploaderGroupPreference('selected-group', groupStateScope(latestState), groupId);
         selectedChannelIds.clear();
+        if (typeof updateAutoReloadUi === 'function') updateAutoReloadUi();
     }
 
     function openGroupDropdownMenu(btn) {
@@ -6085,11 +10246,338 @@
     });
     byId('tfDashSearch')?.addEventListener('input', (e) => { searchQuery = e.target.value || ''; renderAll(); });
 
+    // ── Tự động tải lại theo TỪNG NHÓM (có checkbox bật/tắt, chống chồng vòng) ──
+    const AUTO_RELOAD_GROUPS_LS_KEY = 'tf_auto_reload_groups_v1';
+    const AUTO_RELOAD_CD_LS_KEY = 'tf_auto_reload_manual_cd';
+    const AUTO_RELOAD_BUSY_STATUSES = new Set(['uploading', 'queued', 'rendering', 'queued_render', 'stopping']);
+    const autoReloadGroups = (() => {
+        try {
+            const parsed = JSON.parse(localStorage.getItem(AUTO_RELOAD_GROUPS_LS_KEY) || '{}');
+            return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+        } catch (_) {
+            return {};
+        }
+    })();
+    const autoReloadRunner = { running: false, groupKey: '', abort: false, done: 0, total: 0 };
+
+    function currentAutoReloadGroupKey() {
+        return selectedGroupId || 'all';
+    }
+
+    function getGroupDisplayName(gk) {
+        if (!gk || gk === 'all') return 'Tất cả';
+        if (gk === ungroupedFilter) return 'Chưa phân nhóm';
+        const g = (latestState?.snapshot?.groups || []).find((x) => x.id === gk);
+        return g?.name || 'Nhóm';
+    }
+
+    function getGroupAutoReloadCfg(gk) {
+        const key = gk || 'all';
+        let cfg = autoReloadGroups[key];
+        if (!cfg || typeof cfg !== 'object') {
+            cfg = { enabled: false, minutes: 30, nextRunAt: 0 };
+            autoReloadGroups[key] = cfg;
+        }
+        const m = Number(cfg.minutes);
+        cfg.minutes = [15, 30, 60].includes(m) ? m : 30;
+        cfg.enabled = Boolean(cfg.enabled);
+        cfg.nextRunAt = Number(cfg.nextRunAt || 0);
+        return cfg;
+    }
+
+    function saveAutoReloadGroups() {
+        try {
+            localStorage.setItem(AUTO_RELOAD_GROUPS_LS_KEY, JSON.stringify(autoReloadGroups));
+        } catch (_) {}
+    }
+
+    function isChannelAutoReloadEnabled(ch) {
+        if (!ch) return false;
+        if (autoReloadGroups['all']?.enabled) return true;
+        const knownGroupIds = new Set((latestState?.snapshot?.groups || []).map((g) => g.id));
+        const gk = (ch.group_id && knownGroupIds.has(ch.group_id)) ? ch.group_id : ungroupedFilter;
+        return Boolean(autoReloadGroups[gk]?.enabled);
+    }
+
+    function updateAutoReloadUi() {
+        const gk = currentAutoReloadGroupKey();
+        const cfg = getGroupAutoReloadCfg(gk);
+        const isThisScanning = autoReloadRunner.running && autoReloadRunner.groupKey === gk;
+        const chk = byId('tfAutoReloadChk');
+        const lbl = byId('tfAutoReloadLbl');
+        const stEl = byId('tfAutoReloadStatus');
+        const ico = byId('tfAutoReloadIcon');
+        const wrap = byId('tfAutoReloadWrap');
+        if (chk && chk.checked !== cfg.enabled) chk.checked = cfg.enabled;
+        if (lbl) lbl.textContent = `${cfg.minutes}p`;
+        if (ico) ico.classList.toggle('fa-spin', isThisScanning);
+        if (wrap) {
+            wrap.classList.toggle('border-emerald-300/80', isThisScanning);
+            wrap.classList.toggle('border-cyan-300/70', !isThisScanning && cfg.enabled);
+            wrap.classList.toggle('border-slate-500/60', !isThisScanning && !cfg.enabled);
+            wrap.style.background = isThisScanning
+                ? 'linear-gradient(135deg,#059669,#0284c7)'
+                : (cfg.enabled
+                    ? 'linear-gradient(135deg,#0284c7,#4f46e5)'
+                    : 'linear-gradient(135deg,#334155,#1e293b)');
+        }
+        if (!stEl) return;
+        if (isThisScanning) {
+            stEl.textContent = `Quét ${autoReloadRunner.done}/${autoReloadRunner.total}`;
+            stEl.className = 'ml-0.5 px-1.5 py-0.5 rounded-md bg-black/30 hover:bg-black/45 font-mono text-[10.5px] text-emerald-300 font-extrabold cursor-pointer transition';
+        } else if (!cfg.enabled) {
+            stEl.textContent = 'Quét ngay';
+            stEl.className = 'ml-0.5 px-1.5 py-0.5 rounded-md bg-black/30 hover:bg-black/45 text-[10px] text-slate-200 hover:text-cyan-200 cursor-pointer transition';
+        } else {
+            const remSec = Math.max(0, Math.ceil((cfg.nextRunAt - Date.now()) / 1000));
+            const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+            const ss = String(remSec % 60).padStart(2, '0');
+            stEl.textContent = `${mm}:${ss}`;
+            stEl.className = 'ml-0.5 px-1.5 py-0.5 rounded-md bg-black/30 hover:bg-black/45 font-mono text-[10.5px] text-amber-300 hover:text-white cursor-pointer transition';
+        }
+    }
+
+    const manualChannelCooldowns = new Map(); // cid -> { until, timerId }
+
+    function saveManualCooldowns() {
+        const now = Date.now();
+        const out = {};
+        for (const [cid, rec] of manualChannelCooldowns.entries()) {
+            if (rec && rec.until > now) out[cid] = rec.until;
+        }
+        try {
+            if (Object.keys(out).length) localStorage.setItem(AUTO_RELOAD_CD_LS_KEY, JSON.stringify(out));
+            else localStorage.removeItem(AUTO_RELOAD_CD_LS_KEY);
+        } catch (_) {}
+    }
+
+    function scheduleManualChannelTimer(cid, delayMs) {
+        return setTimeout(async () => {
+            manualChannelCooldowns.delete(cid);
+            saveManualCooldowns();
+            const liveCh = (latestState?.snapshot?.channels || []).find((x) => x.id === cid);
+            if (!liveCh?.has_cookie || !isChannelAutoReloadEnabled(liveCh)) return;
+            const liveSt = String(liveCh?.runtime?.status || 'idle');
+            if (AUTO_RELOAD_BUSY_STATUSES.has(liveSt) || liveCh?.runtime?.mobile_ui?.active) return;
+            try {
+                if (typeof window._tfReloadMobileCard === 'function') {
+                    await window._tfReloadMobileCard(cid, { silent: true });
+                } else {
+                    await apiCmd('direct_check', {
+                        mode: 'post',
+                        channel_ids: [cid],
+                        cursor: 0,
+                        count: 21,
+                        post_list_only: false,
+                        penalty_limit: 9,
+                        skip_geo: true,
+                    }, 55);
+                }
+            } catch (_) {}
+        }, Math.max(1000, delayMs));
+    }
+
+    function restoreManualChannelCooldowns() {
+        for (const rec of manualChannelCooldowns.values()) {
+            if (rec?.timerId) clearTimeout(rec.timerId);
+        }
+        manualChannelCooldowns.clear();
+        let parsed = {};
+        try {
+            parsed = JSON.parse(localStorage.getItem(AUTO_RELOAD_CD_LS_KEY) || '{}') || {};
+        } catch (_) {
+            parsed = {};
+        }
+        const now = Date.now();
+        let dirty = false;
+        for (const [cid, rawUntil] of Object.entries(parsed)) {
+            const until = Number(rawUntil || 0);
+            if (!cid || !Number.isFinite(until) || until <= now) {
+                dirty = true;
+                continue;
+            }
+            const timerId = scheduleManualChannelTimer(cid, until - now);
+            manualChannelCooldowns.set(cid, { until, timerId });
+        }
+        if (dirty) saveManualCooldowns();
+    }
+
+    window._tfMarkManualChannelReload = (cid) => {
+        if (!cid) return;
+        const prev = manualChannelCooldowns.get(cid);
+        if (prev?.timerId) clearTimeout(prev.timerId);
+        const cfg = getGroupAutoReloadCfg(currentAutoReloadGroupKey());
+        const delayMs = cfg.minutes * 60 * 1000;
+        const until = Date.now() + delayMs;
+        const timerId = scheduleManualChannelTimer(cid, delayMs);
+        manualChannelCooldowns.set(cid, { until, timerId });
+        saveManualCooldowns();
+    };
+
+    async function runAutoReloadCycle(groupKey, manual = false) {
+        const gk = groupKey || currentAutoReloadGroupKey();
+        const cfg = getGroupAutoReloadCfg(gk);
+        const grpName = getGroupDisplayName(gk);
+        if (autoReloadRunner.running) {
+            if (manual) toast(`Đang quét nhóm ${getGroupDisplayName(autoReloadRunner.groupKey)} (${autoReloadRunner.done}/${autoReloadRunner.total})…`, 'info');
+            return;
+        }
+        const scopedCh = channelsInGroup(latestState?.snapshot, gk);
+        const nowCycle = Date.now();
+        const targets = scopedCh.filter((ch) => {
+            if (!ch?.has_cookie) return false;
+            const st = String(ch?.runtime?.status || 'idle');
+            if (AUTO_RELOAD_BUSY_STATUSES.has(st)) return false;
+            if (ch?.runtime?.mobile_ui?.active) return false;
+            const cd = manualChannelCooldowns.get(ch.id);
+            if (!manual && cd && nowCycle < cd.until) return false;
+            return true;
+        });
+        if (!targets.length) {
+            if (manual) toast(`Nhóm "${grpName}" không có kênh khả dụng để tải lại.`, 'warn');
+            if (cfg.enabled) {
+                cfg.nextRunAt = Date.now() + cfg.minutes * 60 * 1000;
+                saveAutoReloadGroups();
+            }
+            updateAutoReloadUi();
+            return;
+        }
+        autoReloadRunner.running = true;
+        autoReloadRunner.groupKey = gk;
+        autoReloadRunner.abort = false;
+        autoReloadRunner.done = 0;
+        autoReloadRunner.total = targets.length;
+        updateAutoReloadUi();
+        if (manual) toast(`Bắt đầu quét lại nhóm "${grpName}" (${targets.length} kênh)…`, 'info');
+
+        let cursorIdx = 0;
+        const workerCount = Math.min(2, targets.length);
+        const runOne = async () => {
+            while (!autoReloadRunner.abort) {
+                const idx = cursorIdx++;
+                if (idx >= targets.length) break;
+                const cid = targets[idx].id;
+                const liveCh = (latestState?.snapshot?.channels || []).find((x) => x.id === cid);
+                const liveSt = String(liveCh?.runtime?.status || 'idle');
+                const cdLive = manualChannelCooldowns.get(cid);
+                if (AUTO_RELOAD_BUSY_STATUSES.has(liveSt) || liveCh?.runtime?.mobile_ui?.active || (!manual && cdLive && Date.now() < cdLive.until)) {
+                    autoReloadRunner.done++;
+                    updateAutoReloadUi();
+                    continue;
+                }
+                try {
+                    if (typeof window._tfReloadMobileCard === 'function') {
+                        await window._tfReloadMobileCard(cid, { silent: true });
+                    } else {
+                        await apiCmd('direct_check', {
+                            mode: 'post',
+                            channel_ids: [cid],
+                            cursor: 0,
+                            count: 21,
+                            post_list_only: false,
+                            penalty_limit: 9,
+                            skip_geo: true,
+                        }, 55);
+                    }
+                } catch (_) {}
+                autoReloadRunner.done++;
+                updateAutoReloadUi();
+                await new Promise((r) => setTimeout(r, 300));
+            }
+        };
+        try {
+            await Promise.all(Array.from({ length: workerCount }, () => runOne()));
+        } finally {
+            const finishedCount = autoReloadRunner.done;
+            const totalCount = autoReloadRunner.total;
+            const wasAborted = autoReloadRunner.abort;
+            autoReloadRunner.running = false;
+            autoReloadRunner.groupKey = '';
+            autoReloadRunner.abort = false;
+            if (!wasAborted) {
+                refreshState(false);
+                if (manual) toast(`Đã quét xong nhóm "${grpName}" (${finishedCount}/${totalCount} kênh).`, 'success');
+            }
+            if (cfg.enabled) {
+                cfg.nextRunAt = Date.now() + cfg.minutes * 60 * 1000;
+                saveAutoReloadGroups();
+            }
+            updateAutoReloadUi();
+        }
+    }
+
+    byId('tfAutoReloadChk')?.addEventListener('change', (e) => {
+        const gk = currentAutoReloadGroupKey();
+        const cfg = getGroupAutoReloadCfg(gk);
+        const grpName = getGroupDisplayName(gk);
+        cfg.enabled = Boolean(e.target.checked);
+        if (cfg.enabled) {
+            cfg.nextRunAt = Date.now() + cfg.minutes * 60 * 1000;
+            toast(`Đã bật tự tải lại nhóm "${grpName}" (mỗi ${cfg.minutes}p).`, 'success');
+        } else {
+            cfg.nextRunAt = 0;
+            if (autoReloadRunner.running && autoReloadRunner.groupKey === gk) {
+                autoReloadRunner.abort = true;
+            }
+            toast(`Đã tắt tự tải lại nhóm "${grpName}".`, 'info');
+        }
+        saveAutoReloadGroups();
+        updateAutoReloadUi();
+    });
+
+    const AUTO_RELOAD_OPTS = [
+        { val: 15, icon: '⏱️', label: 'Mỗi 15 phút' },
+        { val: 30, icon: '⏱️', label: 'Mỗi 30 phút' },
+        { val: 60, icon: '⏱️', label: 'Mỗi 60 phút' },
+    ];
+    byId('tfAutoReloadBtn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const btn = e.currentTarget;
+        const gk = currentAutoReloadGroupKey();
+        const cfg = getGroupAutoReloadCfg(gk);
+        const html = AUTO_RELOAD_OPTS.map((o) => {
+            const active = o.val === cfg.minutes;
+            return `<button type="button" data-tf-pick-ar="${o.val}" class="tf-util-item ${active ? 'active' : ''}"><span>${o.icon}</span><span class="truncate">${o.label}</span></button>`;
+        }).join('');
+        openCustomDropdown(btn, html, { align: 'left', minWidth: 155, key: 'auto_reload' });
+        byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-pick-ar]').forEach((opt) => {
+            opt.onclick = (ev) => {
+                ev.stopPropagation();
+                const val = Number(opt.getAttribute('data-tf-pick-ar') || 30);
+                closeFloatingMenus();
+                cfg.minutes = [15, 30, 60].includes(val) ? val : 30;
+                if (cfg.enabled) {
+                    cfg.nextRunAt = Date.now() + cfg.minutes * 60 * 1000;
+                }
+                saveAutoReloadGroups();
+                updateAutoReloadUi();
+                toast(`Chu kỳ nhóm "${getGroupDisplayName(gk)}": mỗi ${cfg.minutes} phút.`, 'success');
+            };
+        });
+    });
+    byId('tfAutoReloadStatus')?.addEventListener('click', () => {
+        runAutoReloadCycle(currentAutoReloadGroupKey(), true);
+    });
+    restoreManualChannelCooldowns();
+    updateAutoReloadUi();
+    setInterval(() => {
+        updateAutoReloadUi();
+        if (autoReloadRunner.running || !latestState?.snapshot?.channels?.length) return;
+        const now = Date.now();
+        for (const [gk, cfg] of Object.entries(autoReloadGroups)) {
+            if (cfg?.enabled && Number(cfg.nextRunAt || 0) > 0 && now >= Number(cfg.nextRunAt)) {
+                runAutoReloadCycle(gk, false);
+                break;
+            }
+        }
+    }, 1000);
+
     function syncUploadCheckboxes(snap = latestState?.snapshot) {
         const settings = snap?.run_settings || {};
         for (const [key, ids] of Object.entries(uploadCheckboxes)) {
             const edit = uploadSettingEdits.get(key);
-            const value = key === 'open_folder_upload_monitor' ? folderMonitorEnabled(snap) : edit?.value ?? Boolean(settings[key] ?? true);
+            const defaultVal = (key === 'upload_via_mobile_api' || key === 'visible_browser') ? false : true;
+            const value = key === 'open_folder_upload_monitor' ? folderMonitorEnabled(snap) : edit?.value ?? Boolean(settings[key] ?? defaultVal);
             for (const id of ids) {
                 const input = byId(id);
                 if (input) {
@@ -6101,18 +10589,28 @@
     }
 
     async function saveUploadCheckbox(key, value) {
-        const edit = { value, saving: true };
-        uploadSettingEdits.set(key, edit);
+        const patch = { [key]: value };
+        // Hai chế độ loại trừ nhau 2 chiều: tích cái này tự tắt cái kia
+        if (key === 'upload_via_mobile_api' && value) patch.open_folder_upload_monitor = false;
+        if (key === 'open_folder_upload_monitor' && value) patch.upload_via_mobile_api = false;
+        for (const [k, v] of Object.entries(patch)) {
+            uploadSettingEdits.set(k, { value: v, saving: true });
+        }
         syncUploadCheckboxes();
         try {
-            const result = await apiCmd('update_run_settings', { [key]: value });
-            edit.rev = result?.rev;
-            edit.expires = Date.now() + 15000;
-            edit.saving = false;
-            if (key === 'open_folder_upload_monitor') localStorage.setItem('tf_open_folder_upload_monitor:' + workspaceOwner, String(value));
-            if (latestState?.snapshot?.run_settings) latestState.snapshot.run_settings[key] = value;
+            const result = await apiCmd('update_run_settings', patch);
+            for (const [k, v] of Object.entries(patch)) {
+                const ed = uploadSettingEdits.get(k);
+                if (ed) {
+                    ed.rev = result?.rev;
+                    ed.expires = Date.now() + 15000;
+                    ed.saving = false;
+                }
+                if (k === 'open_folder_upload_monitor') localStorage.setItem('tf_open_folder_upload_monitor:' + workspaceOwner, String(v));
+                if (latestState?.snapshot?.run_settings) latestState.snapshot.run_settings[k] = v;
+            }
         } catch (error) {
-            uploadSettingEdits.delete(key);
+            for (const k of Object.keys(patch)) uploadSettingEdits.delete(k);
             toast(error.message, 'error');
         } finally {
             syncUploadCheckboxes();
@@ -6407,7 +10905,7 @@
         const seconds = Number(ts);
         const date = new Date(seconds * 1000);
         if (seconds < 100000 || Number.isNaN(date.getTime())) return '—';
-        return `${postTimeFormatter.format(date).replace(',', '')} (giờ VN)`;
+        return `${postTimeFormatter.format(date).replace(',', '')} (giờ Việt Nam)`;
     }
 
     function flagImgHtml(code) {
@@ -6580,8 +11078,14 @@
                 : '<i class="fa-solid fa-check"></i><span>Đã tải hết</span>';
         }
 
-        const fypAppealable = cpState.items.filter((x) => !x.penalty_check && x.shadowban && ![1, 2, 3].includes(Number(x.appeal_status || 0)));
-        const anyLostFyp = cpState.items.some((x) => !x.penalty_check && x.shadowban);
+        const isQuickFypAppealable = (x) => !x.penalty_check
+            && Boolean(x.shadowban || x.is_fyp_restricted)
+            && !x.is_crp_punished
+            && !x.is_restored
+            && ![1, 2, 3].includes(Number(x.appeal_status || 0));
+        const fypAppealable = cpState.items.filter(isQuickFypAppealable);
+        const anyPureLostFyp = cpState.items.some((x) => !x.penalty_check && Boolean(x.shadowban || x.is_fyp_restricted) && !x.is_crp_punished);
+        const anyCrpLostFyp = cpState.items.some((x) => !x.penalty_check && Boolean(x.is_crp_punished));
         const qaBtn = byId('tfCpQuickAppealBtn');
         if (qaBtn) {
             const canAppeal = fypAppealable.length > 0 && !cpState.loading;
@@ -6590,8 +11094,12 @@
             qaBtn.classList.toggle('cursor-not-allowed', !canAppeal);
             qaBtn.classList.toggle('grayscale', !canAppeal);
             qaBtn.title = canAppeal
-                ? `Gửi kháng nghị nhanh cho ${fypAppealable.length} video bị mất FYP`
-                : (anyLostFyp ? 'Tất cả video mất FYP đang xét duyệt hoặc đã khôi phục' : 'Không có video nào bị mất FYP trong bảng Check Post');
+                ? `Gửi kháng nghị nhanh (1-click) cho ${fypAppealable.length} video mất FYP thuần (không gồm video lỗi Quỹ BKT cần khiếu nại văn bản)`
+                : (anyPureLostFyp
+                    ? 'Tất cả video mất FYP thuần đang xét duyệt hoặc đã khôi phục'
+                    : (anyCrpLostFyp
+                        ? 'Video mất FYP do lỗi Quỹ BKT (VD: Vấn đề bảo mật) cần bấm vào cột Án phạt để gửi khiếu nại kèm văn bản'
+                        : 'Không có video nào bị mất FYP thuần trong bảng Check Post'));
             qaBtn.innerHTML = canAppeal
                 ? `<i class="fa-solid fa-bolt text-amber-300"></i><span>Gửi kháng nghị nhanh (${fypAppealable.length})</span>`
                 : `<i class="fa-solid fa-bolt text-slate-300"></i><span>Gửi kháng nghị nhanh</span>`;
@@ -6599,17 +11107,17 @@
 
         const tbody = byId('tfCpTbody');
         if (cpState.loading && !cpState.items.length) {
-            tbody.innerHTML = '<tr><td colspan="12" role="status" class="p-10 text-center text-cyan-300 font-bold"><i class="fa-solid fa-spinner animate-spin mr-2"></i>Đang tải danh sách video từ TikTok Studio…</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="14" role="status" class="p-10 text-center text-cyan-300 font-bold"><i class="fa-solid fa-spinner animate-spin mr-2"></i>Đang tải danh sách video từ TikTok Studio…</td></tr>';
             return;
         }
         if (cpState.loadError && !cpState.items.length) {
-            tbody.innerHTML = `<tr><td colspan="12" role="alert" class="p-10 text-center text-amber-300 font-bold">${esc(cpState.loadError)}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="14" role="alert" class="p-10 text-center text-amber-300 font-bold">${esc(cpState.loadError)}</td></tr>`;
             return;
         }
         if (!rows.length) {
             const waitingForPenalties = cpState.filter === 'penalty' && cpState.items.some(item => item.penalty_check === 'pending');
             const status = waitingForPenalties ? 'Đang kiểm tra án phạt…' : 'Không có video nào phù hợp với bộ lọc.';
-            tbody.innerHTML = `<tr><td colspan="12" role="status" class="p-10 text-center text-slate-400">${status}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="14" role="status" class="p-10 text-center text-slate-400">${status}</td></tr>`;
             return;
         }
 
@@ -6626,11 +11134,15 @@
             const checkBadge = v.penalty_check ? `<span class="text-amber-300 text-[10px] font-bold">${checkLabel}</span>` : '';
             const apSt = Number(v.appeal_status ?? 0);
             const isRestored = Boolean(v.is_restored || apSt === 1);
-            const shActive = !isRestored && Boolean(v.shadowban);
-            const penActive = !isRestored && Boolean(v.penalty_flag || v.is_dup);
+            const shActive = !isRestored && Boolean(v.shadowban || v.is_fyp_restricted);
+            const penActive = !isRestored && Boolean(v.penalty_flag || v.is_dup || v.is_crp_punished);
 
+            const rawShReason = String(v.shadow_reason || '').replace(/\s*·?\s*Cần cookie chính chủ để xem chi tiết lý do/gi, '').trim();
+            const shTooltip = v.is_crp_punished
+                ? `Hạn chế đề xuất Cho bạn (Do lỗi: ${v.crp_reason_title || 'Loại khỏi Quỹ BKT'} — Bấm để xem biên bản & gửi khiếu nại văn bản)`
+                : (rawShReason || 'Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Hạn chế FYP — Bấm để xem & kháng nghị)');
             const shHtml = checkBadge || (shActive
-                ? `<button type="button" data-tf-cp-pen="${esc(v.aweme_id)}" title="${esc(v.shadow_reason || 'Bị hạn chế đề xuất Xu hướng (FYP) — Bấm để kháng nghị')}" class="h-[22px] px-2 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold leading-none inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer hover:bg-rose-900"><i class="fa-solid fa-ban text-[8px] text-rose-400"></i><span>Mất FYP</span></button>`
+                ? `<button type="button" data-tf-cp-pen="${esc(v.aweme_id)}" title="${esc(shTooltip)}" class="h-[22px] px-2 rounded bg-rose-950/90 text-rose-300 border border-rose-800 text-[10px] font-bold leading-none inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer hover:bg-rose-900"><i class="fa-solid fa-ban text-[8px] text-rose-400"></i><span>Mất FYP</span></button>`
                 : `<span class="h-[22px] px-2 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800 text-[10px] font-bold leading-none inline-flex items-center justify-center gap-1 whitespace-nowrap"><i class="fa-solid fa-check text-[8px]"></i><span>Không</span></span>`);
 
             const penBtnStyle = (apSt === 2 || apSt === 3)
@@ -6650,7 +11162,7 @@
                     : {
                         cls: 'bg-rose-950/90 text-rose-300 border-rose-800 hover:bg-rose-900',
                         icon: '<i class="fa-solid fa-triangle-exclamation text-[8px] text-amber-300 flex-shrink-0"></i>',
-                        label: v.is_dup ? 'Trùng / BQ' : 'Vi phạm',
+                        label: v.is_crp_punished ? (v.crp_reason_title || 'Bị loại BKT') : (v.is_dup ? 'Trùng / BQ' : 'Vi phạm'),
                         title: v.penalty_details || 'Đang dính án phạt kiểm duyệt TikTok — Bấm để kháng nghị',
                     });
 
@@ -6688,15 +11200,35 @@
                             <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition"><i class="fa-solid fa-play text-[10px]"></i></div>
                         </a>
                     </td>
-                    <!-- Mô tả & Thời gian -->
-                    <td class="py-1.5 px-3 w-[270px] whitespace-normal text-center border-r border-slate-800/80">
-                        <div class="tf-cp-description flex flex-col items-center justify-center">
-                            <p class="text-xs text-slate-100 font-medium line-clamp-2 break-words leading-relaxed text-center" title="${esc(v.desc)}">${esc(v.desc)}</p>
-                            <div class="flex items-center justify-center gap-1.5 text-[11px] text-slate-100 font-semibold font-mono tracking-tight">
-                                <i class="fa-regular fa-clock text-cyan-400 text-[10px]"></i>
-                                <span>${fmtPostTime(v.create_time)}</span>
+                    <!-- Mô tả & Thời gian + ID nhỏ bên dưới -->
+                    <td class="py-1 px-2.5 w-[270px] whitespace-normal text-center border-r border-slate-800/80">
+                        <div class="tf-cp-description flex flex-col items-center justify-center leading-tight">
+                            <p class="text-[11.5px] text-slate-100 font-medium line-clamp-1 break-words leading-snug text-center max-w-full" title="${esc(v.desc)}">${esc(v.desc)}</p>
+                            <div class="flex items-center justify-center gap-1 text-[10.5px] font-semibold font-mono tracking-tight mt-0.5">
+                                <i class="fa-regular fa-clock text-cyan-400 text-[9.5px]"></i>
+                                <span>${fmtPostTime(v.create_time).replace(/^(\d{2}\/\d{2}\/\d{4})\s+(\d{2}:\d{2})(.*)$/, '<span class="text-cyan-300">$1</span> <span class="text-amber-300 font-bold">$2</span><span class="text-white text-[9.5px]">$3</span>')}</span>
+                            </div>
+                            <div class="flex items-center justify-center gap-1 mt-0.5 leading-none">
+                                <span data-tf-cp-copy="${esc(v.aweme_id)}" title="Click để sao chép ID: ${esc(v.aweme_id)}" class="inline-flex items-center gap-1 font-mono text-[9.5px] font-semibold text-white bg-slate-900/95 hover:bg-cyan-950/90 border border-slate-600/85 hover:border-cyan-400/75 rounded px-1.5 py-0.5 transition cursor-pointer select-none">
+                                    <span>ID: ${esc(v.aweme_id)}</span>
+                                    <a href="${esc(openUrl)}" target="_blank" onclick="event.stopPropagation()" class="text-cyan-400 hover:text-emerald-300 transition" title="Mở video TikTok">
+                                        <i class="fa-solid fa-arrow-up-right-from-square text-[8.5px]"></i>
+                                    </a>
+                                </span>
                             </div>
                         </div>
+                    </td>
+                    <!-- Thiết bị / Bản phát -->
+                    <td class="py-1 px-1.5 w-[108px] text-center border-r border-slate-800/80">
+                        ${(v.source_label || (v.quality && v.quality !== 'Chuẩn')) ? `
+                            <div class="flex flex-col items-center justify-center gap-1 leading-none">
+                                ${v.source_label ? `<span class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-slate-800/90 text-slate-200 border border-slate-700/80 inline-flex items-center gap-1 whitespace-nowrap" title="Thiết bị / nguồn tải video lên"><i class="fa-solid ${esc(v.source_icon || 'fa-mobile-screen')} text-cyan-400 text-[9px]"></i><span>${esc(v.source_label)}</span></span>` : ''}
+                                <div class="inline-flex items-center gap-1">
+                                    ${(v.quality && v.quality !== 'Chuẩn') ? `<span class="px-1.5 py-0.5 rounded font-mono text-[9.5px] font-semibold bg-indigo-950/85 text-indigo-300 border border-indigo-700/75 whitespace-nowrap" title="Độ phân giải bản phát do TikTok trả về">TikTok ${esc(v.quality)}</span>` : ''}
+                                    ${v.is_muted ? `<i class="fa-solid fa-volume-xmark text-rose-400 text-[9px]" title="Âm thanh bị tắt"></i>` : ''}
+                                </div>
+                            </div>
+                        ` : `<span class="text-slate-500 text-[10px]">—</span>`}
                     </td>
                     <!-- Views -->
                     <td class="py-1 px-1.5 w-24 text-center font-mono border-r border-slate-800/80">
@@ -6726,12 +11258,38 @@
                             </div>
                         </div>
                     </td>
-                    <!-- Quốc gia -->
+                    <!-- RPM / Doanh thu -->
+                    <td class="py-1 px-1.5 w-24 text-center font-mono border-r border-slate-800/80">
+                        ${(() => {
+                            if (v.penalty_check === 'pending') return '<span class="text-amber-300 text-[10px] font-bold">Đang tải…</span>';
+                            const rpmTxt = String(v.rpm_text || '').trim();
+                            const revTxt = String(v.revenue_text || '').trim();
+                            if (!rpmTxt && !revTxt) return '<span class="text-slate-500 text-[11px]">—</span>';
+                            const revPos = Number(v.revenue_num || 0) > 0;
+                            const rpmPos = Number(v.rpm_num || 0) > 0;
+                            const tipParts = [];
+                            if (revTxt) tipParts.push(`Doanh thu: ${revTxt}`);
+                            if (rpmTxt) tipParts.push(`RPM: ${rpmTxt}`);
+                            if (Number(v.avg_watch_sec || 0) > 0) tipParts.push(`TB xem: ${Number(v.avg_watch_sec).toFixed(1)}s`);
+                            if (Number(v.full_watch_ratio || 0) > 0) tipParts.push(`Xem hết: ${Number(v.full_watch_ratio).toFixed(1)}%`);
+                            return `<div class="flex flex-col items-center justify-center leading-tight gap-0.5 cursor-help" title="${esc(tipParts.join('\n'))}">
+                                <span class="text-[10.5px] font-semibold text-amber-300 whitespace-nowrap">${esc(revTxt || '—')}</span>
+                                <span class="text-[11px] font-bold text-white whitespace-nowrap">${esc(rpmTxt || '—')}</span>
+                            </div>`;
+                        })()}
+                    </td>
+                    <!-- View phân phối (2 dòng: icon cờ ở trên, mã nước ở dưới) -->
                     <td class="py-1 px-1 text-center border-r border-slate-800/80">
-                        <div class="inline-flex items-center justify-center gap-1 font-bold text-[11px] text-slate-300">
-                            ${flagImgHtml(v.geo)}
-                            <span>${esc(v.geo)}</span>
-                        </div>
+                        ${(() => {
+                            if (v.geo) {
+                                const topList = Array.isArray(v.geo_top) && v.geo_top.length
+                                    ? v.geo_top.map((g) => `${g.country}: ${Number(g.pct || 0).toFixed(1)}%`).join('\n')
+                                    : (Number(v.geo_pct || 0) > 0 ? `${v.geo}: ${Number(v.geo_pct).toFixed(1)}%` : `Phân phối: ${v.geo}`);
+                                return `<div class="inline-flex flex-col items-center justify-center leading-none gap-1 font-bold text-[10.5px] text-slate-200 cursor-help" title="${esc(topList)}">${flagImgHtml(v.geo)}<span>${esc(v.geo)}</span></div>`;
+                            }
+                            if (v.penalty_check === 'pending') return '<span class="text-amber-300/80 text-[10px]">…</span>';
+                            return `<span class="text-slate-500 text-[11px]">—</span>`;
+                        })()}
                     </td>
                     <!-- Shadowban -->
                     <td class="py-1 px-1 text-center border-r border-slate-800/80">${shHtml}</td>
@@ -6741,14 +11299,11 @@
                     <td class="py-1 px-2 w-28 text-center border-r border-slate-800/80">
                         <div class="flex flex-col items-center justify-center leading-tight">${statusHtml}</div>
                     </td>
-                    <!-- aweme_id -->
+                    <!-- Phân tích video -->
                     <td class="py-1 px-1 text-center border-r border-slate-800/80">
-                        <div data-tf-cp-copy="${esc(v.aweme_id)}" title="Click để sao chép ID: ${esc(v.aweme_id)}" class="inline-flex items-center justify-center gap-1.5 font-mono text-[11px] text-slate-200 hover:text-cyan-200 bg-slate-950/85 hover:bg-cyan-950/80 px-2 py-0.5 rounded border border-slate-800 hover:border-cyan-400/65 transition active:scale-95 select-none cursor-pointer">
-                            <span>${esc(v.aweme_id)}</span>
-                            <a href="${esc(openUrl)}" target="_blank" onclick="event.stopPropagation()" class="text-cyan-400 hover:text-emerald-400 transition ml-0.5" title="Mở video TikTok">
-                                <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
-                            </a>
-                        </div>
+                        <button type="button" data-tf-cp-analytics="${esc(v.aweme_id)}" title="Xem phân tích chi tiết video (Tổng quan · Người xem · Tương tác)" class="h-[26px] px-2.5 rounded-lg bg-gradient-to-r from-sky-600 to-indigo-600 hover:brightness-125 hover:scale-105 active:scale-95 border border-sky-400/55 text-white text-[10.5px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shadow-sm transition-all duration-150 cursor-pointer">
+                            <i class="fa-solid fa-chart-line text-amber-300 text-[10px]"></i><span>Phân tích</span>
+                        </button>
                     </td>
                     <!-- Thao tác (Custom Dark Dropdown + Red Xoá Button 1:1 index.html L10445-10482) -->
                     <td class="py-1 px-1.5 text-center">
@@ -6789,6 +11344,14 @@
                 toast(`Đã sao chép ID: ${id}`, 'success');
             };
         });
+        tbody.querySelectorAll('[data-tf-cp-analytics]').forEach((btn) => {
+            btn.onclick = () => {
+                const vid = btn.getAttribute('data-tf-cp-analytics');
+                const v = cpState.items.find((x) => x.aweme_id === vid);
+                if (!v) return;
+                openVideoAnalyticsModal(cpState.channelId, v).catch((e) => toast(e.message, 'error'));
+            };
+        });
         tbody.querySelectorAll('[data-tf-cp-pen]').forEach((btn) => {
             btn.onclick = () => {
                 const vid = btn.getAttribute('data-tf-cp-pen');
@@ -6819,71 +11382,1115 @@
         tbody.querySelectorAll('[data-tf-cp-del]').forEach((btn) => {
             btn.onclick = async () => {
                 const vid = btn.getAttribute('data-tf-cp-del');
-                if (!confirm(`Xoá vĩnh viễn video ${vid}?`)) return;
-                await runCheckPostRowAction([vid]);
+                if (!confirm(`Chuyển video ${vid} vào Thùng rác (có thể khôi phục trong 30 ngày)?`)) return;
+                await runCheckPostRowAction([vid], undefined, 'trash');
             };
         });
     }
 
+    // ── Thùng rác (Đã xóa gần đây — 30 ngày) & Khôi phục ──
+    async function openTrashBinModal(channelId) {
+        if (!channelId) return;
+        const lbl = channelLabelById(channelId);
+        const r = await withOverlay('Đang tải danh sách Thùng rác (30 ngày)...', lbl, () => apiCmd('utility_action', {
+            kind: 'trash_bin_list',
+            channel_id: channelId,
+            count: 30,
+        }, 25));
+        const items = Array.isArray(r?.items) ? r.items : [];
+        const rowsHtml = items.length ? items.map((it, idx) => {
+            const thumb = it.cover_url ? `/api/proxy/image?strict=true&url=${encodeURIComponent(it.cover_url)}` : '';
+            const remTxt = it.remaining_days != null ? `Còn ${it.remaining_days} ngày` : 'Trong thùng rác';
+            return `
+                <div class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[#0e1729] border border-slate-700/80 hover:border-amber-400/60 transition">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="text-[11px] font-mono text-slate-400 w-5 text-center shrink-0">${idx + 1}</span>
+                        <div class="w-10 h-13 rounded-md overflow-hidden bg-slate-900 border border-slate-700 shrink-0">
+                            ${thumb ? `<img src="${esc(thumb)}" class="w-full h-full object-cover" referrerpolicy="no-referrer" alt="" />` : ''}
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-white truncate">${esc(it.desc || '(không có mô tả)')}</div>
+                            <div class="flex items-center gap-2 mt-0.5 text-[10.5px] font-mono">
+                                <span class="text-cyan-300">ID: ${esc(it.aweme_id)}</span>
+                                <span class="px-1.5 py-0.5 rounded bg-amber-950/90 border border-amber-500/50 text-amber-300 font-sans font-bold text-[9.5px]">${esc(remTxt)}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button" data-tf-trash-rec="${esc(it.aweme_id)}" class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-125 hover:scale-105 active:scale-95 border border-emerald-400/50 text-white font-extrabold text-[11px] whitespace-nowrap shrink-0 cursor-pointer transition-all duration-150">♻️ Khôi phục</button>
+                </div>`;
+        }).join('') : `<div class="py-10 text-center text-slate-400 text-xs">${r?.error ? esc('Lỗi tải thùng rác: ' + r.error) : 'Thùng rác đang trống (chưa có video nào bị xóa gần đây trong 30 ngày qua).'}</div>`;
+
+        showDesktopModal('max-w-[580px]', `
+            <div class="rounded-2xl border border-amber-500/50 bg-[#121622] p-4 sm:p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl">
+                <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                    <div>
+                        <div class="text-base font-black text-white flex items-center gap-2"><span>♻️ Thùng rác (Đã xóa gần đây)</span><span class="px-2 py-0.5 rounded bg-amber-950 border border-amber-500/50 text-amber-300 text-[10.5px] font-mono">${items.length} video</span></div>
+                        <div class="text-[11px] text-slate-400 mt-0.5">Kênh <b class="text-amber-300">${esc(r?.channel || lbl)}</b> · Video xóa bằng Mobile API được lưu tại đây 30 ngày.</div>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" id="tfTrashRefreshBtn" title="Tải lại" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-teal-600 border border-slate-700 text-slate-200 flex items-center justify-center cursor-pointer transition"><i class="fa-solid fa-arrows-rotate text-[11px]"></i></button>
+                        <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 border border-slate-700 text-slate-200 font-bold flex items-center justify-center cursor-pointer transition">×</button>
+                    </div>
+                </div>
+                <div class="max-h-[55vh] overflow-y-auto custom-scrollbar space-y-2 pr-0.5">${rowsHtml}</div>
+                <div class="flex items-center justify-end gap-2 pt-1 border-t border-slate-800">
+                    ${items.length ? `<button type="button" id="tfTrashRecoverAllBtn" class="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-125 hover:scale-105 active:scale-95 border border-emerald-400/50 text-white font-extrabold text-xs cursor-pointer transition-all duration-150">♻️ Khôi phục tất cả (${items.length})</button>` : ''}
+                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs cursor-pointer transition">Đóng</button>
+                </div>
+            </div>
+        `);
+
+        const doRecover = async (ids) => {
+            try {
+                const rr = await withOverlay('Đang khôi phục video từ Thùng rác...', `${ids.length} video`, () => apiCmd('utility_action', {
+                    kind: 'trash_bin_recover',
+                    channel_id: channelId,
+                    item_ids: ids,
+                }, 60));
+                const ok = (rr?.ok_ids || []).length;
+                toast(`Khôi phục thành công ${ok}/${ids.length} video!`, ok > 0 ? 'success' : 'warn');
+                if (ok > 0 && !byId('tfModalCheckPost')?.classList.contains('hidden')) {
+                    openCheckPostModal(channelId, false);
+                }
+                openTrashBinModal(channelId).catch(() => {});
+            } catch (err) { toast(err.message, 'error'); }
+        };
+        document.querySelectorAll('[data-tf-trash-rec]').forEach((btn) => {
+            btn.onclick = () => {
+                const vid = btn.getAttribute('data-tf-trash-rec');
+                if (vid) doRecover([vid]);
+            };
+        });
+        byId('tfTrashRecoverAllBtn')?.addEventListener('click', () => {
+            if (!confirm(`Khôi phục toàn bộ ${items.length} video từ Thùng rác?`)) return;
+            doRecover(items.map((x) => x.aweme_id));
+        });
+        byId('tfTrashRefreshBtn')?.addEventListener('click', () => openTrashBinModal(channelId).catch((e) => toast(e.message, 'error')));
+    }
+
+    // ── Phân Tích Video (Tổng quan · Người xem · Tương tác — 1:1 TikTok Studio App) ──
+    async function openVideoAnalyticsModal(channelId, v, initialView = 'overview') {
+        const vid = String(v?.aweme_id || v?.vid || v?.id || '');
+        if (!vid) return;
+        const overlayTitle = initialView === 'rewards'
+            ? 'Đang tải dữ liệu phân tích phần thưởng...'
+            : 'Đang tải phân tích video từ TikTok...';
+        const d = await withOverlay(overlayTitle, `ID: ${vid}`, () => apiCmd('utility_action', {
+            kind: 'video_analytics',
+            channel_id: channelId,
+            video_id: vid,
+        }, 25));
+
+        const st = d?.statistics || {};
+        const ov = d?.overview || {};
+        const vw = d?.viewers || {};
+        const eg = d?.engagement || {};
+
+        const viewsVal = Number(st.play_count ?? v.play_count ?? 0);
+        const likesVal = Number(st.digg_count ?? v.digg_count ?? 0);
+        const cmtVal = Number(st.comment_count ?? v.comment_count ?? 0);
+        const shareVal = Number(st.share_count ?? v.share_count ?? 0);
+        const favVal = Number(st.collect_count ?? v.collect_count ?? 0);
+        const durSec = Number(d?.duration_sec || 0);
+        const thumb = v.cover_url ? `/api/proxy/image?strict=true&url=${encodeURIComponent(v.cover_url)}` : '';
+
+        const fmtDurHms = (sec) => {
+            if (sec == null || !Number.isFinite(Number(sec))) return 'Đang cập nhật…';
+            const total = Math.max(0, Math.round(Number(sec)));
+            const h = Math.floor(total / 3600);
+            const m = Math.floor((total % 3600) / 60);
+            const s = total % 60;
+            if (h > 0) return `${h} giờ:${String(m).padStart(2, '0')} phút:${String(s).padStart(2, '0')}s`;
+            if (m > 0) return `${m} phút:${String(s).padStart(2, '0')}s`;
+            return `${s}s`;
+        };
+        const fmtMmSs = (sec) => {
+            const t = Math.max(0, Math.round(Number(sec || 0)));
+            return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+        };
+        const buildSparkSvg = (pts, colorHex, gradId, unitLabel = '%') => {
+            if (!Array.isArray(pts) || pts.length < 2) {
+                return `<div class="py-5 text-center text-[11px] text-slate-400">Chưa có đủ dữ liệu biểu đồ.</div>`;
+            }
+            const W = 460, H = 110, padL = 28, padR = 10, padT = 10, padB = 22;
+            const maxX = Math.max(...pts.map((p) => Number(p.sec || 0)), 1);
+            const maxY = Math.max(...pts.map((p) => Number(p.pct || 0)), 10);
+            const step = Math.max(1, Math.floor(pts.length / 80));
+            const sampled = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+            const coords = sampled.map((p) => {
+                const sec = Number(p.sec || 0);
+                const pct = Number(p.pct || 0);
+                const x = padL + (sec / maxX) * (W - padL - padR);
+                const y = padT + (1 - Math.min(pct, maxY) / maxY) * (H - padT - padB);
+                return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), sec, pct };
+            });
+            const poly = coords.map((c) => `${c.x},${c.y}`).join(' ');
+            const area = `${padL},${H - padB} ${poly} ${coords[coords.length - 1].x},${H - padB}`;
+            const ptsJson = esc(JSON.stringify(coords));
+            return `
+                <div class="relative select-none" data-tf-spark-wrap data-pts="${ptsJson}" data-unit="${esc(unitLabel)}" data-color="${esc(colorHex)}">
+                    <svg viewBox="0 0 ${W} ${H}" class="w-full h-[116px] overflow-visible cursor-crosshair">
+                        <defs>
+                            <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="${colorHex}" stop-opacity="0.38"/>
+                                <stop offset="100%" stop-color="${colorHex}" stop-opacity="0.02"/>
+                            </linearGradient>
+                        </defs>
+                        <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#334155" stroke-dasharray="3,3" stroke-width="0.7"/>
+                        <line x1="${padL}" y1="${(padT + H - padB) / 2}" x2="${W - padR}" y2="${(padT + H - padB) / 2}" stroke="#334155" stroke-dasharray="3,3" stroke-width="0.7"/>
+                        <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="#475569" stroke-width="1"/>
+                        <polygon points="${area}" fill="url(#${gradId})"/>
+                        <polyline points="${poly}" fill="none" stroke="${colorHex}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+                        <line data-tf-spark-vline x1="0" y1="${padT}" x2="0" y2="${H - padB}" stroke="${colorHex}" stroke-dasharray="2,2" stroke-width="1" opacity="0"/>
+                        <circle data-tf-spark-dot cx="0" cy="0" r="4" fill="#0f172a" stroke="${colorHex}" stroke-width="2.2" opacity="0"/>
+                        <text x="${padL - 4}" y="${padT + 3}" text-anchor="end" fill="#94a3b8" font-size="9">${Math.round(maxY)}%</text>
+                        <text x="${padL - 4}" y="${H - padB + 3}" text-anchor="end" fill="#94a3b8" font-size="9">0%</text>
+                        <text x="${padL}" y="${H - 5}" text-anchor="start" fill="#94a3b8" font-size="9">0:00</text>
+                        <text x="${(padL + W - padR) / 2}" y="${H - 5}" text-anchor="middle" fill="#94a3b8" font-size="9">${fmtMmSs(maxX / 2)}</text>
+                        <text x="${W - padR}" y="${H - 5}" text-anchor="end" fill="#94a3b8" font-size="9">${fmtMmSs(maxX)}</text>
+                    </svg>
+                    <div data-tf-spark-tip class="hidden pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full px-2 py-1 rounded-lg bg-[#0b1326] border border-cyan-400/70 text-[10.5px] font-bold text-white whitespace-nowrap shadow-xl"></div>
+                </div>`;
+        };
+        const buildViewsBarSvg = (arr) => {
+            if (!Array.isArray(arr) || !arr.length) {
+                return `<div class="py-4 text-center text-[11px] text-slate-400">Chưa có dữ liệu biểu đồ lượt xem.</div>`;
+            }
+            const W = 460, H = 98, padL = 30, padR = 10, padT = 14, padB = 20;
+            const maxV = Math.max(...arr.map((x) => Number(x || 0)), 1);
+            const n = arr.length;
+            const plotW = W - padL - padR;
+            const plotH = H - padT - padB;
+            const barW = Math.min(28, Math.max(5.5, (plotW / Math.max(n, 1)) * 0.62));
+            const stepX = plotW / Math.max(n, 1);
+            const bars = arr.map((val, i) => {
+                const vNum = Number(val || 0);
+                const bh = Math.max(2, (vNum / maxV) * plotH);
+                const cx = padL + i * stepX + stepX / 2;
+                const x = cx - barW / 2;
+                const y = padT + plotH - bh;
+                const showLbl = n <= 12 || i === 0 || i === n - 1 || i % Math.ceil(n / 6) === 0;
+                return `
+                    <g data-tf-vbar-hit data-idx="${i + 1}" data-val="${vNum}" data-cx="${cx.toFixed(1)}" data-top="${y.toFixed(1)}" class="cursor-pointer">
+                        <rect x="${(padL + i * stepX).toFixed(1)}" y="${padT}" width="${stepX.toFixed(1)}" height="${plotH}" fill="transparent"/>
+                        <rect data-tf-vbar-rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="url(#tfVvBarGrad)" class="transition-opacity duration-100"/>
+                    </g>
+                    ${n <= 12 && vNum > 0 ? `<text x="${cx.toFixed(1)}" y="${(y - 3).toFixed(1)}" text-anchor="middle" fill="#e2e8f0" font-size="8.5" font-weight="bold" class="pointer-events-none">${fmtNum(vNum)}</text>` : ''}
+                    ${showLbl ? `<text x="${cx.toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#94a3b8" font-size="8.5" class="pointer-events-none">${i + 1}h</text>` : ''}
+                `;
+            }).join('');
+            return `
+                <div class="relative select-none" data-tf-vbar-wrap>
+                    <svg viewBox="0 0 ${W} ${H}" class="w-full h-[104px] overflow-visible">
+                        <defs>
+                            <linearGradient id="tfVvBarGrad" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#38bdf8"/>
+                                <stop offset="100%" stop-color="#2563eb"/>
+                            </linearGradient>
+                            <linearGradient id="tfVvBarHot" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#fbbf24"/>
+                                <stop offset="100%" stop-color="#f97316"/>
+                            </linearGradient>
+                        </defs>
+                        <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#334155" stroke-dasharray="3,3" stroke-width="0.7"/>
+                        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#475569" stroke-width="1"/>
+                        <text x="${padL - 4}" y="${padT + 3}" text-anchor="end" fill="#94a3b8" font-size="8.5">${fmtNum(maxV)}</text>
+                        <text x="${padL - 4}" y="${padT + plotH + 3}" text-anchor="end" fill="#94a3b8" font-size="8.5">0</text>
+                        ${bars}
+                    </svg>
+                    <div data-tf-vbar-tip class="hidden pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full px-2 py-1 rounded-lg bg-[#0b1326] border border-amber-400/80 text-[10.5px] font-bold text-white whitespace-nowrap shadow-xl"></div>
+                </div>`;
+        };
+        const renderDistBars = (list, emptyText = 'Đang cập nhật…', withFlags = false) => {
+            if (!Array.isArray(list) || !list.length) return `<div class="text-[11px] text-slate-400 italic">${emptyText}</div>`;
+            return `<div class="space-y-2">${list.slice(0, 6).map((item) => {
+                const cc = withFlags && /^[A-Z]{2}$/.test(String(item.key || item.label || '')) ? String(item.key || item.label) : '';
+                return `
+                <div class="space-y-0.5">
+                    <div class="flex items-center justify-between text-[11px]"><span class="inline-flex items-center gap-1.5 text-slate-200 font-semibold">${cc ? flagImgHtml(cc) : ''}${esc(item.label)}</span><span class="text-cyan-300 font-mono font-bold">${Number(item.pct || 0).toFixed(1)}%</span></div>
+                    <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-400" style="width:${Math.min(100, Math.max(Number(item.pct || 0) > 0 ? 2 : 0, Number(item.pct || 0)))}%"></div></div>
+                </div>`;
+            }).join('')}</div>`;
+        };
+        const renderGenderChart = (list) => {
+            if (!Array.isArray(list) || !list.length) return `<div class="text-[11px] text-slate-400 italic">Đang cập nhật…</div>`;
+            const colorMap = { Nam: '#38bdf8', Nữ: '#f472b6', Khác: '#94a3b8' };
+            const segs = list.map((g) => `<div style="width:${Math.max(0, Number(g.pct || 0))}%;background:${colorMap[g.label] || '#60a5fa'}" class="h-full transition-all" title="${esc(g.label)}: ${Number(g.pct || 0).toFixed(1)}%"></div>`).join('');
+            const legends = list.map((g) => `
+                <div class="flex items-center justify-between text-[11px]">
+                    <span class="inline-flex items-center gap-1.5 text-slate-200 font-semibold"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${colorMap[g.label] || '#60a5fa'}"></span>${esc(g.label)}</span>
+                    <span class="text-white font-mono font-bold">${Number(g.pct || 0).toFixed(1)}%</span>
+                </div>`).join('');
+            return `
+                <div class="space-y-2.5">
+                    <div class="w-full h-3 rounded-full bg-slate-800 overflow-hidden flex gap-0.5">${segs}</div>
+                    <div class="space-y-1.5">${legends}</div>
+                </div>`;
+        };
+
+        const avgSec = ov.avg_watch_sec != null ? Number(ov.avg_watch_sec) : (Number(v.avg_watch_sec || 0) || null);
+        const finPct = ov.finish_rate_pct != null ? Number(ov.finish_rate_pct) : (Number(v.full_watch_ratio || 0) || null);
+        const estRew = ov.est_reward_text || v.revenue_text || '$0.00';
+        const rpmTxt = ov.rpm_text || v.rpm_text || '';
+        const newFol = ov.new_followers != null ? fmtNum(ov.new_followers) : '0';
+        const rwDetail = d?.rewards_detail || {};
+        const ovCharts = ov.charts || {};
+        const rwSym = rwDetail.currency_symbol || (estRew.startsWith('€') ? '€' : (estRew.startsWith('£') ? '£' : '$'));
+
+        const fmtDayVi = (ts) => {
+            const t = Number(ts || 0);
+            if (!t) return '';
+            const d = new Date(t * 1000);
+            return `${d.getDate()} thg ${d.getMonth() + 1}`;
+        };
+        const buildDailyLineSvg = (points, { color = '#38bdf8', gradId = 'tfDailyGrad', unit = '', prefix = '', decimals = 0 } = {}) => {
+            const arr = Array.isArray(points) ? points.filter((p) => p && p.value != null) : [];
+            if (!arr.length) return `<div class="h-[108px] flex items-center justify-center text-[11px] text-slate-400 italic">Chưa có dữ liệu biểu đồ theo ngày cho chỉ số này.</div>`;
+            const W = 460, H = 114, padL = 12, padR = 48, padT = 12, padB = 22;
+            const plotW = W - padL - padR;
+            const plotH = H - padT - padB;
+            const vals = arr.map((p) => Number(p.value || 0));
+            const maxV = Math.max(...vals, decimals > 0 ? 0.01 : 1);
+            const niceMax = maxV <= 0 ? 1 : (decimals > 0 ? Math.ceil(maxV * 100) / 100 : Math.ceil(maxV * 1.1));
+            const fmtY = (vNum) => {
+                if (prefix) return `${prefix}${vNum.toFixed(decimals)}`;
+                if (unit === '%') return `${vNum.toFixed(1)}%`;
+                if (decimals > 0) return vNum.toFixed(decimals);
+                return fmtNum(Math.round(vNum));
+            };
+            const coords = arr.map((p, i) => {
+                const x = arr.length === 1 ? (padL + plotW / 2) : (padL + (i / (arr.length - 1)) * plotW);
+                const val = Number(p.value || 0);
+                const y = padT + plotH - Math.max(0, Math.min(1, val / niceMax)) * plotH;
+                const lbl = p.label || fmtDayVi(p.ts) || `Ngày ${i + 1}`;
+                return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), val, lbl };
+            });
+            const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x},${c.y}`).join(' ');
+            const areaPath = coords.length > 1
+                ? `${linePath} L${coords[coords.length - 1].x},${padT + plotH} L${coords[0].x},${padT + plotH} Z`
+                : '';
+            const yTicks = [1, 2 / 3, 1 / 3, 0].map((f) => {
+                const y = padT + plotH * (1 - f);
+                return `
+                    <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#334155" stroke-dasharray="${f === 0 ? '' : '3,3'}" stroke-width="${f === 0 ? '1' : '0.7'}"/>
+                    <text x="${W - padR + 6}" y="${(y + 3).toFixed(1)}" text-anchor="start" fill="#94a3b8" font-size="8.5" font-family="monospace">${esc(fmtY(niceMax * f))}</text>
+                `;
+            }).join('');
+            const firstLbl = coords[0]?.lbl || '';
+            const lastLbl = coords.length > 1 ? (coords[coords.length - 1]?.lbl || '') : '';
+            const dots = coords.map((c, idx) => `
+                <g data-tf-dline-hit data-idx="${idx}" class="cursor-pointer">
+                    <circle cx="${c.x}" cy="${c.y}" r="14" fill="transparent"/>
+                    <circle data-tf-dline-pt cx="${c.x}" cy="${c.y}" r="3.6" fill="#0e1729" stroke="${color}" stroke-width="2.2" class="transition-all duration-100"/>
+                </g>
+            `).join('');
+            return `
+                <div class="relative select-none" data-tf-dline-wrap data-pts="${esc(JSON.stringify(coords))}" data-unit="${esc(unit)}" data-prefix="${esc(prefix)}" data-dec="${decimals}">
+                    <svg viewBox="0 0 ${W} ${H}" class="w-full h-[116px] overflow-visible">
+                        <defs>
+                            <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="${color}" stop-opacity="0.35"/>
+                                <stop offset="100%" stop-color="${color}" stop-opacity="0.02"/>
+                            </linearGradient>
+                        </defs>
+                        ${yTicks}
+                        ${areaPath ? `<path d="${areaPath}" fill="url(#${gradId})"/>` : ''}
+                        <path d="${linePath}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+                        <line data-tf-dline-vline x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#fbbf24" stroke-width="1.1" stroke-dasharray="3,2" opacity="0" class="pointer-events-none"/>
+                        ${dots}
+                        <circle data-tf-dline-dot cx="0" cy="0" r="5" fill="#fbbf24" stroke="#fff" stroke-width="1.8" opacity="0" class="pointer-events-none"/>
+                        <text x="${padL}" y="${H - 4}" text-anchor="start" fill="#94a3b8" font-size="9">${esc(firstLbl)}</text>
+                        ${lastLbl ? `<text x="${W - padR}" y="${H - 4}" text-anchor="end" fill="#94a3b8" font-size="9">${esc(lastLbl)}</text>` : ''}
+                    </svg>
+                    <div data-tf-dline-tip class="hidden pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full px-2.5 py-1 rounded-lg bg-[#0b1326] border border-amber-400/80 text-[10.5px] font-bold text-white whitespace-nowrap shadow-xl"></div>
+                </div>`;
+        };
+
+        let activeMetric = 'views';
+        const metricMeta = {
+            views: { title: 'Biểu đồ số lượt xem video', sub: ovCharts.views?.length ? `${ovCharts.views.length} ngày` : `${ov.vv_48h?.length || 0} giờ gần nhất`, color: '#38bdf8', grad: 'tfDmViews', unit: ' lượt xem', prefix: '', dec: 0 },
+            total_play_hr: { title: 'Biểu đồ tổng thời gian phát (giờ)', sub: `${ovCharts.total_play_hr?.length || 0} ngày`, color: '#22d3ee', grad: 'tfDmPlay', unit: ' giờ', prefix: '', dec: 2 },
+            avg_watch_sec: { title: 'Biểu đồ thời gian xem trung bình (s)', sub: `${ovCharts.avg_watch_sec?.length || 0} ngày`, color: '#60a5fa', grad: 'tfDmAvg', unit: 's', prefix: '', dec: 1 },
+            finish_rate_pct: { title: 'Biểu đồ tỷ lệ xem hết video (%)', sub: `${ovCharts.finish_rate_pct?.length || 0} ngày`, color: '#34d399', grad: 'tfDmFin', unit: '%', prefix: '', dec: 2 },
+            new_followers: { title: 'Biểu đồ follower mới', sub: `${ovCharts.new_followers?.length || 0} ngày`, color: '#a78bfa', grad: 'tfDmFol', unit: ' follower', prefix: '', dec: 0 },
+            rewards: { title: 'Biểu đồ phần thưởng ước tính', sub: `${ovCharts.rewards?.length || 0} ngày`, color: '#fbbf24', grad: 'tfDmRew', unit: '', prefix: rwSym, dec: 2 },
+        };
+        const renderActiveMetricChartHtml = (mKey) => {
+            const meta = metricMeta[mKey] || metricMeta.views;
+            let bodyHtml = '';
+            if (mKey === 'views') {
+                bodyHtml = (ovCharts.views && ovCharts.views.length)
+                    ? buildDailyLineSvg(ovCharts.views, { color: meta.color, gradId: meta.grad, unit: meta.unit, decimals: 0 })
+                    : buildViewsBarSvg(ov.vv_48h);
+            } else {
+                bodyHtml = buildDailyLineSvg(ovCharts[mKey] || [], { color: meta.color, gradId: meta.grad, unit: meta.unit, prefix: meta.prefix, decimals: meta.dec });
+            }
+            const rwBtnHtml = mKey === 'rewards'
+                ? `<button type="button" id="tfVaOpenRewardDetailBtn" class="w-full mt-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:brightness-115 active:scale-[0.99] border border-sky-300/60 text-white font-extrabold text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-lg shadow-sky-500/25"><i class="fa-solid fa-chart-column text-cyan-200"></i><span>Xem dữ liệu phân tích phần thưởng</span><i class="fa-solid fa-chevron-right text-[10px]"></i></button>`
+                : '';
+            return `
+                <div class="flex items-center justify-between">
+                    <span class="text-[11.5px] font-extrabold text-white">${esc(meta.title)}</span>
+                    <span class="text-[10px] text-cyan-300 font-mono">${esc(meta.sub)}</span>
+                </div>
+                ${bodyHtml}
+                ${rwBtnHtml}
+            `;
+        };
+        const metricCardCls = (k, active) => active
+            ? 'rounded-xl bg-sky-950/50 border-2 border-sky-400 ring-2 ring-sky-400/35 p-3 text-left cursor-pointer transition shadow-lg shadow-sky-500/15'
+            : 'rounded-xl bg-[#0e1729] hover:bg-[#14223d] border border-slate-700/80 hover:border-sky-400/60 p-3 text-left cursor-pointer transition';
+
+        const tabOverviewHtml = `
+            <div class="space-y-3">
+                <div>
+                    <div class="text-xs font-extrabold text-white">Số liệu chính</div>
+                    <div class="text-[10.5px] text-slate-400">Được cập nhật theo thời gian thực. Bấm vào từng ô để xem biểu đồ chi tiết.</div>
+                </div>
+                <div class="grid grid-cols-2 gap-2.5" id="tfVaMetricGrid">
+                    <button type="button" data-tf-va-metric="views" class="${metricCardCls('views', true)}">
+                        <div class="text-[11px] text-slate-300 font-semibold">Số lượt xem video</div>
+                        <div class="text-lg font-black text-white font-mono mt-0.5">${fmtNum(viewsVal)}</div>
+                    </button>
+                    <button type="button" data-tf-va-metric="total_play_hr" class="${metricCardCls('total_play_hr', false)}">
+                        <div class="text-[11px] text-slate-300 font-semibold">Tổng thời gian phát</div>
+                        <div class="text-[13px] font-black text-cyan-300 font-mono mt-1 leading-snug">${esc(fmtDurHms(ov.total_play_sec))}</div>
+                    </button>
+                    <button type="button" data-tf-va-metric="avg_watch_sec" class="${metricCardCls('avg_watch_sec', false)}">
+                        <div class="text-[11px] text-slate-300 font-semibold">Thời gian xem trung bình</div>
+                        <div class="text-base font-black text-white font-mono mt-0.5">${avgSec != null ? `${avgSec.toFixed(1)}s` : '—'}</div>
+                    </button>
+                    <button type="button" data-tf-va-metric="finish_rate_pct" class="${metricCardCls('finish_rate_pct', false)}">
+                        <div class="text-[11px] text-slate-300 font-semibold">Đã xem hết video</div>
+                        <div class="text-base font-black text-emerald-300 font-mono mt-0.5">${finPct != null ? `${finPct.toFixed(2)}%` : '—'}</div>
+                    </button>
+                    <button type="button" data-tf-va-metric="new_followers" class="${metricCardCls('new_followers', false)}">
+                        <div class="text-[11px] text-slate-300 font-semibold">Follower mới</div>
+                        <div class="text-base font-black text-white font-mono mt-0.5">${esc(newFol)}</div>
+                    </button>
+                    <button type="button" data-tf-va-metric="rewards" class="${metricCardCls('rewards', false)}">
+                        <div class="text-[11px] text-slate-300 font-semibold">Phần thưởng ước tính</div>
+                        <div class="text-base font-black text-amber-300 font-mono mt-0.5">${esc(estRew)}${rpmTxt ? ` <span class="text-[10.5px] text-emerald-300 font-bold">(RPM ${esc(rpmTxt)})</span>` : ''}</div>
+                    </button>
+                </div>
+                <div id="tfVaMetricChartBox" class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-1.5">
+                    ${renderActiveMetricChartHtml('views')}
+                </div>
+                <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11.5px] font-extrabold text-white">Tỷ lệ duy trì (giữ chân người xem)</span>
+                        <span class="text-[10px] text-slate-400 font-mono">${ov.retention_pts?.length || 0} mốc thời gian</span>
+                    </div>
+                    ${avgSec != null && durSec > 0 ? `<div class="text-[11px] text-slate-300">Trung bình, người xem đã xem <b class="text-cyan-300">${Math.min(100, Math.round((avgSec / durSec) * 100))}%</b> video của bạn.</div>` : ''}
+                    ${buildSparkSvg(ov.retention_pts, '#38bdf8', 'tfRetGrad', '% người xem')}
+                </div>
+                <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3.5 space-y-2">
+                    <div class="text-[11.5px] font-extrabold text-white">Nguồn lưu lượng truy cập</div>
+                    ${renderDistBars(ov.traffic_sources, 'Chưa có dữ liệu nguồn lưu lượng truy cập.')}
+                </div>
+            </div>`;
+
+        const hasFolSplit = vw.follower_pct != null || vw.non_follower_pct != null;
+        const nonFolVal = vw.non_follower_pct != null ? Number(vw.non_follower_pct) : (vw.follower_pct != null ? Math.max(0, 100 - Number(vw.follower_pct)) : 0);
+        const folVal = vw.follower_pct != null ? Number(vw.follower_pct) : (vw.non_follower_pct != null ? Math.max(0, 100 - Number(vw.non_follower_pct)) : 0);
+        const hasNewRet = vw.new_viewer_pct != null || vw.return_viewer_pct != null;
+        const newVVal = vw.new_viewer_pct != null ? Number(vw.new_viewer_pct) : 0;
+        const retVVal = vw.return_viewer_pct != null ? Number(vw.return_viewer_pct) : 0;
+
+        const tabViewersHtml = `
+            <div class="space-y-3">
+                <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3.5">
+                    <div class="text-xs font-extrabold text-white">Tổng số người xem</div>
+                    <div class="text-base font-black ${vw.total_viewers != null ? 'text-cyan-300 font-mono' : 'text-slate-400 text-xs font-semibold'} mt-1">${vw.total_viewers != null ? fmtNum(vw.total_viewers) : 'Đang cập nhật…'}</div>
+                </div>
+                <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3.5 space-y-3.5">
+                    <div class="text-xs font-extrabold text-white">Loại người xem</div>
+                    <div class="space-y-1">
+                        <div class="flex items-center justify-between text-xs font-bold">
+                            <span class="text-white">${hasNewRet ? `${newVVal.toFixed(0)}%` : '-%'}</span>
+                            <span class="text-slate-300">${hasNewRet ? `${retVVal.toFixed(0)}%` : '-%'}</span>
+                        </div>
+                        <div class="w-full h-2 rounded-full bg-slate-700/80 overflow-hidden flex">
+                            ${hasNewRet ? `<div class="h-full bg-sky-500" style="width:${newVVal}%"></div><div class="h-full bg-indigo-400" style="width:${retVVal}%"></div>` : ''}
+                        </div>
+                        <div class="flex items-center justify-between text-[11px] text-slate-400">
+                            <span>Người xem mới</span>
+                            <span>Người xem quay lại</span>
+                        </div>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="flex items-center justify-between text-xs font-bold">
+                            <span class="text-sky-300">${hasFolSplit ? `${nonFolVal.toFixed(0)}%` : '-%'}</span>
+                            <span class="text-emerald-300">${hasFolSplit ? `${folVal.toFixed(0)}%` : '-%'}</span>
+                        </div>
+                        <div class="w-full h-2 rounded-full bg-slate-700/80 overflow-hidden flex">
+                            ${hasFolSplit ? `<div class="h-full bg-sky-500" style="width:${nonFolVal}%"></div><div class="h-full bg-emerald-400" style="width:${folVal}%"></div>` : ''}
+                        </div>
+                        <div class="flex items-center justify-between text-[11px] text-slate-400">
+                            <span>Những người không follow</span>
+                            <span>Follower</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-2">
+                        <div class="text-[11.5px] font-extrabold text-white">Giới tính</div>
+                        ${renderGenderChart(vw.genders)}
+                    </div>
+                    <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-1.5">
+                        <div class="text-[11.5px] font-extrabold text-white">Độ tuổi</div>
+                        ${renderDistBars(vw.ages)}
+                    </div>
+                    <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-1.5">
+                        <div class="text-[11.5px] font-extrabold text-white">Quốc gia hàng đầu</div>
+                        ${renderDistBars(vw.regions, 'Đang cập nhật…', true)}
+                    </div>
+                    <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-1.5">
+                        <div class="text-[11.5px] font-extrabold text-white">Thành phố</div>
+                        ${renderDistBars(vw.cities)}
+                    </div>
+                </div>
+            </div>`;
+
+        const tabEngageHtml = `
+            <div class="space-y-3">
+                <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3.5 space-y-2">
+                    <div class="text-xs font-extrabold text-white">Từ ngữ được sử dụng nhiều nhất trong bình luận</div>
+                    ${eg.comment_words?.length
+                        ? `<div class="flex flex-wrap gap-1.5">${eg.comment_words.map((w) => `<span class="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-cyan-300 text-[11px] font-bold">${esc(w.label)}</span>`).join('')}</div>`
+                        : `<div class="text-[11.5px] text-slate-400 leading-relaxed">Chưa có thông tin chi tiết về những từ được sử dụng nhiều nhất. Vui lòng quay lại sau.</div>`}
+                </div>
+                <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3.5 space-y-2">
+                    <div class="text-xs font-extrabold text-white">Lượt thích</div>
+                    <div class="text-[11.5px] text-slate-300 leading-relaxed">
+                        ${eg.like_peak_sec != null
+                            ? `Đa số người xem thích video này tại <b class="text-rose-400 font-mono">${fmtMmSs(eg.like_peak_sec)}</b>. Hãy xem khoảnh khắc được nhiều người thích nhất trong video của bạn.`
+                            : 'Chưa có đủ dữ liệu phân bố lượt thích theo thời gian.'}
+                    </div>
+                    ${buildSparkSvg(eg.like_pts, '#fb7185', 'tfLikeGrad', '% lượt thích')}
+                </div>
+            </div>`;
+
+        const renderMainAnalyticsModal = (initialTab = 'overview') => {
+            showDesktopModal('max-w-[490px]', `
+            <div class="rounded-2xl border border-slate-700/85 bg-[#121622] p-4 sm:p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="relative w-12 h-16 rounded-lg overflow-hidden bg-slate-900 border border-slate-700 hover:border-amber-400 shrink-0${thumb ? ' cursor-zoom-in' : ''}"${thumb ? ` data-tf-thumb-zoom="${esc(v.cover_url ? `/api/proxy/image?strict=true&url=${encodeURIComponent(String(v.cover_url))}` : thumb)}" data-tf-thumb-fallback="${esc(thumb)}"` : ''}>
+                            ${thumb ? `<img src="${esc(thumb)}" class="w-full h-full object-cover" referrerpolicy="no-referrer" alt="" />` : ''}
+                            ${durSec > 0 ? `<span class="absolute bottom-0.5 inset-x-0.5 text-center px-0.5 rounded bg-black/80 text-[8.5px] font-mono font-bold text-white">${durSec.toFixed(1)}s</span>` : ''}
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-black text-white flex items-center gap-1.5"><span>📊 Phân tích video</span><span class="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-500/40 text-cyan-300 text-[9.5px] font-bold">TikTok Studio</span></div>
+                            <div class="text-[11px] text-slate-300 truncate mt-0.5">${esc(d?.desc || v.desc || '(không có mô tả)')}</div>
+                            <div class="text-[10px] font-mono mt-1 flex items-center flex-nowrap whitespace-nowrap gap-1">
+                                <span class="text-white font-bold">Đăng:</span>
+                                <span>${fmtPostTime(d?.create_time || v.create_time).replace(/^(\d{2}\/\d{2}\/\d{4})\s+(\d{2}:\d{2})(.*)$/, '<span class="text-cyan-300 font-semibold">$1</span> <span class="text-amber-300 font-bold">$2</span><span class="text-white text-[9.5px]">$3</span>')}</span>
+                                <span class="text-slate-500">·</span>
+                                <span id="tfVaCopyId" class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-600/85 hover:border-cyan-400 text-white font-bold cursor-pointer select-none transition">ID: ${esc(vid)}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" id="tfVaRefreshBtn" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-teal-600 border border-slate-700 text-slate-200 flex items-center justify-center transition cursor-pointer"><i class="fa-solid fa-arrows-rotate text-[11px]"></i></button>
+                        <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 border border-slate-700 text-slate-200 font-bold flex items-center justify-center transition cursor-pointer">×</button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-5 gap-1.5 rounded-xl bg-[#0c1220] border border-slate-800 px-2 py-2 text-center font-mono">
+                    <div><div class="text-cyan-400 text-[11px]"><i class="fa-solid fa-play"></i></div><div class="text-xs font-extrabold text-white mt-0.5">${fmtNum(viewsVal)}</div></div>
+                    <div><div class="text-rose-500 text-[11px]"><i class="fa-solid fa-heart"></i></div><div class="text-xs font-extrabold text-white mt-0.5">${fmtNum(likesVal)}</div></div>
+                    <div><div class="text-sky-400 text-[11px]"><i class="fa-solid fa-comment"></i></div><div class="text-xs font-extrabold text-white mt-0.5">${fmtNum(cmtVal)}</div></div>
+                    <div><div class="text-emerald-400 text-[11px]"><i class="fa-solid fa-share"></i></div><div class="text-xs font-extrabold text-white mt-0.5">${fmtNum(shareVal)}</div></div>
+                    <div><div class="text-amber-400 text-[11px]"><i class="fa-solid fa-bookmark"></i></div><div class="text-xs font-extrabold text-white mt-0.5">${fmtNum(favVal)}</div></div>
+                </div>
+                <div class="flex items-center gap-1.5 border-b border-slate-800 pb-2">
+                    <button type="button" data-tf-va-tab="overview" class="tf-va-tab flex-1 py-1.5 rounded-lg text-xs font-extrabold bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow cursor-pointer transition">Tổng quan</button>
+                    <button type="button" data-tf-va-tab="viewers" class="tf-va-tab flex-1 py-1.5 rounded-lg text-xs font-bold bg-slate-800/80 text-slate-300 hover:bg-slate-700 cursor-pointer transition">Người xem</button>
+                    <button type="button" data-tf-va-tab="engagement" class="tf-va-tab flex-1 py-1.5 rounded-lg text-xs font-bold bg-slate-800/80 text-slate-300 hover:bg-slate-700 cursor-pointer transition">Tương tác</button>
+                </div>
+                <div id="tfVaBody" class="max-h-[58vh] overflow-y-auto custom-scrollbar pr-0.5">${tabOverviewHtml}</div>
+            </div>
+        `);
+
+        const wireAnalyticsCharts = () => {
+            const root = byId('tfVaBody');
+            if (!root) return;
+            // 1. Hover cột lượt xem theo giờ
+            root.querySelectorAll('[data-tf-vbar-wrap]').forEach((wrap) => {
+                const svg = wrap.querySelector('svg');
+                const tip = wrap.querySelector('[data-tf-vbar-tip]');
+                if (!svg || !tip) return;
+                wrap.querySelectorAll('[data-tf-vbar-hit]').forEach((g) => {
+                    const rect = g.querySelector('[data-tf-vbar-rect]');
+                    g.onmouseenter = () => {
+                        if (rect) rect.setAttribute('fill', 'url(#tfVvBarHot)');
+                        const idx = g.getAttribute('data-idx');
+                        const val = Number(g.getAttribute('data-val') || 0);
+                        const cx = Number(g.getAttribute('data-cx') || 0);
+                        const topY = Number(g.getAttribute('data-top') || 0);
+                        const pctX = Math.max(10, Math.min(90, (cx / 460) * 100));
+                        const pctY = Math.max(0, (topY / 98) * 100);
+                        tip.innerHTML = `<span class="text-cyan-300">${idx} giờ:</span> <span class="text-amber-300">${fmtNum(val)}</span> lượt xem`;
+                        tip.style.left = `${pctX}%`;
+                        tip.style.top = `calc(${pctY}% - 6px)`;
+                        tip.classList.remove('hidden');
+                    };
+                    g.onmouseleave = () => {
+                        if (rect) rect.setAttribute('fill', 'url(#tfVvBarGrad)');
+                        tip.classList.add('hidden');
+                    };
+                });
+            });
+            // 2. Hover đường tỷ lệ duy trì & lượt thích
+            root.querySelectorAll('[data-tf-spark-wrap]').forEach((wrap) => {
+                const svg = wrap.querySelector('svg');
+                const tip = wrap.querySelector('[data-tf-spark-tip]');
+                const vline = wrap.querySelector('[data-tf-spark-vline]');
+                const dot = wrap.querySelector('[data-tf-spark-dot]');
+                let pts = [];
+                try { pts = JSON.parse(wrap.getAttribute('data-pts') || '[]'); } catch (_) { pts = []; }
+                const unit = wrap.getAttribute('data-unit') || '%';
+                if (!svg || !tip || !pts.length) return;
+                svg.onmousemove = (ev) => {
+                    const rect = svg.getBoundingClientRect();
+                    if (!rect.width) return;
+                    const svgX = ((ev.clientX - rect.left) / rect.width) * 460;
+                    let best = pts[0];
+                    let bestD = Infinity;
+                    for (const p of pts) {
+                        const dist = Math.abs(p.x - svgX);
+                        if (dist < bestD) { bestD = dist; best = p; }
+                    }
+                    if (vline) { vline.setAttribute('x1', best.x); vline.setAttribute('x2', best.x); vline.setAttribute('opacity', '0.85'); }
+                    if (dot) { dot.setAttribute('cx', best.x); dot.setAttribute('cy', best.y); dot.setAttribute('opacity', '1'); }
+                    const pctX = Math.max(12, Math.min(88, (best.x / 460) * 100));
+                    const pctY = Math.max(8, (best.y / 110) * 100);
+                    tip.innerHTML = `<span class="text-cyan-300 font-mono">${fmtMmSs(best.sec)}</span> · <span class="text-amber-300">${Number(best.pct || 0).toFixed(1)}${esc(unit)}</span>`;
+                    tip.style.left = `${pctX}%`;
+                    tip.style.top = `calc(${pctY}% - 8px)`;
+                    tip.classList.remove('hidden');
+                };
+                svg.onmouseleave = () => {
+                    if (vline) vline.setAttribute('opacity', '0');
+                    if (dot) dot.setAttribute('opacity', '0');
+                    tip.classList.add('hidden');
+                };
+            });
+            // 3. Hover ĐÚNG chấm mốc mới hiện tooltip (không trượt nhảy lung tung)
+            root.querySelectorAll('[data-tf-dline-wrap]').forEach((wrap) => {
+                const tip = wrap.querySelector('[data-tf-dline-tip]');
+                const vline = wrap.querySelector('[data-tf-dline-vline]');
+                const dot = wrap.querySelector('[data-tf-dline-dot]');
+                let pts = [];
+                try { pts = JSON.parse(wrap.getAttribute('data-pts') || '[]'); } catch (_) { pts = []; }
+                const unit = wrap.getAttribute('data-unit') || '';
+                const prefix = wrap.getAttribute('data-prefix') || '';
+                const dec = Number(wrap.getAttribute('data-dec') || 0);
+                if (!tip || !pts.length) return;
+                wrap.querySelectorAll('[data-tf-dline-hit]').forEach((g) => {
+                    const idx = Number(g.getAttribute('data-idx') || 0);
+                    const p = pts[idx];
+                    if (!p) return;
+                    g.onmouseenter = () => {
+                        if (vline) { vline.setAttribute('x1', p.x); vline.setAttribute('x2', p.x); vline.setAttribute('opacity', '0.85'); }
+                        if (dot) { dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y); dot.setAttribute('opacity', '1'); }
+                        const pctX = Math.max(14, Math.min(86, (p.x / 460) * 100));
+                        const pctY = Math.max(8, (p.y / 114) * 100);
+                        const valFmt = prefix ? `${prefix}${Number(p.val || 0).toFixed(dec)}` : (dec > 0 ? `${Number(p.val || 0).toFixed(dec)}${unit}` : `${fmtNum(Math.round(p.val || 0))}${unit}`);
+                        tip.innerHTML = `<span class="text-cyan-300">${esc(p.lbl)}</span> · <span class="text-amber-300 font-mono">${esc(valFmt)}</span>`;
+                        tip.style.left = `${pctX}%`;
+                        tip.style.top = `calc(${pctY}% - 8px)`;
+                        tip.classList.remove('hidden');
+                    };
+                    g.onmouseleave = () => {
+                        if (vline) vline.setAttribute('opacity', '0');
+                        if (dot) dot.setAttribute('opacity', '0');
+                        tip.classList.add('hidden');
+                    };
+                });
+            });
+            // 4. Click 6 ô chỉ số Tổng quan để đổi biểu đồ tương ứng
+            const mGrid = root.querySelector('#tfVaMetricGrid');
+            if (mGrid) {
+                mGrid.querySelectorAll('[data-tf-va-metric]').forEach((cardBtn) => {
+                    cardBtn.onclick = () => {
+                        activeMetric = cardBtn.getAttribute('data-tf-va-metric') || 'views';
+                        mGrid.querySelectorAll('[data-tf-va-metric]').forEach((b) => {
+                            const k = b.getAttribute('data-tf-va-metric') || 'views';
+                            b.className = metricCardCls(k, k === activeMetric);
+                        });
+                        const chartBox = root.querySelector('#tfVaMetricChartBox');
+                        if (chartBox) {
+                            chartBox.innerHTML = renderActiveMetricChartHtml(activeMetric);
+                            wireAnalyticsCharts();
+                        }
+                    };
+                });
+            }
+            // 5. Nút "Xem dữ liệu phân tích phần thưởng" -> mở trang Phần thưởng mỗi bài đăng
+            const openRwBtn = root.querySelector('#tfVaOpenRewardDetailBtn');
+            if (openRwBtn) {
+                openRwBtn.onclick = () => openRewardDetailModal();
+            }
+        };
+
+        const panels = { overview: tabOverviewHtml, viewers: tabViewersHtml, engagement: tabEngageHtml };
+            const bodyEl = byId('tfVaBody');
+            if (bodyEl && initialTab && panels[initialTab]) {
+                bodyEl.innerHTML = panels[initialTab];
+            }
+            // Giữ lại đúng ô đang chọn (vd Phần thưởng ước tính) khi quay lại
+            if (initialTab === 'overview' && activeMetric !== 'views') {
+                const mGrid = byId('tfVaBody')?.querySelector('#tfVaMetricGrid');
+                if (mGrid) {
+                    mGrid.querySelectorAll('[data-tf-va-metric]').forEach((b) => {
+                        const k = b.getAttribute('data-tf-va-metric') || 'views';
+                        b.className = metricCardCls(k, k === activeMetric);
+                    });
+                }
+                const cBox = byId('tfVaBody')?.querySelector('#tfVaMetricChartBox');
+                if (cBox) cBox.innerHTML = renderActiveMetricChartHtml(activeMetric);
+            }
+            wireAnalyticsCharts();
+            document.querySelectorAll('.tf-va-tab').forEach((btn) => {
+                btn.onclick = () => {
+                    const k = btn.getAttribute('data-tf-va-tab');
+                    document.querySelectorAll('.tf-va-tab').forEach((b) => {
+                        const on = b.getAttribute('data-tf-va-tab') === k;
+                        b.className = 'tf-va-tab flex-1 py-1.5 rounded-lg text-xs cursor-pointer transition ' + (on
+                            ? 'font-extrabold bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow'
+                            : 'font-bold bg-slate-800/80 text-slate-300 hover:bg-slate-700');
+                    });
+                    if (byId('tfVaBody')) {
+                        byId('tfVaBody').innerHTML = panels[k] || '';
+                        wireAnalyticsCharts();
+                    }
+                };
+            });
+            byId('tfVaCopyId')?.addEventListener('click', () => {
+                navigator.clipboard?.writeText(vid).catch(() => {});
+                toast(`Đã sao chép ID: ${vid}`, 'success');
+            });
+            byId('tfVaRefreshBtn')?.addEventListener('click', () => {
+                openVideoAnalyticsModal(channelId, v, 'overview').catch((e) => toast(e.message, 'error'));
+            });
+        };
+
+        const openRewardDetailModal = () => {
+            const sym = rwDetail.currency_symbol || rwSym;
+            const totRw = Number(rwDetail.total_reward || 0);
+            const stdRw = Number(rwDetail.standard_reward || 0);
+            const addRw = Number(rwDetail.additional_reward || 0);
+            const rpmV = Number(rwDetail.rpm || 0);
+            const quvvV = Number(rwDetail.quvv || 0);
+            const hasInelFromApi = rwDetail.ineligible_views != null && Number(rwDetail.ineligible_views) > 0;
+            const inelVv = hasInelFromApi ? Number(rwDetail.ineligible_views) : Math.max(0, Number(viewsVal || 0) - quvvV);
+            const totalVv = hasInelFromApi ? (quvvV + inelVv) : Math.max(Number(viewsVal || 0), quvvV);
+            const quvvPct = totalVv > 0 ? Math.min(100, Math.round((quvvV / totalVv) * 100)) : 0;
+            const updDate = rwDetail.last_updated_date
+                ? new Date(Number(rwDetail.last_updated_date) * 1000).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                : '';
+            const arRatioRaw = Number(rwDetail.ar_rpm_ratio || 0);
+            const arRatio = arRatioRaw >= 100 ? (arRatioRaw / 10000) : arRatioRaw;
+            const qualityBadge = (code) => {
+                const n = Number(code ?? 0);
+                if (n >= 4) return `<span class="px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 text-[10px] font-extrabold">Xuất sắc</span>`;
+                if (n === 3) return `<span class="px-2 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/50 text-sky-300 text-[10px] font-extrabold">Tốt</span>`;
+                if (n === 2) return `<span class="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[10px] font-extrabold">Trung bình</span>`;
+                if (n === 1) return `<span class="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/50 text-rose-300 text-[10px] font-extrabold">Cần cải thiện</span>`;
+                return `<span class="px-2 py-0.5 rounded-md bg-slate-700/80 border border-slate-500/70 text-slate-200 text-[10px] font-extrabold">Tiêu chuẩn</span>`;
+            };
+            const countryViName = {
+                US: 'Hợp chủng quốc Hoa Kỳ', FR: 'Pháp', DE: 'Đức', GB: 'Vương quốc Anh', UK: 'Vương quốc Anh',
+                JP: 'Nhật Bản', KR: 'Hàn Quốc', MX: 'Mexico', BR: 'Brazil', CA: 'Canada', AU: 'Úc',
+                VN: 'Việt Nam', IT: 'Ý', ES: 'Tây Ban Nha', NL: 'Hà Lan', PL: 'Ba Lan',
+            };
+            const fmtPctVal = (val) => (val != null ? `${Number(val).toFixed(2)}%` : '—');
+            const histPts = Array.isArray(rwDetail.historic_rewards) ? rwDetail.historic_rewards : [];
+            const rwCountries = Array.isArray(rwDetail.quvv_countries) ? rwDetail.quvv_countries : [];
+            const buildHistBarsHtml = () => {
+                if (!histPts.length) return `<div class="text-[11px] text-slate-400 italic py-4 text-center">Chưa có dữ liệu phần thưởng theo thời gian.</div>`;
+                const W = 400, H = 112, padL = 34, padR = 10, padT = 14, padB = 22;
+                const plotW = W - padL - padR, plotH = H - padT - padB;
+                const maxV = Math.max(...histPts.map((p) => Number(p.value || 0)), 0.01);
+                const niceMax = Math.ceil(maxV * 1.15 * 100) / 100;
+                const step = plotW / Math.max(histPts.length, 1);
+                const barW = Math.min(26, Math.max(8, step * 0.48));
+                const bars = histPts.map((p, i) => {
+                    const vNum = Number(p.value || 0);
+                    const bh = vNum > 0 ? Math.max(3, (vNum / niceMax) * plotH) : 0;
+                    const cx = padL + i * step + step / 2;
+                    const x = cx - barW / 2;
+                    const y = padT + plotH - bh;
+                    const lbl = fmtDayVi(p.ts) || `Ngày ${i + 1}`;
+                    return `
+                        <g data-tf-rwbar-hit data-idx="${i}" data-lbl="${esc(lbl)}" data-val="${vNum.toFixed(2)}" data-std="${Number(p.standard || 0).toFixed(2)}" data-add="${Number(p.additional || 0).toFixed(2)}" data-cx="${cx.toFixed(1)}" data-top="${y.toFixed(1)}" class="cursor-pointer">
+                            <rect x="${(cx - Math.max(barW, 18) / 2).toFixed(1)}" y="${padT}" width="${Math.max(barW, 18).toFixed(1)}" height="${plotH}" fill="transparent"/>
+                            ${bh > 0 ? `<rect data-tf-rwbar-rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="#2563eb"/>` : `<circle cx="${cx.toFixed(1)}" cy="${(padT + plotH - 2).toFixed(1)}" r="2.5" fill="#475569"/>`}
+                        </g>
+                        <text x="${cx.toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#94a3b8" font-size="8.5">${esc(lbl)}</text>
+                    `;
+                }).join('');
+                return `
+                    <div class="relative select-none" data-tf-rwbar-wrap>
+                        <svg viewBox="0 0 ${W} ${H}" class="w-full h-[116px] overflow-visible">
+                            <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#334155" stroke-dasharray="3,3" stroke-width="0.7"/>
+                            <line x1="${padL}" y1="${padT + plotH / 2}" x2="${W - padR}" y2="${padT + plotH / 2}" stroke="#334155" stroke-dasharray="3,3" stroke-width="0.7"/>
+                            <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#475569" stroke-width="1"/>
+                            <text x="${padL - 4}" y="${padT + 3}" text-anchor="end" fill="#94a3b8" font-size="8">${esc(sym)}${niceMax.toFixed(0)}</text>
+                            <text x="${padL - 4}" y="${padT + plotH / 2 + 3}" text-anchor="end" fill="#94a3b8" font-size="8">${esc(sym)}${(niceMax / 2).toFixed(0)}</text>
+                            <text x="${padL - 4}" y="${padT + plotH + 3}" text-anchor="end" fill="#94a3b8" font-size="8">0</text>
+                            ${bars}
+                        </svg>
+                        <div data-tf-rwbar-tip class="hidden pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full px-2.5 py-1.5 rounded-lg bg-[#0b1326] border border-sky-400/80 text-[10.5px] font-bold text-white whitespace-nowrap shadow-xl space-y-0.5"></div>
+                    </div>`;
+            };
+
+            const rpmTabHtml = `
+                <div class="space-y-3">
+                    ${arRatio > 0 ? `
+                    <div class="rounded-xl bg-gradient-to-r from-sky-950/70 to-indigo-950/70 border border-sky-400/40 p-3">
+                        <div class="text-[11.5px] font-extrabold text-white">Phần thưởng bổ sung đã tăng RPM thêm: <span class="text-cyan-300 font-mono text-[13.5px]">${arRatio.toFixed(2)} lần</span></div>
+                    </div>` : ''}
+                    <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11.5px] font-extrabold text-white">Chất lượng nội dung</span>
+                            ${qualityBadge(rwDetail.content_quality_rating)}
+                        </div>
+                        ${(rwDetail.low_professional_editing || rwDetail.low_compelling_story || rwDetail.low_niche_expertise) ? `
+                        <div class="flex flex-wrap gap-1.5 pt-1">
+                            ${rwDetail.low_professional_editing ? '<span class="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-500/40 text-rose-300 text-[9.5px]">Cần cải thiện dựng phim</span>' : ''}
+                            ${rwDetail.low_compelling_story ? '<span class="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-500/40 text-rose-300 text-[9.5px]">Cần cải thiện kể chuyện</span>' : ''}
+                            ${rwDetail.low_niche_expertise ? '<span class="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-500/40 text-rose-300 text-[9.5px]">Cần tăng chuyên môn ngách</span>' : ''}
+                        </div>` : ''}
+                    </div>
+                    <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-1.5 text-[11px]">
+                        <div class="text-[11.5px] font-extrabold text-white mb-1">Tỷ lệ tương tác của video</div>
+                        <div class="flex items-center justify-between"><span class="text-slate-300">Thời gian xem trung bình</span><span class="text-white font-mono font-bold">${rwDetail.avg_watch_sec_rpm ? `${rwDetail.avg_watch_sec_rpm}s` : (avgSec != null ? `${Math.round(avgSec)}s` : '—')}</span></div>
+                        <div class="flex items-center justify-between"><span class="text-slate-300">Tỷ lệ giữ chân trong 30s</span><span class="text-white font-mono font-bold">${rwDetail.ret_30s_pct != null ? `${rwDetail.ret_30s_pct}%` : '—'}</span></div>
+                        <div class="flex items-center justify-between"><span class="text-slate-300">Tỷ lệ giữ chân trong 60s</span><span class="text-white font-mono font-bold">${rwDetail.ret_60s_pct != null ? `${rwDetail.ret_60s_pct}%` : '—'}</span></div>
+                        <div class="flex items-center justify-between"><span class="text-slate-300">Tỷ lệ giữ chân trong 90s</span><span class="text-white font-mono font-bold">${rwDetail.ret_90s_pct != null ? `${rwDetail.ret_90s_pct}%` : '—'}</span></div>
+                        <div class="flex items-center justify-between"><span class="text-slate-300">Tỷ lệ xem hết video</span><span class="text-emerald-300 font-mono font-bold">${rwDetail.full_watch_pct_rpm != null ? `${rwDetail.full_watch_pct_rpm}%` : (finPct != null ? `${Math.round(finPct)}%` : '—')}</span></div>
+                    </div>
+                    <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-1.5 text-[11px]">
+                        <div class="text-[11.5px] font-extrabold text-white mb-1">Phân bố độ tuổi</div>
+                        <div class="flex items-center justify-between"><span class="text-slate-300">35 tuổi trở lên</span><span class="text-white font-mono font-bold">${rwDetail.age_35_plus_pct != null ? `${rwDetail.age_35_plus_pct}%` : '—'}</span></div>
+                        <div class="flex items-center justify-between"><span class="text-slate-300">25–34 tuổi</span><span class="text-white font-mono font-bold">${rwDetail.age_25_34_pct != null ? `${rwDetail.age_25_34_pct}%` : '—'}</span></div>
+                        <div class="flex items-center justify-between"><span class="text-slate-300">18–24 tuổi</span><span class="text-cyan-300 font-mono font-bold">${rwDetail.age_18_24_pct != null ? `${rwDetail.age_18_24_pct}%` : '—'}</span></div>
+                    </div>
+                    <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-1.5 text-[11px]">
+                        <div class="text-[11.5px] font-extrabold text-white mb-1">Tỷ lệ phân bố theo khu vực</div>
+                        ${rwCountries.length ? rwCountries.slice(0, 5).map((c, idx) => `
+                            <div class="flex items-center justify-between">
+                                <span class="text-slate-200"><b class="text-slate-400 mr-1.5">${idx + 1}</b>${esc(countryViName[c.code] || c.code)}</span>
+                                <span class="text-sky-300 font-mono font-bold">${Number(c.pct || 0).toFixed(2)}%</span>
+                            </div>
+                        `).join('') : `<div class="text-[10.5px] text-slate-400 italic">Chưa có dữ liệu khu vực đủ điều kiện.</div>`}
+                    </div>
+                    <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11.5px] font-extrabold text-white">Phần thưởng theo thời gian</span>
+                            <span class="text-[9.5px] text-sky-300 font-mono">${histPts.length} ngày</span>
+                        </div>
+                        ${buildHistBarsHtml()}
+                    </div>
+                </div>
+            `;
+
+            const quvvTabHtml = `
+                <div class="space-y-3">
+                    <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3.5 space-y-2.5">
+                        <div class="flex items-center justify-between text-[11.5px] font-extrabold">
+                            <span class="text-white">Tổng số lượt xem video</span>
+                            <span class="text-cyan-300 font-mono">${fmtNum(totalVv)}</span>
+                        </div>
+                        <div class="w-full h-3 rounded-full bg-slate-700 overflow-hidden flex">
+                            <div class="h-full bg-gradient-to-r from-sky-500 to-blue-600" style="width:${quvvPct}%"></div>
+                        </div>
+                        <div class="space-y-1 text-[11px]">
+                            <div class="flex items-center justify-between">
+                                <span class="inline-flex items-center gap-1.5 text-slate-200"><span class="w-2.5 h-2.5 rounded-sm bg-sky-500 inline-block"></span>Lượt xem đủ điều kiện</span>
+                                <span class="text-white font-mono font-bold">${fmtNum(quvvV)}</span>
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <span class="inline-flex items-center gap-1.5 text-slate-300"><span class="w-2.5 h-2.5 rounded-sm bg-slate-500 inline-block"></span>Lượt xem không đủ điều kiện</span>
+                                <span class="text-slate-300 font-mono font-bold">${fmtNum(inelVv)}</span>
+                            </div>
+                        </div>
+                        <div class="border-t border-slate-700/80 pt-2.5 space-y-1.5">
+                            <div class="text-[11.5px] font-extrabold text-white mb-1">Lý do lượt xem không đủ điều kiện</div>
+                            <div class="flex items-center justify-between text-[10.5px] gap-2"><span class="text-slate-300">Không đến từ bảng tin Đề xuất hoặc kết quả tìm kiếm</span><span class="text-amber-300 font-mono font-bold shrink-0">${fmtPctVal(rwDetail.non_fyp_or_search_pct)}</span></div>
+                            <div class="flex items-center justify-between text-[10.5px] gap-2"><span class="text-slate-300">Lượt xem từ các khu vực không đủ điều kiện</span><span class="text-amber-300 font-mono font-bold shrink-0">${fmtPctVal(rwDetail.ineligible_regions_pct)}</span></div>
+                            <div class="flex items-center justify-between text-[10.5px] gap-2"><span class="text-slate-300">Thời lượng xem không đủ (&lt;5s)</span><span class="text-amber-300 font-mono font-bold shrink-0">${fmtPctVal(rwDetail.watch_under_5s_pct)}</span></div>
+                            <div class="flex items-center justify-between text-[10.5px] gap-2"><span class="text-slate-300">Lượt xem lặp lại từ cùng một người dùng</span><span class="text-amber-300 font-mono font-bold shrink-0">${fmtPctVal(rwDetail.same_account_pct)}</span></div>
+                        </div>
+                    </div>
+                    <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11.5px] font-extrabold text-white">Phần thưởng theo thời gian</span>
+                            <span class="text-[9.5px] text-sky-300 font-mono">${histPts.length} ngày</span>
+                        </div>
+                        ${buildHistBarsHtml()}
+                    </div>
+                </div>
+            `;
+
+            const wireRwBars = (container) => {
+                if (!container) return;
+                container.querySelectorAll('[data-tf-rwbar-wrap]').forEach((wrap) => {
+                    const tip = wrap.querySelector('[data-tf-rwbar-tip]');
+                    if (!tip) return;
+                    wrap.querySelectorAll('[data-tf-rwbar-hit]').forEach((g) => {
+                        const rect = g.querySelector('[data-tf-rwbar-rect]');
+                        g.onmouseenter = () => {
+                            if (rect) rect.setAttribute('fill', '#38bdf8');
+                            const lbl = g.getAttribute('data-lbl') || '';
+                            const val = g.getAttribute('data-val') || '0.00';
+                            const std = g.getAttribute('data-std') || '0.00';
+                            const add = g.getAttribute('data-add') || '0.00';
+                            const cx = Number(g.getAttribute('data-cx') || 0);
+                            const topY = Number(g.getAttribute('data-top') || 0);
+                            tip.innerHTML = `<div class="flex justify-between gap-3"><span class="text-cyan-300">${esc(lbl)}</span><span class="text-amber-300 font-mono">${esc(sym)}${val}</span></div><div class="text-[9.5px] text-slate-300">Tiêu chuẩn: <b class="text-sky-300">${esc(sym)}${std}</b> · Bổ sung: <b class="text-cyan-300">${esc(sym)}${add}</b></div>`;
+                            tip.style.left = `${Math.max(18, Math.min(82, (cx / 400) * 100))}%`;
+                            tip.style.top = `calc(${Math.max(10, (topY / 112) * 100)}% - 6px)`;
+                            tip.classList.remove('hidden');
+                        };
+                        g.onmouseleave = () => {
+                            if (rect) rect.setAttribute('fill', '#2563eb');
+                            tip.classList.add('hidden');
+                        };
+                    });
+                });
+            };
+
+            const rwCreateTs = Number(d?.create_time || v.create_time || 0);
+            const rwPostDateStr = rwCreateTs
+                ? (() => { const dt = new Date(rwCreateTs * 1000); return `${dt.getDate()} tháng ${dt.getMonth() + 1}, ${dt.getFullYear()}`; })()
+                : '';
+            const rwTitleText = String(d?.desc || v.desc || '').trim() || `ID: ${vid}`;
+
+            showDesktopModal('max-w-[440px]', `
+                <div class="rounded-2xl border border-sky-500/45 bg-[#10182b] text-slate-100 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+                    <div class="px-3 py-1.5 border-b border-slate-700/80 bg-[#0c1324] flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <button type="button" id="tfRwBackBtn" class="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-[10px] cursor-pointer shrink-0">← Quay lại</button>
+                            <div class="text-[12px] font-extrabold text-white truncate">Phần thưởng mỗi video</div>
+                        </div>
+                        <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-rose-600 text-white font-bold text-xs flex items-center justify-center cursor-pointer shrink-0">×</button>
+                    </div>
+                    <div class="p-3.5 overflow-y-auto custom-scrollbar space-y-3">
+                        <div class="flex items-center gap-3 rounded-xl bg-[#0e1729] border border-slate-700/80 p-2.5">
+                            <div class="relative w-12 h-16 rounded-lg overflow-hidden bg-slate-900 border border-slate-700 hover:border-amber-400 shrink-0${thumb ? ' cursor-zoom-in' : ''}"${thumb ? ` data-tf-thumb-zoom="${esc(v.cover_url ? `/api/proxy/image?strict=true&url=${encodeURIComponent(String(v.cover_url))}` : thumb)}" data-tf-thumb-fallback="${esc(thumb)}"` : ''}>
+                                ${thumb ? `<img src="${esc(thumb)}" class="w-full h-full object-cover" referrerpolicy="no-referrer" alt="" />` : '<div class="w-full h-full flex items-center justify-center text-slate-500 text-[11.5px]">🎬</div>'}
+                                ${durSec > 0 ? `<span class="absolute bottom-0.5 inset-x-0.5 text-center px-0.5 rounded bg-black/80 text-[8px] font-mono font-bold text-white">${durSec.toFixed(1)}s</span>` : ''}
+                            </div>
+                            <div class="min-w-0 flex-1 space-y-1">
+                                <div class="text-[11.5px] font-extrabold text-white truncate">${esc(rwTitleText)}</div>
+                                ${addRw > 0 ? `<div><span class="inline-flex items-center px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 text-[10px] font-extrabold leading-tight">Phần thưởng bổ sung</span></div>` : ''}
+                                ${rwPostDateStr ? `<div class="text-[10.5px] text-slate-400">${esc(rwPostDateStr)}</div>` : ''}
+                            </div>
+                        </div>
+                        <div class="rounded-xl bg-[#0e1729] border border-amber-500/40 p-3 space-y-2">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11.5px] font-extrabold text-slate-300">Tổng phần thưởng</span>
+                                ${updDate ? `<span class="text-[10px] text-slate-400">Cập nhật: ${esc(updDate)}</span>` : ''}
+                            </div>
+                            <div class="text-[22px] font-black text-amber-300 font-mono leading-tight">${esc(sym)}${totRw.toFixed(2)}</div>
+                            <div class="rounded-lg bg-slate-900/80 border border-slate-700/70 p-2.5 space-y-1 text-[11.5px]">
+                                <div class="flex items-center justify-between font-extrabold text-white"><span>Creator Rewards</span><span class="font-mono">${esc(sym)}${totRw.toFixed(2)}</span></div>
+                                <div class="flex items-center justify-between text-slate-300"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-sm bg-blue-500 inline-block"></span>Phần thưởng tiêu chuẩn</span><span class="font-mono text-sky-300 font-bold">${esc(sym)}${stdRw.toFixed(2)}</span></div>
+                                <div class="flex items-center justify-between text-slate-300"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-sm bg-cyan-400 inline-block"></span>Phần thưởng bổ sung</span><span class="font-mono text-cyan-300 font-bold">${esc(sym)}${addRw.toFixed(2)}</span></div>
+                            </div>
+                        </div>
+                        <div class="rounded-xl bg-[#0e1729] border border-slate-700/80 p-3 space-y-2">
+                            <div class="text-[11.5px] font-extrabold text-white">Cách tính phần thưởng</div>
+                            <div class="grid grid-cols-3 gap-2 text-center">
+                                <div class="rounded-lg bg-slate-900/70 border border-slate-700/70 p-2"><div class="text-[9.5px] text-slate-400">Phần thưởng</div><div class="text-[13.5px] font-black text-amber-300 font-mono mt-0.5">${esc(sym)}${totRw.toFixed(2)}</div></div>
+                                <div class="rounded-lg bg-slate-900/70 border border-slate-700/70 p-2"><div class="text-[9.5px] text-slate-400">RPM</div><div class="text-[13.5px] font-black text-emerald-300 font-mono mt-0.5">${esc(sym)}${rpmV.toFixed(2)}</div></div>
+                                <div class="rounded-lg bg-slate-900/70 border border-slate-700/70 p-2"><div class="text-[9.5px] text-slate-400">Lượt xem đủ ĐK</div><div class="text-[13.5px] font-black text-sky-300 font-mono mt-0.5">${fmtNum(quvvV)}</div></div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1.5 bg-slate-900/80 p-1 rounded-xl border border-slate-700/70">
+                            <button type="button" data-tf-rw-tab="rpm" class="tf-rw-tab flex-1 py-1.5 rounded-lg text-[11.5px] font-extrabold bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow cursor-pointer transition">RPM</button>
+                            <button type="button" data-tf-rw-tab="quvv" class="tf-rw-tab flex-1 py-1.5 rounded-lg text-[11.5px] font-bold text-slate-300 hover:bg-slate-800 cursor-pointer transition">Lượt xem đủ điều kiện</button>
+                        </div>
+                        <div id="tfRwTabBody">${rpmTabHtml}</div>
+                    </div>
+                </div>
+            `);
+            wireRwBars(byId('tfRwTabBody'));
+            byId('tfRwBackBtn')?.addEventListener('click', () => renderMainAnalyticsModal('overview'));
+            document.querySelectorAll('.tf-rw-tab').forEach((tb) => {
+                tb.onclick = () => {
+                    const k = tb.getAttribute('data-tf-rw-tab');
+                    document.querySelectorAll('.tf-rw-tab').forEach((b) => {
+                        const on = b.getAttribute('data-tf-rw-tab') === k;
+                        b.className = 'tf-rw-tab flex-1 py-1.5 rounded-lg text-[11.5px] cursor-pointer transition ' + (on
+                            ? 'font-extrabold bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow'
+                            : 'font-bold text-slate-300 hover:bg-slate-800');
+                    });
+                    const body = byId('tfRwTabBody');
+                    if (body) {
+                        body.innerHTML = k === 'quvv' ? quvvTabHtml : rpmTabHtml;
+                        wireRwBars(body);
+                    }
+                };
+            });
+        };
+
+        if (initialView === 'rewards') {
+            activeMetric = 'rewards';
+            openRewardDetailModal();
+        } else {
+            renderMainAnalyticsModal('overview');
+        }
+    }
+
+    function markVideoAppealingInCaches(channelId, videoId) {
+        const cid = String(channelId || '');
+        const vid = String(videoId || '');
+        if (!cid || !vid) return;
+        let matchedItem = null;
+        for (const mapRef of [window._tfPvChannelCache, window._tfPvMiniCache]) {
+            const entry = mapRef?.get?.(cid);
+            if (entry && Array.isArray(entry.items)) {
+                for (const it of entry.items) {
+                    if (String(it.aweme_id || it.id || it.vid || '') === vid) {
+                        it.appeal_status = 2;
+                        matchedItem = it;
+                    }
+                }
+            }
+        }
+        try {
+            const fullE = window._tfPvChannelCache?.get?.(cid);
+            const miniE = window._tfPvMiniCache?.get?.(cid);
+            const srcE = fullE?.items?.length ? fullE : miniE;
+            if (srcE?.items?.length && typeof _tfMobIdb?.save === 'function') {
+                _tfMobIdb.save(cid, srcE.items.slice(0, 9), srcE.coverCache || new Map());
+            }
+        } catch (_) {}
+        // Cập nhật ngay tại chỗ trên thumb ngoài Mobile (không nháy ảnh)
+        const cell = document.querySelector(`[data-tf-mob-thumbs="${cid}"] [data-tf-mob-cell="${vid}"]`);
+        if (cell) {
+            const v = matchedItem || {};
+            const penLbl = v.is_crp_punished
+                ? (v.crp_reason_title || 'Bị loại BKT')
+                : (v.is_takedown ? 'Gỡ video' : (v.is_dup ? 'Trùng lặp' : 'Mất FYP'));
+            cell.classList.add('border-amber-400');
+            cell.classList.remove('border-rose-500', 'border-white/15');
+            const penLayer = cell.querySelector('[data-tf-mob-pen-layer]');
+            if (penLayer) {
+                penLayer.innerHTML = `<div class="absolute inset-0 bg-amber-500/15 pointer-events-none"></div><div class="absolute inset-x-0 top-0 pointer-events-none flex flex-col"><div class="px-0.5 py-[1px] bg-gradient-to-r from-rose-600/95 to-red-600/95 text-[6.5px] font-extrabold text-white text-center truncate leading-tight">${esc(penLbl)}</div><div class="px-0.5 py-[1px] bg-gradient-to-r from-amber-400/95 to-yellow-500/95 text-[6px] font-black text-slate-950 text-center truncate leading-tight">⏳ Đang khiếu nại</div></div>`;
+            }
+        }
+    }
+
     // ── Biên Bản Án Phạt & Kiểm Duyệt Video (1:1 Desktop App — Screenshot 2) ──
-    function openPenaltyRecordModal(channelId, v, onUpdated = null) {
+    function openPenaltyRecordModal(channelId, v, onUpdated = null, onBack = null) {
         const vid = String(v.aweme_id || v.vid || v.id || '');
         const desc = String(v.desc || v.description || '—');
-        const issuer = String(v.issuer || 'FQ');
+        const isCrp = Boolean(v.is_crp_punished);
+        const issuer = String(v.issuer || (isCrp ? 'CRP (Quỹ BKT)' : 'FQ'));
         const penId = String(v.penalty_id ?? '0');
         const apSt = Number(v.appeal_status ?? 0);
         const ch = (latestState?.snapshot?.channels || []).find((c) => c.id === channelId) || cpState.user || {};
         const uname = String(ch.username || '').replace(/^@?/, '@');
         const videoUrl = v.share_url || (uname !== '@' ? `https://www.tiktok.com/${uname}/video/${vid}` : `https://www.tiktok.com/video/${vid}`);
-        const reasonDetail = String(v.penalty_details || v.shadow_reason || 'Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Mã 09 · Hạn chế FYP)');
+        const reasonDetail = String(v.penalty_details || v.shadow_reason || 'Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Mã 09 · Hạn chế FYP)').replace(/\s*·?\s*Cần cookie chính chủ để xem chi tiết lý do/gi, '').trim();
 
-        let statusBadgeHtml = `<span class="font-extrabold text-rose-400">🚨 VI PHẠM / HẠN CHẾ FYP</span>`;
+        let statusBadgeHtml = isCrp
+            ? `<span class="font-extrabold text-rose-400">🚨 BỊ LOẠI QUỸ BKT (${esc(v.crp_reason_title || 'CRP')})</span>`
+            : `<span class="font-extrabold text-rose-400">🚨 VI PHẠM / HẠN CHẾ FYP</span>`;
         let appealStatusHtml = `<span class="font-bold text-slate-300">Chưa gửi kháng nghị</span>`;
-        let appealNoteLines = `Trạng thái kháng nghị: Chưa gửi kháng nghị.\nBạn có thể bấm "Gửi kháng nghị ngay" bên dưới để gửi đơn khiếu nại trực tiếp lên TikTok.`;
-        let actionBtnHtml = `<button type="button" id="tfPenAppealNowBtn" class="px-5 py-2.5 rounded-xl bg-[#dc2646] hover:bg-[#e11d48] border border-rose-400/60 text-white font-extrabold text-xs flex items-center gap-1.5 shadow"><i class="fa-solid fa-bolt text-amber-300"></i><span>Gửi kháng nghị ngay</span></button>`;
+        let actionBtnHtml = `<button type="button" id="tfPenAppealNowBtn" class="px-6 py-2.5 rounded-xl bg-[#dc2646] hover:bg-[#e11d48] hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 border border-rose-400/60 hover:border-white text-white font-extrabold text-xs flex items-center gap-1.5 shadow transition-all duration-150 cursor-pointer"><i class="fa-solid fa-bolt text-amber-300"></i><span>Gửi kháng nghị</span></button>`;
 
         if (apSt === 2 || apSt === 3) {
             statusBadgeHtml = `<span class="font-extrabold text-amber-400">⏳ ĐANG XÉT DUYỆT KHIẾU NẠI</span>`;
             appealStatusHtml = `<span class="font-bold text-amber-400">Đang xét duyệt khiếu nại (In Review)</span>`;
-            appealNoteLines = `Trạng thái kháng nghị: Đang xét duyệt khiếu nại (In Review)\nHệ thống đã ghi nhận đơn khiếu nại. Đội ngũ kiểm duyệt TikTok đang xử lý và xem xét lại video.`;
             actionBtnHtml = `<button type="button" disabled class="px-5 py-2.5 rounded-xl bg-[#7f1d38] border border-rose-500/40 text-rose-200/90 font-extrabold text-xs flex items-center gap-2 cursor-not-allowed"><span>🔘</span><span>Đang xét duyệt</span></button>`;
         } else if (apSt === 1) {
             statusBadgeHtml = `<span class="font-extrabold text-emerald-400">✅ ĐÃ KHÔI PHỤC (KHÁNG THÀNH CÔNG)</span>`;
             appealStatusHtml = `<span class="font-bold text-emerald-400">Đã khôi phục (Approved)</span>`;
-            appealNoteLines = `Trạng thái kháng nghị: Đã khôi phục (Approved)\nTikTok đã chấp nhận đơn khiếu nại và gỡ bỏ án phạt cho video này.`;
             actionBtnHtml = `<button type="button" disabled class="px-5 py-2.5 rounded-xl bg-emerald-800/80 border border-emerald-400/50 text-emerald-100 font-extrabold text-xs flex items-center gap-1.5 cursor-not-allowed"><span>✅</span><span>Đã khôi phục</span></button>`;
         } else if (apSt === 4) {
             statusBadgeHtml = `<span class="font-extrabold text-rose-400">❌ KHÁNG NGHỊ BỊ TỪ CHỐI</span>`;
             appealStatusHtml = `<span class="font-bold text-rose-400">Bị từ chối (Rejected)</span>`;
-            appealNoteLines = `Trạng thái kháng nghị: Bị từ chối (Rejected)\nĐơn khiếu nại trước đó chưa được TikTok chấp nhận.`;
+            actionBtnHtml = `<button type="button" disabled class="px-6 py-2.5 rounded-xl bg-slate-700/80 border border-slate-600 text-slate-400 font-extrabold text-xs flex items-center gap-1.5 cursor-not-allowed opacity-70"><span>❌</span><span>Đã bị từ chối</span></button>`;
         }
 
-        const penIdLabel = (!penId || penId === '0')
-            ? `Mã 0 (Tự động ${esc(issuer)} · Hạn chế FYP)`
-            : `Mã ${esc(penId)}`;
+        const penIdLabel = isCrp
+            ? `CRP (Quỹ BKT · Khiếu nại kèm nội dung)`
+            : ((!penId || penId === '0') ? `Mã 0 (Tự động ${esc(issuer)} · Hạn chế FYP)` : `Mã ${esc(penId)}`);
 
-        showDesktopModal('max-w-[560px]', `
-            <div class="rounded-2xl border border-slate-700/80 bg-[#121622] p-5 space-y-4 text-xs text-slate-200 shadow-2xl">
+        const penCrpPresets = [
+            { val: 'Hello TikTok Team, I believe this video was mistakenly flagged for a security issue. I never use bots, fake engagement, modified apps, or any artificial methods to boost views or manipulate the Creator Rewards Program. All content is created and uploaded normally, and all views and interactions are 100% organic from real users. Please manually review my video and restore its eligibility. Thank you!', lbl: 'Kháng lỗi Vấn đề bảo mật (Security Issue)' },
+            { val: 'This video is original edited content and complies with all TikTok Creator Rewards Program guidelines. Please review again.', lbl: 'Nội dung nguyên bản / Tuân thủ chính sách BKT' },
+            { val: 'We strictly follow all TikTok Community Guidelines and Creator Rewards rules. Please restore eligibility for this video.', lbl: 'Tuân thủ nguyên tắc cộng đồng & BKT' },
+        ];
+        const penEvidenceImgs = [];
+        const isSecurityIssue = /bảo mật|security/i.test(`${v.crp_reason_title || ''} ${reasonDetail || ''}`);
+        const allowPenImages = !isSecurityIssue && (v.should_show_appeal_image !== false);
+        const crpAppealInputHtml = (isCrp && apSt !== 1 && apSt !== 2 && apSt !== 3 && apSt !== 4) ? `
+            <div class="pt-1 space-y-2">
+                <div class="space-y-1.5">
+                    <div class="text-[10px] font-extrabold text-amber-300 uppercase">NỘI DUNG KHIẾU NẠI (CHỌN MẪU HOẶC TỰ SỬA):</div>
+                    <input type="hidden" id="tfPenCrpPreset" value="${esc(penCrpPresets[0].val)}" />
+                    <button type="button" id="tfPenCrpPresetBtn" class="w-full rounded-lg bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 px-3 py-2 text-[11px] text-sky-100 font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
+                        <span id="tfPenCrpPresetDisp" class="truncate">${esc(penCrpPresets[0].lbl)}</span>
+                        <i class="fa-solid fa-chevron-down text-[9.5px] text-sky-300 shrink-0"></i>
+                    </button>
+                    <textarea id="tfPenCrpCustom" rows="4" placeholder="Nội dung khiếu nại gửi lên TikTok..." class="w-full min-h-[88px] overflow-hidden resize-none rounded-lg bg-[#090d16] border border-slate-700 p-2.5 text-[11px] leading-relaxed text-slate-100 outline-none"></textarea>
+                </div>
+                ${allowPenImages ? `
+                <div class="rounded-xl bg-[#090d16] border border-slate-700/80 p-2.5 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div>
+                            <div class="text-[11px] font-extrabold text-white">Bằng chứng chứng minh <span class="text-slate-400 font-normal">(Không bắt buộc)</span></div>
+                            <div class="text-[10px] text-slate-400">Tải lên tối đa 9 hình ảnh để bổ trợ cho khiếu nại của bạn.</div>
+                        </div>
+                        <span id="tfPenImgCount" class="text-[11px] font-mono font-extrabold text-cyan-300 shrink-0">0/9</span>
+                    </div>
+                    <input type="file" id="tfPenImgInput" accept="image/*" multiple class="hidden" />
+                    <div id="tfPenImgGrid" class="flex flex-wrap gap-2"></div>
+                </div>` : ''}
+            </div>
+        ` : '';
+
+        const cachedPvCov = window._tfPvChannelCache?.get(channelId)?.coverCache?.get(vid) || '';
+        const rawPenCov = cachedPvCov || String(v.cover_url || v.cover || '').trim();
+        const penThumbSrc = rawPenCov
+            ? (rawPenCov.startsWith('data:') || rawPenCov.startsWith('/api/proxy/') ? rawPenCov : `/api/proxy/image?strict=true&url=${encodeURIComponent(rawPenCov)}`)
+            : '';
+
+        showDesktopModal('max-w-[580px]', `
+            <div class="rounded-2xl border border-slate-700/80 bg-[#121622] p-4 sm:p-5 space-y-3.5 text-[11.5px] text-slate-200 shadow-2xl">
                 <!-- Header -->
                 <div class="flex items-start justify-between gap-3">
-                    <div class="flex items-center gap-3.5">
-                        <div class="w-12 h-12 rounded-xl bg-[#1a2236] border border-slate-700 flex items-center justify-center text-2xl shrink-0 shadow-inner">⚖️</div>
+                    <div class="flex items-center gap-3">
+                        <div class="w-11 h-11 rounded-xl bg-[#1a2236] border border-slate-700 flex items-center justify-center text-xl shrink-0 shadow-inner">⚖️</div>
                         <div>
-                            <h3 class="text-lg font-black text-white leading-tight">Biên Bản Án Phạt &amp; Kiểm Duyệt Video</h3>
-                            <div class="text-xs text-slate-300 font-mono mt-0.5">Video ID: ${esc(vid)}</div>
+                            <h3 class="text-[16px] font-black text-white leading-tight">Biên Bản Án Phạt &amp; Kiểm Duyệt Video</h3>
+                            <div class="text-[11.5px] text-slate-300 font-mono mt-0.5">Video ID: ${esc(vid)}</div>
                         </div>
                     </div>
-                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold shrink-0">×</button>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        ${typeof onBack === 'function' ? `<button type="button" id="tfPenBackBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 hover:brightness-125 hover:scale-105 active:scale-95 border border-slate-600 text-slate-200 font-bold text-[11px] transition-all duration-150 cursor-pointer">← Quay lại</button>` : ''}
+                        <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold shrink-0 cursor-pointer">×</button>
+                    </div>
                 </div>
 
-                <!-- Tiêu đề box -->
-                <div class="rounded-xl border border-slate-700/70 bg-[#10192b] px-4 py-3.5 text-sm text-slate-100 leading-relaxed break-words">
-                    <span class="font-bold text-slate-300">Tiêu đề:</span> ${esc(desc)}
+                <!-- Tiêu đề + Thumbnail video (hover để phóng to) -->
+                <div class="rounded-xl border border-slate-700/70 bg-[#10192b] px-3 py-2.5 flex items-center gap-3">
+                    ${penThumbSrc ? `<div id="tfPenThumbBox" class="w-12 h-16 rounded-lg overflow-hidden border border-slate-600/80 hover:border-sky-400 bg-slate-900 shrink-0 cursor-zoom-in transition"><img src="${esc(penThumbSrc)}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" /></div>` : ''}
+                    <div class="text-[12px] text-slate-100 leading-relaxed break-words min-w-0 flex-1">
+                        <span class="font-bold text-slate-300">Tiêu đề:</span> ${esc(desc)}
+                    </div>
                 </div>
 
                 <!-- Metadata + Lý do vi phạm box -->
-                <div class="rounded-xl border border-slate-700/70 bg-[#10192b] p-4 space-y-3">
-                    <div class="grid grid-cols-[175px_1fr] gap-y-2 gap-x-3 text-[13px] items-center">
+                <div class="rounded-xl border border-slate-700/70 bg-[#10192b] p-3.5 space-y-2.5">
+                    <div class="grid grid-cols-[164px_1fr] gap-y-1.5 gap-x-3 text-[11.5px] items-center">
                         <span class="text-slate-300 font-semibold">Trạng thái án phạt:</span>
                         <div>${statusBadgeHtml}</div>
                         <span class="text-slate-300 font-semibold">Đơn vị kiểm duyệt (Issuer):</span>
@@ -6894,38 +12501,151 @@
                         <div>${appealStatusHtml}</div>
                     </div>
 
-                    <div class="pt-1 space-y-2">
-                        <div class="text-[11.5px] font-extrabold text-sky-400 uppercase tracking-wide">LÝ DO VI PHẠM &amp; NỘI DUNG BIÊN BẢN:</div>
-                        <div class="rounded-xl border border-slate-700/80 bg-[#090d16] p-4 text-[13px] leading-relaxed text-[#f87171] font-semibold space-y-3">
-                            <div>• ${esc(reasonDetail)}</div>
-                            <div>Chi tiết án phạt: ${esc(reasonDetail)}</div>
-                            <div class="whitespace-pre-line">${esc(appealNoteLines)}</div>
-                        </div>
+                    <div class="pt-1 space-y-1.5">
+                        <div class="text-[10.5px] font-extrabold text-sky-400 uppercase tracking-wide">LÝ DO VI PHẠM &amp; NỘI DUNG BIÊN BẢN:</div>
+                        <div class="rounded-xl border border-slate-700/80 bg-[#090d16] p-3 text-[11.5px] leading-relaxed text-[#f87171] font-semibold whitespace-pre-line">• ${esc(reasonDetail)}</div>
                     </div>
-                    <div id="tfPenAppealMsg" class="text-xs font-bold"></div>
+                    ${crpAppealInputHtml}
+                    <div id="tfPenAppealMsg" class="text-[11.5px] font-bold"></div>
                 </div>
 
                 <!-- Footer -->
-                <div class="flex items-center justify-between gap-3 pt-1">
-                    <a href="${esc(videoUrl)}" target="_blank" rel="noopener" class="px-4 py-2.5 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] border border-sky-300/60 text-white font-extrabold text-xs inline-flex items-center gap-2 shadow">
-                        <span>📁</span><span>Mở Video</span>
-                    </a>
+                <div class="flex items-center justify-center pt-0.5">
                     ${actionBtnHtml}
                 </div>
             </div>
         `);
 
+        byId('tfPenBackBtn')?.addEventListener('click', () => { if (typeof onBack === 'function') onBack(); });
+        const penThumbBox = byId('tfPenThumbBox');
+        if (penThumbBox && penThumbSrc) {
+            const hideZoom = () => byId('tfPenThumbZoom')?.remove();
+            penThumbBox.onmouseenter = () => {
+                hideZoom();
+                const rect = penThumbBox.getBoundingClientRect();
+                const zoom = document.createElement('div');
+                zoom.id = 'tfPenThumbZoom';
+                zoom.className = 'fixed z-[200] pointer-events-none w-[200px] h-[270px] rounded-xl overflow-hidden border-2 border-sky-400/90 bg-slate-950 shadow-2xl';
+                const left = Math.min(window.innerWidth - 216, rect.right + 12);
+                const top = Math.max(12, Math.min(window.innerHeight - 282, rect.top - 40));
+                zoom.style.left = `${left}px`;
+                zoom.style.top = `${top}px`;
+                zoom.innerHTML = `<img src="${esc(penThumbSrc)}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" />`;
+                document.body.appendChild(zoom);
+            };
+            penThumbBox.onmouseleave = hideZoom;
+        }
+        const penPresetEl = byId('tfPenCrpPreset');
+        const penCustomEl = byId('tfPenCrpCustom');
+        const fitPenTextarea = () => {
+            if (!penCustomEl) return;
+            penCustomEl.style.height = 'auto';
+            penCustomEl.style.height = `${penCustomEl.scrollHeight + 2}px`;
+        };
+        if (penPresetEl && penCustomEl) {
+            penCustomEl.value = penPresetEl.value || '';
+            fitPenTextarea();
+            requestAnimationFrame(fitPenTextarea);
+            penCustomEl.addEventListener('input', fitPenTextarea);
+        }
+        byId('tfPenCrpPresetBtn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const btn = e.currentTarget;
+            const cur = byId('tfPenCrpPreset')?.value || penCrpPresets[0].val;
+            const html = penCrpPresets.map((p, i) => `<button type="button" data-tf-pen-pk="${i}" class="tf-util-item ${cur === p.val ? 'active' : ''}"><span>${esc(p.lbl)}</span></button>`).join('');
+            openCustomDropdown(btn, html, { align: 'center', minWidth: Math.round(btn.getBoundingClientRect().width), key: 'pen:preset' });
+            byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-pen-pk]').forEach((opt) => {
+                opt.onclick = (ev) => {
+                    ev.stopPropagation();
+                    const p = penCrpPresets[Number(opt.getAttribute('data-tf-pen-pk'))];
+                    if (p) {
+                        if (byId('tfPenCrpPreset')) byId('tfPenCrpPreset').value = p.val;
+                        if (byId('tfPenCrpPresetDisp')) byId('tfPenCrpPresetDisp').textContent = p.lbl;
+                        if (byId('tfPenCrpCustom')) {
+                            byId('tfPenCrpCustom').value = p.val;
+                            fitPenTextarea();
+                        }
+                    }
+                    closeFloatingMenus();
+                };
+            });
+        });
+
+        const readEvidenceFileAsJpeg = (file) => new Promise((resolve) => {
+            const fr = new FileReader();
+            fr.onload = () => {
+                const img = new Image();
+                img.onload = () => {
+                    const maxSide = 1280;
+                    let w = img.width || 1, h = img.height || 1;
+                    if (w > maxSide || h > maxSide) {
+                        const r = Math.min(maxSide / w, maxSide / h);
+                        w = Math.max(1, Math.round(w * r));
+                        h = Math.max(1, Math.round(h * r));
+                    }
+                    const c = document.createElement('canvas');
+                    c.width = w; c.height = h;
+                    c.getContext('2d')?.drawImage(img, 0, 0, w, h);
+                    resolve(c.toDataURL('image/jpeg', 0.85));
+                };
+                img.onerror = () => resolve(String(fr.result || ''));
+                img.src = String(fr.result || '');
+            };
+            fr.onerror = () => resolve('');
+            fr.readAsDataURL(file);
+        });
+        const renderPenImgGrid = () => {
+            const g = byId('tfPenImgGrid');
+            const cnt = byId('tfPenImgCount');
+            if (cnt) cnt.textContent = `${penEvidenceImgs.length}/9`;
+            if (!g) return;
+            const tiles = penEvidenceImgs.map((src, idx) => `
+                <div class="relative w-14 h-14 rounded-lg overflow-hidden border border-sky-400/50 bg-slate-900 shrink-0">
+                    <img src="${esc(src)}" class="w-full h-full object-cover" />
+                    <button type="button" data-tf-pen-img-del="${idx}" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 hover:bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center cursor-pointer">×</button>
+                </div>
+            `).join('');
+            const addBtn = penEvidenceImgs.length < 9
+                ? `<button type="button" id="tfPenImgAddBtn" class="w-14 h-14 rounded-lg border border-dashed border-slate-500 hover:border-cyan-400 bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-cyan-300 text-xl font-bold flex items-center justify-center cursor-pointer transition">+</button>`
+                : '';
+            g.innerHTML = tiles + addBtn;
+            byId('tfPenImgAddBtn')?.addEventListener('click', () => byId('tfPenImgInput')?.click());
+            g.querySelectorAll('[data-tf-pen-img-del]').forEach((b) => {
+                b.onclick = () => {
+                    const idx = Number(b.getAttribute('data-tf-pen-img-del'));
+                    if (idx >= 0) { penEvidenceImgs.splice(idx, 1); renderPenImgGrid(); }
+                };
+            });
+        };
+        if (byId('tfPenImgGrid')) {
+            renderPenImgGrid();
+            byId('tfPenImgInput')?.addEventListener('change', async (ev) => {
+                const files = Array.from(ev.target?.files || []);
+                for (const f of files) {
+                    if (penEvidenceImgs.length >= 9) break;
+                    const dataUrl = await readEvidenceFileAsJpeg(f);
+                    if (dataUrl) penEvidenceImgs.push(dataUrl);
+                }
+                if (ev.target) ev.target.value = '';
+                renderPenImgGrid();
+            });
+        }
+
         byId('tfPenAppealNowBtn')?.addEventListener('click', async () => {
+            const customReason = byId('tfPenCrpCustom')?.value.trim() || byId('tfPenCrpPreset')?.value || 'This video is original edited content and follows TikTok Community Guidelines. Please review again.';
             try {
-                const r = await withOverlay('Đang gửi đơn kháng nghị video...', vid, () => apiCmd('post_appeal_video', {
+                const r = await withOverlay(penEvidenceImgs.length ? `Đang tải ${penEvidenceImgs.length} ảnh & gửi đơn kháng nghị...` : 'Đang gửi đơn kháng nghị video...', vid, () => apiCmd('post_appeal_video', {
                     channel_id: channelId,
                     aweme_id: vid,
                     penalty_id: penId,
-                    reason_text: 'This video is original edited content and follows TikTok Community Guidelines. Please review again.',
-                }, 35));
+                    is_crp: isCrp,
+                    reason_text: customReason,
+                    images_b64: penEvidenceImgs.slice(0, 9),
+                }, 60));
                 const ok = Boolean(r?.success);
                 if (ok) {
                     v.appeal_status = 2;
+                    markVideoAppealingInCaches(channelId, vid);
                     toast(`✅ Đã gửi kháng nghị video ${vid}!`, 'success');
                     if (typeof onUpdated === 'function') onUpdated();
                     openPenaltyRecordModal(channelId, v, onUpdated);
@@ -6944,11 +12664,36 @@
     }
 
     async function fetchVerifiedCheckPostPage(channelId, covers, cursor, count) {
+        const historyRequest = fetch('/api/check-history', {
+            headers: { ...getDeviceHeaders(true), ...authHeaders() },
+            signal: AbortSignal.timeout(5000),
+        }).then(response => response.ok ? response.json() : null).catch(() => null);
         const page = await apiCmd('direct_check', {
             mode: 'post', channel_ids: [channelId], cursor, count, post_list_only: true,
         }, 85, covers?.agentId, AbortSignal.timeout(88000));
         const incoming = page.items || [];
         if (page.api_error && !incoming.length) throw new Error(page.api_error);
+        const history = await historyRequest;
+        const distributionById = new Map();
+        const historyVideoById = new Map();
+        const username = String(page.user?.username || '').replace(/^@/, '').toLowerCase();
+        const channelHistory = (history?.items || []).find(entry =>
+            String(entry.username || '').replace(/^@/, '').toLowerCase() === username
+        );
+        for (const videos of [channelHistory?.videos || [], typeof currentVideos === 'undefined' ? [] : currentVideos]) {
+            for (const video of videos) {
+                const vidKey = String(video.aweme_id || '').trim();
+                if (!vidKey) continue;
+                const region = String(video.region || '').trim().toUpperCase();
+                if (/^[A-Z]{2}$/.test(region)) {
+                    distributionById.set(vidKey, region);
+                }
+                historyVideoById.set(vidKey, video);
+            }
+        }
+        for (const item of incoming) {
+            item.geo = distributionById.get(String(item.aweme_id)) || item.geo;
+        }
         const detailKey = page.post_detail_key;
         const pendingIds = new Set(incoming.filter(item => item.penalty_check === 'pending').map(item => item.aweme_id));
         let updates = new Map();
@@ -6965,14 +12710,61 @@
         }
         const fields = ['penalty_check', 'shadowban', 'shadow_reason', 'penalty_flag', 'penalty_details',
             'penalty_id', 'issuer', 'appeal_status', 'is_dup', 'is_fyp_restricted', 'is_copyright',
-            'is_crp_punished', 'is_takedown', 'group_id'];
+            'is_crp_punished', 'crp_reason_title', 'is_takedown', 'group_id',
+            'rpm_text', 'rpm_num', 'revenue_text', 'revenue_num', 'avg_watch_sec', 'full_watch_ratio',
+            'geo', 'geo_pct', 'geo_top',
+            'source_label', 'source_icon', 'quality', 'is_muted'];
         for (const item of incoming) {
             if (!pendingIds.has(item.aweme_id) || item.penalty_check !== 'pending') continue;
             const update = updates.get(item.aweme_id);
             if (update) {
-                for (const key of fields) item[key] = update[key];
+                for (const key of fields) {
+                    if ((key === 'geo' || key === 'source_label' || key === 'source_icon' || key === 'quality') && !update[key]) continue;
+                    item[key] = update[key];
+                }
             } else {
                 item.penalty_check = 'unavailable';
+            }
+            const hv = historyVideoById.get(String(item.aweme_id || ''));
+            if (hv) {
+                if (!item.source_label && hv.source) {
+                    item.source_label = String(hv.source);
+                    if (!item.source_icon && hv.source_icon) item.source_icon = String(hv.source_icon);
+                }
+                if (!item.quality && hv.quality && hv.quality !== 'Chuẩn') {
+                    item.quality = String(hv.quality);
+                }
+                if (!item.is_muted && hv.is_muted) {
+                    item.is_muted = Boolean(hv.is_muted);
+                }
+            }
+            const itemRestored = Boolean(item.is_restored || Number(item.appeal_status || 0) === 1);
+            if (hv && !itemRestored) {
+                if (hv.shadow || hv.is_fyp_restricted) {
+                    item.shadowban = true;
+                    item.is_fyp_restricted = true;
+                    if (!item.shadow_reason && (hv.shadowReason || hv.penalty_details)) {
+                        item.shadow_reason = String(hv.shadowReason || hv.penalty_details || '');
+                    }
+                }
+                if (hv.is_crp_punished) {
+                    item.is_crp_punished = true;
+                    item.is_dup = true;
+                    item.penalty_flag = true;
+                    if (!item.crp_reason_title && hv.crp_reason_title) {
+                        item.crp_reason_title = String(hv.crp_reason_title);
+                    }
+                    if (!item.penalty_details && (hv.penalty_details || hv.dup_reason)) {
+                        item.penalty_details = String(hv.penalty_details || hv.dup_reason || '');
+                    }
+                } else if (hv.is_dup) {
+                    item.is_dup = true;
+                    item.penalty_flag = true;
+                    if (!item.penalty_details && (hv.dup_reason || hv.penalty_details)) {
+                        item.penalty_details = String(hv.dup_reason || hv.penalty_details || '');
+                    }
+                }
+                if (!item.group_id && hv.group_id) item.group_id = String(hv.group_id);
             }
         }
         return page;
@@ -7008,10 +12800,11 @@
         }
     }
 
-    async function sendCheckPostRowAction(operation, id, visibility) {
+    async function sendCheckPostRowAction(operation, id, visibility, deleteMode = 'trash') {
         const deleting = visibility === undefined;
         const payload = { channel_id: operation.channelId, item_ids: [id] };
-        if (!deleting) payload.visibility_type = visibility;
+        if (deleting) payload.delete_mode = deleteMode;
+        else payload.visibility_type = visibility;
         const retryDelays = [600, 1400];
         for (let attempt = 0; ; attempt++) {
             let failure;
@@ -7032,7 +12825,7 @@
         }
     }
 
-    async function runCheckPostRowAction(ids, visibility) {
+    async function runCheckPostRowAction(ids, visibility, deleteMode = 'trash') {
         if (cpState.mutation || cpState.loading) return toast('Đang xử lý bảng video, vui lòng chờ.', 'warn');
         const deleting = visibility === undefined;
         const operation = { channelId: cpState.channelId, covers: cpState.coverLoads, deleted: new Set(), cursors: new Set(), fading: false };
@@ -7047,7 +12840,7 @@
         const startNext = () => {
             if (nextIndex >= ids.length || cpState.mutation !== operation) return;
             const id = ids[nextIndex++];
-            pending.set(id, sendCheckPostRowAction(operation, id, visibility));
+            pending.set(id, sendCheckPostRowAction(operation, id, visibility, deleteMode));
         };
         renderCheckPostModal();
         try {
@@ -7216,9 +13009,17 @@
     byId('tfCpVpcs2Btn')?.addEventListener('click', () => {
         if (cpState.channelId) renderVpcs2Modal(cpState.channelId).catch((e) => toast(e.message, 'error'));
     });
+    byId('tfCpTrashBinBtn')?.addEventListener('click', () => openTrashBinModal(cpState.channelId).catch((e) => toast(e.message, 'error')));
     byId('tfCpAppealBtn')?.addEventListener('click', () => {
         if (cpState.channelId) renderAppealModal(cpState.channelId).catch((e) => toast(e.message, 'error'));
     });
+    const copyCpHeaderUser = () => {
+        const u = String(byId('tfCpUsername')?.textContent || byId('tfCpDisplay')?.textContent || '').replace(/^@+/, '').trim();
+        if (!u) return;
+        navigator.clipboard?.writeText(u).then(() => toast(`Đã copy ${u}`, 'success')).catch(() => {});
+    };
+    byId('tfCpDisplay')?.addEventListener('click', copyCpHeaderUser);
+    byId('tfCpUsername')?.addEventListener('click', copyCpHeaderUser);
     byId('tfCpRefreshBtn')?.addEventListener('click', () => openCheckPostModal(cpState.channelId, false));
     byId('tfCpAddNickBtn')?.addEventListener('click', () => openAccountModal(''));
     byId('tfCpLoadMoreBtn')?.addEventListener('click', () => {
@@ -7303,19 +13104,23 @@
     byId('tfCpQuickAppealBtn')?.addEventListener('click', async () => {
         const qaBtn = byId('tfCpQuickAppealBtn');
         if (qaBtn && qaBtn.disabled) return;
-        const eligible = cpState.items.filter((x) => !x.penalty_check && x.shadowban && ![1, 2, 3].includes(Number(x.appeal_status || 0)));
+        const eligible = cpState.items.filter((x) => !x.penalty_check && Boolean(x.shadowban || x.is_fyp_restricted) && !x.is_crp_punished && !x.is_restored && ![1, 2, 3].includes(Number(x.appeal_status || 0)));
         const selectedFyp = eligible.filter((x) => cpState.selected.has(x.aweme_id));
         const targets = selectedFyp.length ? selectedFyp : eligible;
-        if (!targets.length) return toast('Không có video bị mất FYP nào cần gửi kháng nghị nhanh.', 'warn');
-        if (!confirm(`Gửi kháng nghị nhanh cho ${targets.length} video bị mất FYP?`)) return;
+        if (!targets.length) return toast('Không có video mất FYP thuần nào cần kháng nghị nhanh (video lỗi Quỹ BKT cần khiếu nại kèm văn bản ở cột Án phạt).', 'warn');
+        if (!confirm(`Gửi kháng nghị nhanh cho ${targets.length} video mất FYP thuần (không gồm video lỗi Quỹ BKT)?`)) return;
         try {
             const r = await withOverlay('Đang gửi kháng nghị hàng loạt...', `${targets.length} video`, () => apiCmd('post_batch_appeal', {
                 channel_id: cpState.channelId,
                 items: targets.map((t) => ({ aweme_id: t.aweme_id, penalty_id: t.penalty_id || '0' })),
                 reason_text: 'This video is original edited content and follows TikTok Community Guidelines. Please review again.',
             }, 90));
-            const okSet = new Set(r.ok_ids || []);
-            cpState.items.forEach((x) => { if (okSet.has(x.aweme_id)) x.appeal_status = 2; });
+            const okSet = new Set((r.ok_ids || []).map(String));
+            for (const item of cpState.items) {
+                if (!okSet.has(String(item.aweme_id))) continue;
+                item.appeal_status = 2;
+                markVideoAppealingInCaches(cpState.channelId, item.aweme_id);
+            }
             toast(`Kháng nghị nhanh xong: ${okSet.size}/${r.total || targets.length} video thành công!`, okSet.size > 0 ? 'success' : 'warn');
             renderCheckPostModal();
         } catch (e) { toast(e.message, 'error'); }
@@ -7338,12 +13143,39 @@
             if (!ids.length) return toast('Hãy tích chọn ít nhất 1 video trước.', 'warn');
             const act = b.getAttribute('data-tf-cp-batch');
             byId('tfCpFooterBatchMenu')?.classList.add('hidden');
-            if (act === 'delete') {
-                if (!confirm(`Xoá vĩnh viễn ${ids.length} video đã chọn?`)) return;
-                await runCheckPostRowAction(ids);
+            if (act === 'delete_trash' || act === 'delete') {
+                if (!confirm(`Chuyển ${ids.length} video đã chọn vào Thùng rác (có thể khôi phục trong 30 ngày)?`)) return;
+                await runCheckPostRowAction(ids, undefined, 'trash');
+            } else if (act === 'delete_perm') {
+                if (!confirm(`⚠️ XOÁ VĨNH VIỄN ${ids.length} video đã chọn (KHÔNG thể khôi phục)?`)) return;
+                await runCheckPostRowAction(ids, undefined, 'permanent');
             } else if (act.startsWith('vis:')) {
                 await runCheckPostRowAction(ids, Number(act.split(':')[1]));
             }
+        };
+    });
+
+    // Violated-video batch actions inside Thao Tác Toàn Kênh menu
+    document.querySelectorAll('[data-tf-cp-viol]').forEach((b) => {
+        b.onclick = async () => {
+            if (cpState.mutation || cpState.loading) return toast('Đang xử lý bảng video, vui lòng chờ.', 'warn');
+            byId('tfCpBulkMenu')?.classList.add('hidden');
+            const act = b.getAttribute('data-tf-cp-viol');
+            const violIds = cpState.items
+                .filter((v) => !v.is_restored && Number(v.appeal_status || 0) !== 1 && (v.shadowban || v.is_fyp_restricted || v.penalty_flag || v.is_dup || v.is_crp_punished))
+                .map((v) => String(v.aweme_id));
+            if (!violIds.length) return toast('Không có video vi phạm nào trong danh sách đang tải.', 'warn');
+            const labels = {
+                hide: `Ẩn (Riêng tư) ${violIds.length} video vi phạm`,
+                show: `Công khai ${violIds.length} video vi phạm`,
+                del_trash: `Chuyển ${violIds.length} video vi phạm vào Thùng rác (khôi phục được trong 30 ngày)`,
+                del_perm: `⚠️ XOÁ VĨNH VIỄN ${violIds.length} video vi phạm (KHÔNG thể khôi phục)`,
+            };
+            if (!confirm(`Xác nhận ${labels[act]}?`)) return;
+            if (act === 'hide') await runCheckPostRowAction(violIds, 2);
+            else if (act === 'show') await runCheckPostRowAction(violIds, 1);
+            else if (act === 'del_trash') await runCheckPostRowAction(violIds, undefined, 'trash');
+            else if (act === 'del_perm') await runCheckPostRowAction(violIds, undefined, 'permanent');
         };
     });
 
@@ -7353,7 +13185,13 @@
             if (cpState.mutation || cpState.loading) return toast('Đang xử lý bảng video, vui lòng chờ.', 'warn');
             byId('tfCpBulkMenu')?.classList.add('hidden');
             const code = Number(b.getAttribute('data-tf-cp-full'));
-            const labels = { 1: 'Công khai TOÀN BỘ video', 2: 'Ẩn (Riêng tư) TOÀN BỘ video', 3: 'Chuyển Bạn bè TOÀN BỘ video', 4: 'XOÁ SẠCH TOÀN BỘ video' };
+            const labels = {
+                1: 'Công khai TOÀN BỘ video',
+                2: 'Ẩn (Riêng tư) TOÀN BỘ video',
+                3: 'Chuyển Bạn bè TOÀN BỘ video',
+                5: 'XÓA TOÀN BỘ video vào THÙNG RÁC (khôi phục được trong 30 ngày)',
+                4: '⚠️ XOÁ SẠCH VĨNH VIỄN TOÀN BỘ video (KHÔNG thể khôi phục)',
+            };
             if (!confirm(`Xác nhận ${labels[code]} trên kênh ${cpState.user?.username || ''}?`)) return;
             try {
                 toast(`⏳ Đang chạy ${labels[code]} trên toàn kênh…`, 'info');
@@ -7397,19 +13235,19 @@
                         <div class="text-[10.5px] font-extrabold text-amber-400 uppercase tracking-wider flex items-center gap-1.5"><i class="fa-regular fa-user"></i><span>TÊN HIỂN THỊ</span></div>
                         <div class="flex items-center gap-2">
                             <input id="tfUserNewNick" value="${esc(s.nickname || '')}" class="flex-1 min-w-0 rounded-xl bg-[#0b1020] border border-blue-500/50 px-3 py-2 text-xs font-bold text-white outline-none focus:border-sky-400" />
-                            <button type="button" id="tfUserSaveNick" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs flex items-center gap-1.5 shrink-0"><i class="fa-solid fa-pen text-[10px]"></i><span>Đổi tên</span></button>
+                            <button type="button" id="tfUserSaveNick" disabled class="px-3.5 py-2 rounded-xl bg-blue-600 enabled:hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-extrabold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer transition"><i class="fa-solid fa-pen text-[10px]"></i><span>Đổi tên</span></button>
                         </div>
                     </div>
-                    <!-- USERNAME -->
-                    <div class="rounded-xl border border-slate-800 bg-[#131826] px-3.5 py-2.5 flex items-center justify-between gap-2.5">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <div class="w-9 h-9 rounded-lg bg-pink-950/60 border border-pink-500/30 text-pink-400 flex items-center justify-center font-black text-base shrink-0">@</div>
-                            <div class="min-w-0">
-                                <div class="text-[10px] font-extrabold text-amber-400 uppercase">USERNAME (@HANDLE)</div>
-                                <div class="text-xs font-extrabold text-white truncate">${esc(uname)}</div>
-                            </div>
+                    <!-- USERNAME (@HANDLE) + ĐỔI ID TIKTOK -->
+                    <div class="rounded-xl border border-pink-500/35 bg-[#131826] p-3 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="text-[10.5px] font-extrabold text-amber-400 uppercase tracking-wider flex items-center gap-1.5"><span class="text-pink-400 font-black">@</span><span>USERNAME (@ID TIKTOK)</span></div>
+                            ${cpBtn(uname)}
                         </div>
-                        ${cpBtn(uname)}
+                        <div class="flex items-center gap-2">
+                            <input id="tfUserNewHandle" value="${esc(uname.replace(/^@/, ''))}" placeholder="nhap_id_moi..." class="flex-1 min-w-0 rounded-xl bg-[#0b1020] border border-pink-500/50 px-3 py-2 text-xs font-bold font-mono text-white outline-none focus:border-pink-400" />
+                            <button type="button" id="tfUserSaveHandle" disabled class="px-3.5 py-2 rounded-xl bg-pink-600 enabled:hover:bg-pink-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-extrabold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer transition"><i class="fa-solid fa-at text-[10px]"></i><span>Đổi ID</span></button>
+                        </div>
                     </div>
                     <!-- EMAIL -->
                     <div class="rounded-xl border border-slate-800 bg-[#131826] px-3.5 py-2.5 flex items-center justify-between gap-2.5">
@@ -7478,6 +13316,16 @@
             };
         });
         byId('tfUserRefreshBtn')?.addEventListener('click', () => openCheckUserModal(cid).catch((e) => toast(e.message, 'error')));
+        const origNick = String(s.nickname || '').trim();
+        const origHandle = String(uname || '').replace(/^@+/, '').trim();
+        byId('tfUserNewNick')?.addEventListener('input', (ev) => {
+            const v = ev.target.value.trim();
+            if (byId('tfUserSaveNick')) byId('tfUserSaveNick').disabled = !v || v === origNick;
+        });
+        byId('tfUserNewHandle')?.addEventListener('input', (ev) => {
+            const v = ev.target.value.trim().replace(/^@+/, '');
+            if (byId('tfUserSaveHandle')) byId('tfUserSaveHandle').disabled = !v || v.toLowerCase() === origHandle.toLowerCase();
+        });
         byId('tfUserSaveNick')?.addEventListener('click', async () => {
             const nn = byId('tfUserNewNick').value.trim();
             if (!nn) return;
@@ -7485,6 +13333,16 @@
                 const nr = await withOverlay('Đang đổi tên hiển thị...', uname, () => apiCmd('user_set_nickname', { channel_id: s.channel_id || cid, new_nickname: nn }));
                 if (nr?.success) { toast('Đã đổi Nickname thành công!', 'success'); refreshState(false); }
                 else toast(nr?.error || nr?.message || 'Đổi tên thất bại', 'error');
+            } catch (e) { toast(e.message, 'error'); }
+        });
+        byId('tfUserSaveHandle')?.addEventListener('click', async () => {
+            const nh = byId('tfUserNewHandle').value.trim().replace(/^@+/, '');
+            if (!nh) return toast('Hãy nhập ID TikTok mới.', 'warn');
+            if (!confirm(`Đổi ID TikTok của kênh ${uname} thành @${nh}? (TikTok giới hạn 30 ngày mới được đổi lại)`)) return;
+            try {
+                const ur = await withOverlay('Đang đổi ID TikTok...', `@${nh}`, () => apiCmd('utility_action', { kind: 'change_username', channel_id: s.channel_id || cid, new_username: nh }, 30));
+                if (ur?.success) { toast(`Đã đổi ID TikTok thành ${ur.username}!`, 'success'); refreshState(false); openCheckUserModal(cid).catch(() => {}); }
+                else toast(ur?.error || 'Đổi ID thất bại', 'error');
             } catch (e) { toast(e.message, 'error'); }
         });
     }
@@ -7559,8 +13417,35 @@
             if (row.check_job_id ? row.check_job_id !== pending.jobId : pending.requiresJobId || Number(row.ts) <= pending.after) continue;
             const done = Number(match[2]);
             pendingChecks.delete(key);
-            toast(`Hoàn tất ${checkLabels[mode]} cho ${done}/${pending.count} kênh.`, done === pending.count ? 'success' : 'warn');
+            const detail = (row.message || '').slice(match[0].length).replace(/^\s*·\s*/, '').replace(/\.$/, '');
+            toast(done === pending.count
+                ? `Hoàn tất ${checkLabels[mode]} cho ${done}/${pending.count} kênh.`
+                : `${checkLabels[mode]} có kết quả cho ${done}/${pending.count} kênh${detail ? ` · ${detail}` : ''}.`,
+                done === pending.count ? 'success' : 'warn');
         }
+        syncToolbarCheckButtons();
+    }
+
+    const activeToolbarCheckModes = new Set();
+    function syncToolbarCheckButtons() {
+        const runningModes = new Set(activeToolbarCheckModes);
+        for (const key of pendingChecks.keys()) {
+            try {
+                const [, m] = JSON.parse(key);
+                if (m) runningModes.add(m);
+            } catch (_) {}
+        }
+        document.querySelectorAll('[data-tf-check]').forEach((btn) => {
+            const m = btn.getAttribute('data-tf-check');
+            if (!btn.dataset.tfOrigHtml) btn.dataset.tfOrigHtml = btn.innerHTML;
+            const busy = runningModes.has(m);
+            btn.disabled = busy;
+            btn.classList.toggle('opacity-80', busy);
+            btn.classList.toggle('cursor-wait', busy);
+            btn.innerHTML = busy
+                ? `<i class="fa-solid fa-spinner animate-spin mr-1"></i><span>Đang check…</span>`
+                : btn.dataset.tfOrigHtml;
+        });
     }
 
     async function runToolbarCheck(mode, ids) {
@@ -7578,6 +13463,7 @@
             after: Math.max(0, ...(snap?.logs || []).map(row => Number(row.ts) || 0)),
         };
         pendingChecks.set(key, pending);
+        syncToolbarCheckButtons();
         try {
             const result = await apiCmd('direct_check', { mode, channel_ids: ids, job_id: pending.jobId }, undefined, agentId);
             pending.count = result.count || ids.length;
@@ -7586,6 +13472,7 @@
             void refreshState(false);
         } catch (error) {
             pendingChecks.delete(key);
+            syncToolbarCheckButtons();
             toast(error.message, 'error');
         }
     }
@@ -7636,8 +13523,17 @@
                 return toast('Vui lòng click chọn ít nhất 1 tài khoản trong bảng trước!', 'warn');
             }
             try {
-                if (mode === 'post') return await openCheckPostModal(ids[0], false);
-                if (mode === 'user') return await openCheckUserModal(ids[0]);
+                if (mode === 'post' || mode === 'user') {
+                    activeToolbarCheckModes.add(mode);
+                    syncToolbarCheckButtons();
+                    try {
+                        if (mode === 'post') return await openCheckPostModal(ids[0], false);
+                        if (mode === 'user') return await openCheckUserModal(ids[0]);
+                    } finally {
+                        activeToolbarCheckModes.delete(mode);
+                        syncToolbarCheckButtons();
+                    }
+                }
                 await runToolbarCheck(mode, ids);
             } catch (e) {
                 toast(e.message, 'error');
@@ -7654,6 +13550,7 @@
             for (const s of rawSources) {
                 const nm = String(s.name || s.source || s.key || '').toLowerCase();
                 if (keys.some((k) => nm.includes(k))) {
+                    if (s.percentage != null) return Math.round(Number(s.percentage) * 10) / 10;
                     const v = Number(s.percent ?? s.value ?? 0);
                     return v <= 1 && v > 0 ? Math.round(v * 1000) / 10 : Math.round(v * 10) / 10;
                 }
@@ -7668,8 +13565,8 @@
             { label: 'Âm thanh (Sound)', dot: 'bg-rose-500', bar: 'bg-rose-500', pct: findPct(['sound', 'âm thanh', 'music']) },
         ];
         const hasAny = fixedRows.some((x) => x.pct > 0);
-        const dayBtns = [7, 28, 60].map((d) => `<button type="button" data-tf-tr-days="${d}" class="px-3.5 py-2 rounded-xl text-xs font-extrabold transition ${days === d ? 'bg-blue-600 text-white shadow' : 'bg-[#171c2b] hover:bg-slate-800 border border-slate-700 text-slate-300'}">${d} ngày qua</button>`).join('');
-        showDesktopModal('max-w-[460px]', `
+        const dayBtns = [7, 28, 60].map((d) => `<button type="button" data-tf-tr-days="${d}" class="px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition cursor-pointer ${days === d ? 'bg-blue-600 text-white shadow' : 'bg-[#171c2b] hover:bg-slate-800 border border-slate-700 text-slate-300'}">${d} ngày qua</button>`).join('');
+        showDesktopModal('max-w-[445px]', `
             <div class="rounded-2xl border border-slate-700/80 bg-[#0d111d] text-xs text-slate-200 shadow-2xl overflow-hidden">
                 <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
                     <div class="flex items-center gap-3">
@@ -7679,11 +13576,11 @@
                             <div class="text-xs font-bold text-amber-400">${esc(r.channel)}</div>
                         </div>
                     </div>
-                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-rose-600 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center"><i class="fa-solid fa-xmark text-sm"></i></button>
+                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-rose-600 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"><i class="fa-solid fa-xmark text-sm"></i></button>
                 </div>
                 <div class="p-5 space-y-4">
-                    <div class="flex items-center gap-2 flex-wrap">
-                        <span class="text-slate-300 font-bold mr-1">Mốc thời gian:</span>
+                    <div class="flex items-center gap-2 flex-nowrap">
+                        <span class="text-slate-300 font-bold mr-1 whitespace-nowrap">Mốc thời gian:</span>
                         ${dayBtns}
                     </div>
                     ${!hasAny ? `<div class="rounded-xl border border-amber-500/45 bg-amber-950/35 px-3.5 py-2.5 text-amber-300 font-semibold leading-relaxed">⚠️ TikTok chưa cập nhật số liệu Traffic cho kênh này trong khoảng thời gian đã chọn.</div>` : ''}
@@ -7715,7 +13612,15 @@
         const d = r.data || {};
         const list = d.items || d.records || d.transactions || d.data?.records || [];
         const estCrp = d.estimated_balance || d.balance || (list.length ? `$${Number(d.total || 0).toFixed(2)}` : '. . .');
-        const minPayout = d.min_payout || '$10.00';
+        let savedMinPayout = '';
+        try {
+            const mp = JSON.parse(localStorage.getItem('tf_min_payout_map') || '{}') || {};
+            const sv = Number(mp[cid]);
+            if (Number.isFinite(sv) && sv > 0) {
+                savedMinPayout = String(r.region || '').toUpperCase().startsWith('JP') ? `¥${Math.round(sv)}` : `$${sv.toFixed(2)}`;
+            }
+        } catch (_) {}
+        const minPayout = d.min_payout || savedMinPayout || '$10.00';
 
         const drawRows = (q = '') => {
             const ql = q.trim().toLowerCase();
@@ -7752,7 +13657,7 @@
                 <div class="rounded-xl border border-slate-600/60 bg-[#1a2232]/90 px-5 py-3.5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-center text-center">
                     <div><div class="text-[10px] font-bold text-slate-400 uppercase">DOANH THU ƯỚC TÍNH (CRP):</div><div class="text-base font-black text-emerald-400 mt-1">${esc(estCrp)}</div></div>
                     <div><div class="text-[10px] font-bold text-slate-400 uppercase">KỲ THANH TOÁN TIẾP THEO:</div><div class="text-sm font-extrabold text-sky-400 mt-1">Ngày 15 hàng tháng</div></div>
-                    <div><div class="text-[10px] font-bold text-slate-400 uppercase">MỨC RÚT TỐI THIỂU:</div><div class="text-base font-black text-white mt-1">${esc(minPayout)}</div></div>
+                    <div><div class="text-[10px] font-bold text-slate-400 uppercase">MỨC RÚT TỐI THIỂU:</div><div id="tfTxMinPayoutVal" class="text-base font-black text-white mt-1">${esc(minPayout)}</div></div>
                     <div class="flex justify-end"><button type="button" id="tfTxReloadBtn" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs flex items-center gap-1.5 shadow"><i class="fa-solid fa-rotate"></i><span>Tải lại</span></button></div>
                 </div>
                 <div class="flex items-center gap-2">
@@ -7785,61 +13690,51 @@
         byId('tfTxReloadBtn')?.addEventListener('click', () => renderTransactionsModal(cid).catch((e) => toast(e.message, 'error')));
     }
 
-    async function renderAppealModal(cid) {
+    async function renderAppealModal(cid, cachedResp = null, forceRefresh = false) {
+        const curChAp = (latestState?.snapshot?.channels || []).find((c) => c.id === cid) || {};
+        const curMcAp = curChAp.monetize || {};
         const lbl = channelLabelById(cid);
-        const r = await withOverlay('Đang tải danh sách vi phạm...', lbl, () => apiCmd('utility_action', { kind: 'appeal', channel_id: cid }, 35));
-        const d = r.data || {};
-        const items = d.violations || d.items || d.check_violations?.items || d.records || [];
-        let tab = 'video';
-        let selectedVid = items.length ? String(items[0].video_id || items[0].aweme_id || items[0].vid || items[0].id || '') : '';
+        let r = cachedResp || { channel: curChAp.username || lbl, data: {} };
+        if (forceRefresh) {
+            r = await withOverlay('Đang cập nhật trạng thái kênh...', lbl, () => apiCmd('utility_action', { kind: 'appeal', channel_id: cid }, 35));
+        }
+        const canChannelAppeal = curMcAp.appeal_bkt === 'Có thể kháng' || curMcAp.bkt_state === 'error';
 
         const syncSubmitBtn = () => {
             const btn = byId('tfApSubmitBtn');
-            if (!btn) return;
-            const canSubmit = tab === 'channel' || (items.length > 0 && Boolean(selectedVid));
-            btn.disabled = !canSubmit;
-            btn.title = canSubmit ? '' : 'Không có video vi phạm để kháng';
-            btn.className = canSubmit
-                ? 'px-4 py-2 rounded-xl bg-gradient-to-r from-red-500 to-orange-500 hover:brightness-110 border border-amber-300/50 text-white font-extrabold text-xs'
-                : 'px-4 py-2 rounded-xl bg-slate-700/70 border border-slate-600 text-slate-400 font-extrabold text-xs cursor-not-allowed opacity-60';
-        };
-
-        const renderBox = () => {
-            const box = byId('tfApListBox');
-            if (!box) return;
-            if (tab === 'channel') {
-                box.innerHTML = `<div class="p-6 text-center text-slate-200 font-semibold">Kháng nghị trực tiếp trạng thái kênh <b class="text-amber-300">${esc(r.channel)}</b> (gậy kênh / hạn chế tính năng).</div>`;
-                syncSubmitBtn();
-                return;
+            const presetBtn = byId('tfApPresetBtn');
+            const descBox = byId('tfApCustomDesc');
+            const canSubmit = canChannelAppeal;
+            if (btn) {
+                btn.disabled = !canSubmit;
+                btn.className = canSubmit
+                    ? 'px-4 py-2 rounded-xl bg-gradient-to-r from-red-500 to-orange-500 hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-orange-500/40 active:scale-95 border border-amber-300/50 hover:border-white text-white font-extrabold text-xs transition-all duration-150 cursor-pointer'
+                    : 'px-4 py-2 rounded-xl bg-slate-700/70 border border-slate-600 text-slate-400 font-extrabold text-xs cursor-not-allowed opacity-60';
             }
-            if (!items.length) {
-                box.innerHTML = `<div class="p-8 text-center text-white font-semibold">Không có video vi phạm.</div>`;
-                syncSubmitBtn();
-                return;
+            if (presetBtn) {
+                presetBtn.disabled = !canSubmit;
+                presetBtn.classList.toggle('opacity-50', !canSubmit);
+                presetBtn.classList.toggle('cursor-not-allowed', !canSubmit);
             }
-            box.innerHTML = items.map((v, i) => {
-                const vid = String(v.video_id || v.aweme_id || v.vid || v.id || '');
-                const on = vid && vid === selectedVid;
-                return `<button type="button" data-tf-ap-vid="${esc(vid)}" class="w-full text-left p-2.5 rounded-lg border transition ${on ? 'border-orange-400 bg-orange-950/50' : 'border-slate-700 bg-slate-900/60 hover:bg-slate-800/80'}"><div class="font-bold text-rose-300">#${i + 1} ${esc(v.title || v.reason || (v.is_fyp_restricted ? 'Mất FYP' : v.type) || 'Vi phạm')}</div><div class="text-[11px] text-slate-300">${esc(v.description || v.desc || v.create_time || vid)}</div></button>`;
-            }).join('');
-            box.querySelectorAll('[data-tf-ap-vid]').forEach((b) => {
-                b.onclick = () => { selectedVid = b.getAttribute('data-tf-ap-vid'); renderBox(); };
-            });
-            syncSubmitBtn();
+            if (descBox) {
+                descBox.disabled = !canSubmit;
+                descBox.classList.toggle('opacity-50', !canSubmit);
+                descBox.classList.toggle('cursor-not-allowed', !canSubmit);
+            }
         };
 
         showDesktopModal('max-w-[560px]', `
             <div class="rounded-2xl border border-indigo-400/45 p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#251461 0%,#19255a 55%,#143c5e 100%);">
                 <div class="flex items-center justify-between">
-                    <div class="text-base font-black text-white">Kháng nội dung · <span class="text-amber-300">${esc(r.channel)}</span></div>
-                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-white/10 hover:bg-rose-600 text-white font-bold">×</button>
-                </div>
-                <div class="flex items-center gap-2">
-                    <button type="button" id="tfApTabVid" class="px-4 py-2 rounded-xl font-extrabold text-xs bg-gradient-to-r from-orange-500 to-amber-500 text-white border-2 border-white/80 flex items-center gap-1.5 shadow"><i class="fa-solid fa-play"></i><span>Video (${items.length})</span></button>
-                    <button type="button" id="tfApTabCh" class="px-4 py-2 rounded-xl font-bold text-xs bg-white/10 hover:bg-white/15 border border-white/15 text-slate-200 flex items-center gap-1.5"><i class="fa-regular fa-id-card"></i><span>Kênh</span></button>
+                    <div class="text-base font-black text-white">Kháng kênh · <span class="text-amber-300">${esc(r.channel)}</span></div>
+                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-white/10 hover:bg-rose-600 text-white font-bold cursor-pointer">×</button>
                 </div>
                 <div class="rounded-xl border border-sky-400/50 bg-[#14375a]/75 p-2">
-                    <div id="tfApListBox" class="rounded-lg border border-sky-400/40 bg-[#173f63]/80 max-h-40 overflow-y-auto custom-scrollbar space-y-1.5"></div>
+                    <div id="tfApListBox" class="rounded-lg border border-sky-400/40 bg-[#173f63]/80 p-4 text-center font-semibold ${canChannelAppeal ? 'text-slate-100' : 'text-emerald-300'}">
+                        ${canChannelAppeal
+                            ? `Kháng nghị trực tiếp trạng thái kênh <b class="text-amber-300">${esc(r.channel)}</b> (gậy kênh / tắt kiếm tiền).`
+                            : `Kênh <b class="text-amber-300">${esc(r.channel)}</b> hiện không có lỗi cấp kênh cần kháng nghị.`}
+                    </div>
                 </div>
                 <div class="space-y-1.5">
                     <div class="text-slate-100 font-bold">Dạng kháng / nội dung đơn</div>
@@ -7849,24 +13744,41 @@
                         <i class="fa-solid fa-chevron-down text-[10px] text-sky-200 shrink-0"></i>
                     </button>
                 </div>
-                <textarea id="tfApCustomDesc" rows="4" placeholder="Nhập nội dung kháng riêng cho video hoặc kênh đã chọn..." class="w-full rounded-xl bg-[#164266]/90 border border-sky-400/55 p-3 text-xs text-white placeholder-slate-300/70 outline-none"></textarea>
+                <textarea id="tfApCustomDesc" rows="4" placeholder="Nhập nội dung kháng cho kênh..." class="w-full overflow-hidden resize-none rounded-xl bg-[#164266]/90 border border-sky-400/55 p-3 text-xs leading-relaxed text-white placeholder-slate-300/70 outline-none"></textarea>
                 <div id="tfAppealMsg" class="text-xs font-bold"></div>
                 <div class="flex items-center justify-end gap-2 pt-1">
-                    <button type="button" id="tfApRefreshBtn" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 border border-teal-300/50 text-white font-extrabold text-xs">Cập nhật</button>
-                    <button type="button" id="tfApSubmitBtn" class="px-4 py-2 rounded-xl bg-gradient-to-r from-red-500 to-orange-500 hover:brightness-110 border border-amber-300/50 text-white font-extrabold text-xs">Gửi đơn kháng</button>
-                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 border border-sky-300/50 text-white font-extrabold text-xs">Hủy</button>
+                    <button type="button" id="tfApRefreshBtn" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-teal-500/40 active:scale-95 border border-teal-300/50 hover:border-white text-white font-extrabold text-xs transition-all duration-150 cursor-pointer">Cập nhật</button>
+                    <button type="button" id="tfApSubmitBtn" class="px-4 py-2 rounded-xl bg-gradient-to-r from-red-500 to-orange-500 hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-orange-500/40 active:scale-95 border border-amber-300/50 hover:border-white text-white font-extrabold text-xs transition-all duration-150 cursor-pointer">Gửi đơn kháng</button>
+                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-blue-500/40 active:scale-95 border border-sky-300/50 hover:border-white text-white font-extrabold text-xs transition-all duration-150 cursor-pointer">Hủy</button>
                 </div>
             </div>
         `);
-        renderBox();
+        syncSubmitBtn();
         const apPresets = [
+            { val: 'Hello TikTok Team, I believe this video was mistakenly flagged for a security issue. I never use bots, fake engagement, modified apps, or any artificial methods to boost views or manipulate the Creator Rewards Program. All content is created and uploaded normally, and all views and interactions are 100% organic from real users. Please manually review my video and restore its eligibility. Thank you!', lbl: 'Kháng lỗi Vấn đề bảo mật (Security Issue)' },
             { val: 'This video is original edited content and does not violate TikTok Community Guidelines. Please review again.', lbl: 'Nội dung nguyên bản / Không vi phạm' },
             { val: 'This appears to be a false positive automated moderation flag. All footage and audio are original.', lbl: 'Lỗi hệ thống nhận diện sai' },
             { val: 'We strictly follow all TikTok Community Guidelines and Creator Rewards rules. Please restore this content.', lbl: 'Tuân thủ nguyên tắc cộng đồng' },
         ];
+        const apDescEl = byId('tfApCustomDesc');
+        const fitApTextarea = () => {
+            if (!apDescEl) return;
+            apDescEl.style.height = 'auto';
+            apDescEl.style.height = `${apDescEl.scrollHeight + 2}px`;
+        };
+        const defaultApPreset = apPresets[0];
+        if (byId('tfApPresetReason')) byId('tfApPresetReason').value = defaultApPreset.val;
+        if (byId('tfApPresetDisp')) byId('tfApPresetDisp').textContent = defaultApPreset.lbl;
+        if (apDescEl) {
+            apDescEl.value = defaultApPreset.val;
+            fitApTextarea();
+            requestAnimationFrame(fitApTextarea);
+            apDescEl.addEventListener('input', fitApTextarea);
+        }
         byId('tfApPresetBtn')?.addEventListener('click', (e) => {
             e.stopPropagation();
             const btn = e.currentTarget;
+            if (btn.disabled) return;
             const cur = byId('tfApPresetReason')?.value || apPresets[0].val;
             const html = apPresets.map((p, i) => `<button type="button" data-tf-ap-pk="${i}" class="tf-util-item ${cur === p.val ? 'active' : ''}"><span>${esc(p.lbl)}</span></button>`).join('');
             openCustomDropdown(btn, html, { align: 'center', minWidth: Math.round(btn.getBoundingClientRect().width), key: 'appeal:preset' });
@@ -7877,33 +13789,319 @@
                     if (p) {
                         if (byId('tfApPresetReason')) byId('tfApPresetReason').value = p.val;
                         if (byId('tfApPresetDisp')) byId('tfApPresetDisp').textContent = p.lbl;
+                        if (apDescEl) {
+                            apDescEl.value = p.val;
+                            fitApTextarea();
+                        }
                     }
                     closeFloatingMenus();
                 };
             });
         });
-        byId('tfApTabVid')?.addEventListener('click', () => {
-            tab = 'video';
-            byId('tfApTabVid').className = 'px-4 py-2 rounded-xl font-extrabold text-xs bg-gradient-to-r from-orange-500 to-amber-500 text-white border-2 border-white/80 flex items-center gap-1.5 shadow';
-            byId('tfApTabCh').className = 'px-4 py-2 rounded-xl font-bold text-xs bg-white/10 hover:bg-white/15 border border-white/15 text-slate-200 flex items-center gap-1.5';
-            renderBox();
-        });
-        byId('tfApTabCh')?.addEventListener('click', () => {
-            tab = 'channel';
-            byId('tfApTabCh').className = 'px-4 py-2 rounded-xl font-extrabold text-xs bg-gradient-to-r from-orange-500 to-amber-500 text-white border-2 border-white/80 flex items-center gap-1.5 shadow';
-            byId('tfApTabVid').className = 'px-4 py-2 rounded-xl font-bold text-xs bg-white/10 hover:bg-white/15 border border-white/15 text-slate-200 flex items-center gap-1.5';
-            renderBox();
-        });
-        byId('tfApRefreshBtn')?.addEventListener('click', () => renderAppealModal(cid).catch((e) => toast(e.message, 'error')));
+        byId('tfApRefreshBtn')?.addEventListener('click', () => renderAppealModal(cid, null, true).catch((e) => toast(e.message, 'error')));
         byId('tfApSubmitBtn')?.addEventListener('click', async () => {
             const desc = (byId('tfApCustomDesc')?.value.trim()) || (byId('tfApPresetReason')?.value || '');
             try {
-                const sr = await withOverlay('Đang gửi đơn kháng nghị...', r.channel, () => apiCmd('utility_action', { kind: 'appeal', channel_id: cid, submit: true, description: desc, video_id: tab === 'video' ? selectedVid : '' }, 35));
+                const sr = await withOverlay('Đang gửi đơn kháng nghị...', r.channel, () => apiCmd('utility_action', { kind: 'appeal', channel_id: cid, submit: true, description: desc, video_id: '' }, 35));
                 const ok = Boolean(sr?.data?.success);
                 byId('tfAppealMsg').className = 'text-xs font-bold ' + (ok ? 'text-emerald-300' : 'text-amber-300');
                 byId('tfAppealMsg').textContent = ok ? '✅ Đã gửi đơn kháng nghị thành công!' : (sr?.data?.error || sr?.data?.message || 'TikTok chưa chấp nhận yêu cầu.');
             } catch (e) { byId('tfAppealMsg').textContent = '❌ ' + e.message; }
         });
+    }
+
+    async function renderSystemNoticesModal(cid, cachedResp = null) {
+        const lbl = channelLabelById(cid);
+        const r = cachedResp || await withOverlay('Đang tải Thông báo hệ thống TikTok...', lbl, () => apiCmd('utility_action', { kind: 'system_notices', channel_id: cid }, 25));
+        const allItems = Array.isArray(r?.items) ? r.items : [];
+        const counts = r?.counts || { all: allItems.length, tiktok: 0, account: 0, monetization: 0 };
+        let activeTab = 'all';
+        const fmtNotTime = (ts) => {
+            if (!ts) return '';
+            const d = new Date(Number(ts) * 1000);
+            if (isNaN(d.getTime())) return '';
+            return d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        };
+        const catMeta = {
+            tiktok: { cls: 'bg-gradient-to-r from-cyan-600 to-sky-600 text-white border-cyan-300/70 shadow-sm', icon: 'fa-brands fa-tiktok', lbl: 'TikTok' },
+            account: { cls: 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white border-indigo-300/70 shadow-sm', icon: 'fa-solid fa-shield-halved', lbl: 'Cập nhật tài khoản' },
+            monetization: { cls: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white border-amber-300/70 shadow-sm', icon: 'fa-solid fa-coins', lbl: 'Kiếm tiền' },
+        };
+        const noticeTabCls = (id, on) => {
+            const base = 'px-3 py-1.5 rounded-lg font-extrabold text-[11.5px] transition-all duration-150 cursor-pointer border hover:brightness-125 hover:border-white';
+            if (id === 'tiktok') {
+                return `${base} ${on ? 'tf-not-tab-active bg-gradient-to-r from-cyan-500 to-sky-600 text-white border-white [--tf-tab-glow:rgba(34,211,238,0.95)]' : 'bg-gradient-to-r from-cyan-800/75 to-sky-900/75 text-cyan-100/80 border-cyan-400/35 opacity-55 hover:opacity-100'}`;
+            }
+            if (id === 'account') {
+                return `${base} ${on ? 'tf-not-tab-active bg-gradient-to-r from-indigo-500 to-violet-600 text-white border-white [--tf-tab-glow:rgba(167,139,250,0.95)]' : 'bg-gradient-to-r from-indigo-800/75 to-violet-900/75 text-indigo-100/80 border-indigo-400/35 opacity-55 hover:opacity-100'}`;
+            }
+            if (id === 'monetization') {
+                return `${base} ${on ? 'tf-not-tab-active bg-gradient-to-r from-amber-500 to-orange-600 text-white border-white [--tf-tab-glow:rgba(251,191,36,0.95)]' : 'bg-gradient-to-r from-amber-700/75 to-orange-800/75 text-amber-100/80 border-amber-400/35 opacity-55 hover:opacity-100'}`;
+            }
+            return `${base} ${on ? 'tf-not-tab-active bg-gradient-to-r from-sky-500 to-blue-600 text-white border-white [--tf-tab-glow:rgba(56,189,248,0.95)]' : 'bg-gradient-to-r from-sky-800/75 to-blue-900/75 text-sky-100/80 border-sky-400/35 opacity-55 hover:opacity-100'}`;
+        };
+        const tabs = [
+            { id: 'all', lbl: 'Tất cả', cnt: counts.all ?? allItems.length },
+            { id: 'tiktok', lbl: 'TikTok', cnt: counts.tiktok ?? 0 },
+            { id: 'account', lbl: 'Cập nhật tài khoản', cnt: counts.account ?? 0 },
+            { id: 'monetization', lbl: 'Kiếm tiền', cnt: counts.monetization ?? 0 },
+        ];
+        showDesktopModal('max-w-[680px]', `
+            <div class="rounded-2xl border border-slate-600/70 p-4 sm:p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#121927 0%,#151b2c 55%,#1b1625 100%);">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 text-lg"><i class="fa-regular fa-bell"></i></div>
+                        <div>
+                            <div class="text-base font-black text-white">Thông báo hệ thống TikTok</div>
+                            <div class="text-xs text-slate-300">Kênh: <b class="text-amber-400">${esc(r.channel || lbl)}</b> · Tổng <b class="text-sky-300">${allItems.length}</b> thông báo</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="tfNotReloadBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sky-300 font-bold text-[11px] cursor-pointer"><i class="fa-solid fa-rotate mr-1"></i>Tải lại</button>
+                        <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold cursor-pointer">×</button>
+                    </div>
+                </div>
+                <div id="tfNotTabs" class="flex flex-wrap items-center gap-1.5 border-b border-slate-700/80 pb-2.5">
+                    ${tabs.map((t) => `<button type="button" data-tf-not-tab="${t.id}" class="${noticeTabCls(t.id, t.id === 'all')}">${esc(t.lbl)} <span class="ml-1 px-1.5 py-0.5 rounded bg-black/25 text-white text-[10px]">${t.cnt}</span></button>`).join('')}
+                </div>
+                <div id="tfNotList" class="max-h-[460px] overflow-y-auto custom-scrollbar space-y-2 pr-1"></div>
+            </div>
+        `);
+        const renderList = () => {
+            const listEl = byId('tfNotList');
+            if (!listEl) return;
+            const filtered = activeTab === 'all' ? allItems : allItems.filter((x) => x.category === activeTab);
+            if (!filtered.length) {
+                listEl.innerHTML = `<div class="py-12 text-center text-slate-400 text-xs">${r?.error ? esc('Lỗi tải thông báo: ' + r.error) : 'Không có thông báo nào trong mục này.'}</div>`;
+                return;
+            }
+            listEl.innerHTML = filtered.map((n) => {
+                const cm = catMeta[n.category] || catMeta.tiktok;
+                const clickable = Boolean(n.item_id);
+                return `
+                    <div ${clickable ? `data-tf-not-open-vid="${esc(n.item_id)}"` : ''} class="rounded-xl border ${n.has_read ? 'border-slate-700/70 bg-[#141c2c]/90' : 'border-sky-500/50 bg-[#16233a]/95'} ${clickable ? 'hover:border-amber-400/70 hover:bg-[#1a253b] cursor-pointer transition' : ''} p-3 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10.5px] font-bold ${cm.cls}"><i class="${cm.icon} text-[10px]"></i>${esc(cm.lbl)}</span>
+                            <div class="flex items-center gap-2 text-[10.5px] text-slate-400 font-mono">
+                                ${!n.has_read ? '<span class="w-2 h-2 rounded-full bg-sky-400" title="Chưa đọc"></span>' : ''}
+                                <span>${esc(fmtNotTime(n.create_time))}</span>
+                            </div>
+                        </div>
+                        <div class="text-[12.5px] font-extrabold text-white leading-snug">${esc(n.title)}</div>
+                        ${n.content && n.content !== n.title ? `<div class="text-[11.5px] text-slate-300 leading-relaxed whitespace-pre-line">${esc(n.content)}</div>` : ''}
+                        ${n.item_id ? `<div class="pt-1 flex items-center justify-between gap-2 flex-wrap">
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700 font-mono text-[10px] text-cyan-300">Video ID: ${esc(n.item_id)}</span>
+                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-orange-500 to-rose-600 text-white font-bold text-[10.5px] shadow"><i class="fa-solid fa-scale-balanced text-[9.5px]"></i>Xem lỗi &amp; Kháng →</span>
+                        </div>` : ''}
+                    </div>
+                `;
+            }).join('');
+            listEl.querySelectorAll('[data-tf-not-open-vid]').forEach((card) => {
+                card.onclick = () => openNoticeVideoAppealModal(cid, card.getAttribute('data-tf-not-open-vid') || '').catch((e) => toast(e.message, 'error'));
+            });
+            // Tự động fit chiều cao khung danh sách để không cắt lẹm ngang card cuối đang hiển thị
+            requestAnimationFrame(() => {
+                const cards = Array.from(listEl.children);
+                if (!cards.length) return;
+                const maxAllowed = Math.max(320, Math.min(Math.floor(window.innerHeight * 0.72), 680));
+                const listTop = listEl.getBoundingClientRect().top;
+                let fitH = 0;
+                for (let idx = 0; idx < cards.length; idx++) {
+                    const bottomRel = Math.ceil(cards[idx].getBoundingClientRect().bottom - listTop);
+                    if (bottomRel <= maxAllowed) {
+                        fitH = bottomRel;
+                    } else {
+                        if (fitH === 0) fitH = Math.min(bottomRel, maxAllowed);
+                        break;
+                    }
+                }
+                listEl.style.maxHeight = `${fitH + 4}px`;
+            });
+        };
+        const openNoticeVideoAppealModal = async (channelId, videoId) => {
+            if (!videoId) return;
+            const d = await withOverlay('Đang đọc chi tiết vi phạm từ TikTok...', videoId, () => apiCmd('utility_action', { kind: 'crp_item_detail', channel_id: channelId, video_id: videoId }, 25));
+            const reasons = Array.isArray(d?.reasons) ? d.reasons : [];
+            const expStr = d?.appeal_expired_date ? fmtNotTime(d.appeal_expired_date) : '';
+            const apSt = Number(d?.appeal_status || 0);
+            const canAppeal = Boolean(d?.could_appeal) && apSt !== 2 && apSt !== 3;
+            const stBadge = apSt === 2 ? '<span class="text-amber-300 font-bold">⏳ Đang xét duyệt khiếu nại</span>'
+                : (apSt === 3 ? '<span class="text-emerald-300 font-bold">✅ Kháng nghị thành công</span>'
+                : (apSt === 4 ? '<span class="text-rose-400 font-bold">✖ Kháng nghị bị từ chối</span>'
+                : '<span class="text-amber-300 font-bold">Chưa gửi khiếu nại</span>'));
+            const presets = [
+                { val: 'Hello TikTok Team, I believe this video was mistakenly flagged for a security issue. I never use bots, fake engagement, modified apps, or any artificial methods to boost views or manipulate the Creator Rewards Program. All content is created and uploaded normally, and all views and interactions are 100% organic from real users. Please manually review my video and restore its eligibility. Thank you!', lbl: 'Kháng lỗi Vấn đề bảo mật (Security Issue)' },
+                { val: 'This video is original edited content and complies with all TikTok Creator Rewards Program guidelines. Please review again.', lbl: 'Nội dung nguyên bản / Tuân thủ chính sách' },
+                { val: 'We strictly follow TikTok Community Guidelines and Creator Rewards rules. Please restore eligibility for this video.', lbl: 'Tuân thủ nguyên tắc cộng đồng & BKT' },
+            ];
+            showDesktopModal('max-w-[580px]', `
+                <div class="rounded-2xl border border-slate-600/70 p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#171333 0%,#141d34 55%,#132036 100%);">
+                    <div class="flex items-start justify-between gap-3">
+                        <div>
+                            <div class="text-base font-black text-white">Chi tiết video bị loại · <span class="text-amber-400">${esc(d.channel || lbl)}</span></div>
+                            <div class="text-[11px] font-mono text-cyan-300 mt-0.5">Video ID: ${esc(videoId)}</div>
+                        </div>
+                        <button type="button" id="tfNotVidBackBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-[11px] cursor-pointer">← Quay lại</button>
+                    </div>
+                    ${d?.description ? `<div class="rounded-lg bg-slate-900/80 border border-slate-700/80 px-3 py-2 text-[11.5px] text-slate-200">${esc(d.description)}</div>` : ''}
+                    <div class="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3.5 space-y-2">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <span class="text-[11px] font-extrabold text-rose-300 uppercase">LÝ DO VI PHẠM TỪ TIKTOK</span>
+                            <span class="text-[11px]">${stBadge}</span>
+                        </div>
+                        ${reasons.length ? reasons.map((rr) => {
+                            let descTxt = String(rr.description || '');
+                            const argList = Array.isArray(rr.args) ? rr.args : [];
+                            let argIdx = 0;
+                            descTxt = descTxt.replace(/%s/g, () => {
+                                const rep = argList[argIdx++];
+                                return rep ? String(rep) : 'bài viết hướng dẫn';
+                            });
+                            return `
+                            <div class="space-y-1">
+                                <div class="text-sm font-black text-rose-300">⚠ ${esc(rr.title)}</div>
+                                ${descTxt ? `<div class="text-[11.5px] text-slate-200 leading-relaxed">${esc(descTxt)}</div>` : ''}
+                            </div>
+                        `;
+                        }).join('<hr class="border-rose-500/20 my-1.5"/>') : `<div class="text-slate-300">${esc(d?.error || 'Không đọc được lý do chi tiết từ TikTok.')}</div>`}
+                        ${expStr ? `<div class="text-[11px] text-amber-300 font-semibold pt-1">Hạn gửi khiếu nại: ${esc(expStr)} <span class="text-white">(giờ Việt Nam)</span></div>` : ''}
+                    </div>
+                    <div class="space-y-2">
+                        <div class="text-[11px] font-bold text-slate-300">Lý do khiếu nại (chọn mẫu hoặc tự sửa)</div>
+                        <input type="hidden" id="tfNotApPreset" value="${esc(presets[0].val)}" />
+                        <button type="button" id="tfNotApPresetBtn" class="w-full rounded-lg bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 px-3 py-2 text-xs text-sky-100 font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
+                            <span id="tfNotApPresetDisp" class="truncate">${esc(presets[0].lbl)}</span>
+                            <i class="fa-solid fa-chevron-down text-[9.5px] text-sky-300 shrink-0"></i>
+                        </button>
+                        <textarea id="tfNotApCustom" rows="5" placeholder="Nội dung khiếu nại gửi lên TikTok..." class="w-full min-h-[108px] rounded-xl bg-[#0d192c] border border-slate-700 p-3 text-xs leading-relaxed text-slate-100 outline-none"></textarea>
+                    </div>
+                    ${(d?.should_show_appeal_image && !/bảo mật|security/i.test(reasons.map((x) => x.title || '').join(' '))) ? `
+                    <div class="rounded-xl bg-[#0d192c] border border-slate-700/80 p-3 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <div>
+                                <div class="text-xs font-extrabold text-white">Bằng chứng chứng minh <span class="text-slate-400 font-normal">(Không bắt buộc)</span></div>
+                                <div class="text-[10.5px] text-slate-400">Tải lên tối đa 9 hình ảnh để bổ trợ cho khiếu nại của bạn.</div>
+                            </div>
+                            <span id="tfNotImgCount" class="text-xs font-mono font-extrabold text-cyan-300 shrink-0">0/9</span>
+                        </div>
+                        <input type="file" id="tfNotImgInput" accept="image/*" multiple class="hidden" />
+                        <div id="tfNotImgGrid" class="flex flex-wrap gap-2"></div>
+                    </div>` : ''}
+                    <div id="tfNotApMsg" class="text-xs font-bold"></div>
+                    <div class="flex items-center justify-end gap-2">
+                        <button type="button" id="tfNotApSubmitBtn" ${!canAppeal ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-gradient-to-r from-red-500 to-orange-500 enabled:hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed border border-amber-300/50 text-white font-extrabold text-xs cursor-pointer">⚡ Gửi đơn kháng</button>
+                        <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs cursor-pointer">Đóng</button>
+                    </div>
+                </div>
+            `);
+            byId('tfNotVidBackBtn')?.addEventListener('click', () => renderSystemNoticesModal(channelId, r).catch((e) => toast(e.message, 'error')));
+            const notPresetEl = byId('tfNotApPreset');
+            const notCustomEl = byId('tfNotApCustom');
+            if (notPresetEl && notCustomEl) {
+                notCustomEl.value = notPresetEl.value || '';
+            }
+            byId('tfNotApPresetBtn')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const btn = e.currentTarget;
+                const cur = byId('tfNotApPreset')?.value || presets[0].val;
+                const html = presets.map((p, i) => `<button type="button" data-tf-not-pk="${i}" class="tf-util-item ${cur === p.val ? 'active' : ''}"><span>${esc(p.lbl)}</span></button>`).join('');
+                openCustomDropdown(btn, html, { align: 'center', minWidth: Math.round(btn.getBoundingClientRect().width), key: 'not:preset' });
+                byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-not-pk]').forEach((opt) => {
+                    opt.onclick = (ev) => {
+                        ev.stopPropagation();
+                        const p = presets[Number(opt.getAttribute('data-tf-not-pk'))];
+                        if (p) {
+                            if (byId('tfNotApPreset')) byId('tfNotApPreset').value = p.val;
+                            if (byId('tfNotApPresetDisp')) byId('tfNotApPresetDisp').textContent = p.lbl;
+                            if (byId('tfNotApCustom')) byId('tfNotApCustom').value = p.val;
+                        }
+                        closeFloatingMenus();
+                    };
+                });
+            });
+            const notEvidenceImgs = [];
+            const renderNotImgGrid = () => {
+                const g = byId('tfNotImgGrid');
+                const cnt = byId('tfNotImgCount');
+                if (cnt) cnt.textContent = `${notEvidenceImgs.length}/9`;
+                if (!g) return;
+                const tiles = notEvidenceImgs.map((src, idx) => `
+                    <div class="relative w-14 h-14 rounded-lg overflow-hidden border border-sky-400/50 bg-slate-900 shrink-0">
+                        <img src="${esc(src)}" class="w-full h-full object-cover" />
+                        <button type="button" data-tf-not-img-del="${idx}" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 hover:bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center cursor-pointer">×</button>
+                    </div>
+                `).join('');
+                const addBtn = notEvidenceImgs.length < 9
+                    ? `<button type="button" id="tfNotImgAddBtn" class="w-14 h-14 rounded-lg border border-dashed border-slate-500 hover:border-cyan-400 bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-cyan-300 text-xl font-bold flex items-center justify-center cursor-pointer transition">+</button>`
+                    : '';
+                g.innerHTML = tiles + addBtn;
+                byId('tfNotImgAddBtn')?.addEventListener('click', () => byId('tfNotImgInput')?.click());
+                g.querySelectorAll('[data-tf-not-img-del]').forEach((b) => {
+                    b.onclick = () => {
+                        const idx = Number(b.getAttribute('data-tf-not-img-del'));
+                        if (idx >= 0) { notEvidenceImgs.splice(idx, 1); renderNotImgGrid(); }
+                    };
+                });
+            };
+            if (byId('tfNotImgGrid')) {
+                renderNotImgGrid();
+                byId('tfNotImgInput')?.addEventListener('change', async (ev) => {
+                    const files = Array.from(ev.target?.files || []);
+                    for (const f of files) {
+                        if (notEvidenceImgs.length >= 9) break;
+                        const dataUrl = await new Promise((resolve) => {
+                            const fr = new FileReader();
+                            fr.onload = () => {
+                                const img = new Image();
+                                img.onload = () => {
+                                    const maxSide = 1280;
+                                    let w = img.width || 1, h = img.height || 1;
+                                    if (w > maxSide || h > maxSide) { const r = Math.min(maxSide / w, maxSide / h); w = Math.max(1, Math.round(w * r)); h = Math.max(1, Math.round(h * r)); }
+                                    const c = document.createElement('canvas'); c.width = w; c.height = h;
+                                    c.getContext('2d')?.drawImage(img, 0, 0, w, h);
+                                    resolve(c.toDataURL('image/jpeg', 0.85));
+                                };
+                                img.onerror = () => resolve(String(fr.result || ''));
+                                img.src = String(fr.result || '');
+                            };
+                            fr.onerror = () => resolve('');
+                            fr.readAsDataURL(f);
+                        });
+                        if (dataUrl) notEvidenceImgs.push(dataUrl);
+                    }
+                    if (ev.target) ev.target.value = '';
+                    renderNotImgGrid();
+                });
+            }
+            byId('tfNotApSubmitBtn')?.addEventListener('click', async () => {
+                const desc = (byId('tfNotApCustom')?.value.trim()) || (byId('tfNotApPreset')?.value || '');
+                try {
+                    const sr = await withOverlay(notEvidenceImgs.length ? `Đang tải ${notEvidenceImgs.length} ảnh & gửi đơn kháng nghị...` : 'Đang gửi đơn kháng nghị...', videoId, () => apiCmd('utility_action', { kind: 'appeal', channel_id: channelId, submit: true, description: desc, video_id: videoId, images_b64: notEvidenceImgs.slice(0, 9) }, 60));
+                    const ok = Boolean(sr?.data?.success);
+                    const msgEl = byId('tfNotApMsg');
+                    if (msgEl) {
+                        msgEl.className = 'text-xs font-bold ' + (ok ? 'text-emerald-300' : 'text-amber-300');
+                        msgEl.textContent = ok ? '✅ Đã gửi đơn kháng nghị thành công!' : (sr?.data?.error || sr?.data?.message || 'TikTok chưa chấp nhận yêu cầu.');
+                    }
+                    if (ok) {
+                        markVideoAppealingInCaches(channelId, videoId);
+                        if (byId('tfNotApSubmitBtn')) byId('tfNotApSubmitBtn').disabled = true;
+                    }
+                } catch (e) { if (byId('tfNotApMsg')) byId('tfNotApMsg').textContent = '❌ ' + e.message; }
+            });
+        };
+        renderList();
+        byId('tfNotTabs')?.querySelectorAll('[data-tf-not-tab]').forEach((btn) => {
+            btn.onclick = () => {
+                activeTab = btn.getAttribute('data-tf-not-tab') || 'all';
+                byId('tfNotTabs')?.querySelectorAll('[data-tf-not-tab]').forEach((b) => {
+                    const tid = b.getAttribute('data-tf-not-tab') || 'all';
+                    b.className = noticeTabCls(tid, tid === activeTab);
+                });
+                renderList();
+            };
+        });
+        byId('tfNotReloadBtn')?.addEventListener('click', () => renderSystemNoticesModal(cid).catch((e) => toast(e.message, 'error')));
     }
 
     async function handleUtilityClick(kind, label, ids = targetChannelIdsForAction()) {
@@ -7914,6 +14112,187 @@
             if (kind === 'traffic') return await renderTrafficModal(cid, 7);
             if (kind === 'transactions') return await renderTransactionsModal(cid);
             if (kind === 'appeal') return await renderAppealModal(cid);
+            if (kind === 'change_username') {
+                const curU = String(lbl || '').replace(/^@+/, '');
+                showDesktopModal('max-w-[400px]', `
+                    <div class="rounded-2xl border border-pink-500/50 bg-[#121622] p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl">
+                        <div class="flex items-center justify-between">
+                            <div class="text-base font-black text-white">✏️ Đổi ID TikTok (@username)</div>
+                            <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold">×</button>
+                        </div>
+                        <div class="text-[11px] text-slate-300">Kênh hiện tại: <b class="text-amber-300">@${esc(curU)}</b> (TikTok giới hạn 30 ngày mới được đổi lại).</div>
+                        <div class="flex items-center gap-1.5">
+                            <span class="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-pink-400 font-black">@</span>
+                            <input id="tfChgUidInput" value="${esc(curU)}" placeholder="id_tiktok_moi" class="flex-1 rounded-xl bg-[#0b1020] border border-pink-500/60 px-3 py-2 text-xs font-mono font-bold text-white outline-none" />
+                        </div>
+                        <div id="tfChgUidMsg" class="text-xs font-bold"></div>
+                        <div class="flex justify-end gap-2 pt-1">
+                            <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold">Hủy</button>
+                            <button type="button" id="tfChgUidSubmit" disabled class="px-4 py-2 rounded-xl bg-gradient-to-r from-pink-600 to-rose-600 enabled:hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed text-white font-extrabold cursor-pointer transition">Đổi ID ngay</button>
+                        </div>
+                    </div>
+                `);
+                byId('tfChgUidInput')?.addEventListener('input', (ev) => {
+                    const v = ev.target.value.trim().replace(/^@+/, '');
+                    if (byId('tfChgUidSubmit')) byId('tfChgUidSubmit').disabled = !v || v.toLowerCase() === curU.toLowerCase();
+                });
+                byId('tfChgUidSubmit')?.addEventListener('click', async () => {
+                    const nh = byId('tfChgUidInput').value.trim().replace(/^@+/, '');
+                    if (!nh || nh.toLowerCase() === curU.toLowerCase()) return;
+                    try {
+                        const ur = await withOverlay('Đang đổi ID TikTok...', `@${nh}`, () => apiCmd('utility_action', { kind: 'change_username', channel_id: cid, new_username: nh }, 30));
+                        const ok = Boolean(ur?.success);
+                        byId('tfChgUidMsg').className = 'text-xs font-bold ' + (ok ? 'text-emerald-300' : 'text-rose-400');
+                        byId('tfChgUidMsg').textContent = ok ? `✅ Đã đổi thành ${ur.username}!` : `❌ ${ur?.error || 'Thất bại'}`;
+                        if (ok) refreshState(false);
+                } catch (err) { byId('tfChgUidMsg').textContent = '❌ ' + err.message; }
+                });
+                return;
+            }
+            if (kind === 'tax_setup') {
+                const tr = await withOverlay('Đang kiểm tra trạng thái thuế từ TikTok...', lbl, () => apiCmd('utility_action', { kind: 'tax_setup', channel_id: cid }, 25));
+                const chObj = (latestState?.snapshot?.channels || []).find((c) => c.id === cid) || {};
+                const piaReg = tr?.pia_region || chObj.pia_region || 'none';
+                const taxUrl = tr?.tax_url || 'https://www.tiktok.com/tiktokstudio/monetization';
+                const taxOk = tr?.confirmed || Number(tr?.user_tax_status || 0) === 3 || Boolean(tr?.tax_flow_not_required);
+                showDesktopModal('max-w-[470px]', `
+                    <div class="rounded-2xl border border-amber-500/50 bg-[#121622] p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl">
+                        <div class="flex items-center justify-between">
+                            <div class="text-base font-black text-white">🧾 Xác nhận thuế (Tax / W-8BEN)</div>
+                            <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold">×</button>
+                        </div>
+                        <div class="rounded-xl bg-[#0b1222] border border-slate-700/80 p-3 space-y-1.5 text-[11.5px]">
+                            <div class="flex justify-between gap-2"><span class="text-slate-400">Tài khoản:</span><b class="text-amber-300">${esc(tr?.channel || lbl)}</b></div>
+                            <div class="flex justify-between gap-2"><span class="text-slate-400">Quốc gia / PIA:</span><b class="text-cyan-300">${esc(tr?.region || '—')} · ${esc(REGION_LABELS[piaReg] || piaReg)}</b></div>
+                            <div class="flex justify-between gap-2"><span class="text-slate-400">Trạng thái thuế (API):</span><b class="text-right ${taxOk ? 'text-emerald-300' : 'text-amber-300'}">${esc(tr?.tax_status_text || 'Chưa xác nhận')}</b></div>
+                            <div class="flex justify-between gap-2"><span class="text-slate-400">Hồ sơ thuế cần nộp:</span><b class="text-slate-200">${Number(tr?.tax_req_count || 0)}</b></div>
+                        </div>
+                        <div class="text-[11px] text-slate-400 leading-relaxed">
+                            API TikTok cho phép <b>kiểm tra trực tiếp trạng thái thuế</b> (<code class="text-cyan-300">onboarding_detail</code> &amp; <code class="text-cyan-300">tax/status-list</code>). Còn bước <b>khai báo &amp; ký điện tử</b> (W-8BEN / Tax Residency) phải mở trên cổng Kiếm tiền / Payout của TikTok qua <b>Orbita 146</b> đúng PIA.
+                        </div>
+                        <div class="flex justify-end gap-2 pt-1">
+                            <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold">Đóng</button>
+                            <button type="button" id="tfTaxOpenOrbitaBtn" class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-110 text-white font-extrabold cursor-pointer">🌐 Mở trang Kiếm tiền / Thuế (Orbita)</button>
+                        </div>
+                    </div>
+                `);
+                byId('tfTaxOpenOrbitaBtn')?.addEventListener('click', async () => {
+                    try {
+                        toast('Đang mở trang Kiếm tiền / Thuế trên Orbita 146…', 'info');
+                        await apiCmd('open_browser', { channel_id: cid, target_url: taxUrl, pia_region: piaReg }, 60);
+                        toast('Đã mở trang Kiếm tiền / Thuế trên Orbita 146!', 'success');
+                        byId('tfModalCheckResult')?.classList.add('hidden');
+                    } catch (e) { toast(e.message, 'error'); }
+                });
+                return;
+            }
+            if (kind === 'update_channel_email') {
+                const chObj = (latestState?.snapshot?.channels || []).find((c) => c.id === cid) || {};
+                showDesktopModal('max-w-[480px]', `
+                    <div class="rounded-2xl border border-sky-500/50 bg-[#121622] p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl">
+                        <div class="flex items-center justify-between">
+                            <div class="text-base font-black text-white">📧 Cập nhật Email (Hotmail) · <span class="text-amber-300">${esc(lbl)}</span></div>
+                            <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold">×</button>
+                        </div>
+                        <div class="space-y-1">
+                            <label class="text-[11px] font-bold text-cyan-300">Dán nhanh chuỗi (email|pass|refresh_token|client_id) hoặc nhập từng ô:</label>
+                            <input id="tfUpdMailRaw" placeholder="newmail@hotmail.com|passMail|M.C5xx...|client_id" class="w-full rounded-xl bg-[#0b1020] border border-slate-700 px-3 py-2 font-mono text-[11px] text-white outline-none focus:border-cyan-400" />
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div class="space-y-1">
+                                <label class="text-[11px] font-bold text-slate-300">Email mới</label>
+                                <input id="tfUpdMailAddr" value="${esc(chObj.email || '')}" placeholder="name@hotmail.com" class="w-full rounded-xl bg-[#0b1020] border border-sky-500/50 px-3 py-2 text-xs text-white outline-none" />
+                            </div>
+                            <div class="space-y-1">
+                                <label class="text-[11px] font-bold text-slate-300">Mật khẩu mail (tùy chọn)</label>
+                                <input id="tfUpdMailPass" type="text" placeholder="Để trống nếu giữ nguyên" class="w-full rounded-xl bg-[#0b1020] border border-slate-700 px-3 py-2 text-xs text-white outline-none" />
+                            </div>
+                        </div>
+                        <div id="tfUpdMailMsg" class="text-xs font-bold"></div>
+                        <div class="flex flex-wrap justify-end gap-2 pt-1">
+                            <button type="button" id="tfUpdMailSaveOnly" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold cursor-pointer">💾 Lưu vào tool</button>
+                            <button type="button" id="tfUpdMailSaveAndOpen" class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:brightness-110 text-white font-extrabold cursor-pointer">🌐 Lưu &amp; Mở trang Đổi Mail (Orbita)</button>
+                        </div>
+                    </div>
+                `);
+                const saveEmailFn = async (openBrowser) => {
+                    const raw_line = byId('tfUpdMailRaw')?.value.trim() || '';
+                    const email = byId('tfUpdMailAddr')?.value.trim() || '';
+                    const email_password = byId('tfUpdMailPass')?.value.trim() || '';
+                    try {
+                        const res = await withOverlay('Đang cập nhật Email vào tool...', lbl, () => apiCmd('utility_action', {
+                            kind: 'update_channel_email', channel_id: cid, raw_line, email, email_password,
+                        }, 20));
+                        byId('tfUpdMailMsg').className = 'text-xs font-bold text-emerald-300';
+                        byId('tfUpdMailMsg').textContent = `✅ Đã lưu email ${res.email} vào tool!`;
+                        refreshState(false);
+                        if (openBrowser) {
+                            toast('Đang mở trang Cài đặt tài khoản TikTok trên Orbita 146…', 'info');
+                            await apiCmd('open_browser', { channel_id: cid, target_url: 'https://www.tiktok.com/setting', pia_region: chObj.pia_region || 'none' }, 60);
+                        }
+                } catch (err) {
+                        byId('tfUpdMailMsg').className = 'text-xs font-bold text-rose-400';
+                        byId('tfUpdMailMsg').textContent = '❌ ' + err.message;
+                    }
+                };
+                byId('tfUpdMailSaveOnly')?.addEventListener('click', () => saveEmailFn(false));
+                byId('tfUpdMailSaveAndOpen')?.addEventListener('click', () => saveEmailFn(true));
+                return;
+            }
+            if (kind === 'manage_2fa') {
+                const render2fa = async (extraPayload = {}) => {
+                    const r2 = await withOverlay('Đang kiểm tra 2FA...', lbl, () => apiCmd('utility_action', { kind: 'manage_2fa', channel_id: cid, ...extraPayload }, 20));
+                    showDesktopModal('max-w-[460px]', `
+                        <div class="rounded-2xl border border-emerald-500/50 bg-[#121622] p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl">
+                            <div class="flex items-center justify-between">
+                                <div class="text-base font-black text-white">🔐 Bật &amp; Quản lý 2FA · <span class="text-amber-300">${esc(r2.channel || lbl)}</span></div>
+                                <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold">×</button>
+                            </div>
+                            <div class="rounded-xl bg-[#0b1222] border border-slate-700/80 p-3.5 flex items-center justify-between gap-3">
+                                <div>
+                                    <div class="text-[10.5px] font-bold text-slate-400 uppercase">Mã 2FA hiện tại (6 số)</div>
+                                    <div id="tf2faLiveCode" class="text-2xl font-black font-mono tracking-widest ${r2.totp_code ? 'text-emerald-300 cursor-pointer' : 'text-slate-500'} mt-0.5">${esc(r2.totp_code || 'Chưa có khóa')}</div>
+                                    ${r2.has_secret ? `<div class="text-[10.5px] text-slate-400 mt-0.5">Khóa đã lưu: <span class="font-mono text-cyan-300">${esc(r2.secret_masked)}</span> · Còn ${r2.remaining_sec}s</div>` : ''}
+                                </div>
+                                ${r2.totp_code ? `<button type="button" id="tf2faCopyBtn" class="px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold cursor-pointer">📋 Copy mã</button>` : ''}
+                            </div>
+                            <div class="space-y-1.5">
+                                <label class="text-[11px] font-bold text-amber-300">Dán khóa 2FA (Base32 Secret lấy từ TikTok để lưu vào tool):</label>
+                                <div class="flex gap-2">
+                                    <input id="tf2faSecretInput" placeholder="VD: JBSWY3DPEHPK3PXP..." class="flex-1 rounded-xl bg-[#0b1020] border border-emerald-500/50 px-3 py-2 font-mono text-xs text-white outline-none" />
+                                    <button type="button" id="tf2faSaveBtn" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold cursor-pointer whitespace-nowrap">💾 Lưu &amp; Lấy mã</button>
+                                </div>
+                            </div>
+                            <div class="flex justify-between items-center gap-2 pt-1 border-t border-slate-800">
+                                <button type="button" id="tf2faOpenOrbitaBtn" class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:brightness-110 text-white font-extrabold cursor-pointer">🌐 Mở trang Bật 2FA (Orbita)</button>
+                                <button type="button" id="tf2faRefreshBtn" class="px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold cursor-pointer">↻ Lấy mã mới</button>
+                            </div>
+                        </div>
+                    `);
+                    byId('tf2faCopyBtn')?.addEventListener('click', () => {
+                        navigator.clipboard?.writeText(r2.totp_code).catch(() => {});
+                        toast(`Đã copy mã 2FA: ${r2.totp_code}`, 'success');
+                    });
+                    byId('tf2faLiveCode')?.addEventListener('click', () => {
+                        if (!r2.totp_code) return;
+                        navigator.clipboard?.writeText(r2.totp_code).catch(() => {});
+                        toast(`Đã copy mã 2FA: ${r2.totp_code}`, 'success');
+                    });
+                    byId('tf2faSaveBtn')?.addEventListener('click', () => {
+                        const sec = byId('tf2faSecretInput')?.value.trim() || '';
+                        if (!sec) return toast('Hãy dán khóa 2FA (Base32) trước.', 'warn');
+                        render2fa({ save: true, totp_secret: sec }).catch((e) => toast(e.message, 'error'));
+                    });
+                    byId('tf2faRefreshBtn')?.addEventListener('click', () => render2fa().catch((e) => toast(e.message, 'error')));
+                    byId('tf2faOpenOrbitaBtn')?.addEventListener('click', async () => {
+                        try {
+                            toast('Đang mở trang Cài đặt 2FA trên Orbita 146…', 'info');
+                            await apiCmd('open_browser', { channel_id: cid, target_url: 'https://www.tiktok.com/setting', pia_region: r2.pia_region || 'none' }, 60);
+                        } catch (e) { toast(e.message, 'error'); }
+                    });
+                };
+                return await render2fa();
+            }
 
             if (kind === 'payout_threshold') {
                 const r = await withOverlay('Đang mở cài đặt mức nhận tối thiểu...', lbl, () => apiCmd('utility_action', { kind, channel_id: cid }, 20));
@@ -7945,20 +14324,51 @@
             }
 
             if (kind === 'kyc_link') {
-                const r = await withOverlay('Đang chuẩn bị tạo Link KYC...', lbl, () => apiCmd('utility_action', { kind, channel_id: cid }, 20));
-                showDesktopModal('max-w-[540px]', `
+                const r = await withOverlay('Đang chuẩn bị xác minh KYC...', lbl, () => apiCmd('utility_action', { kind, channel_id: cid }, 20));
+                const snap = latestState?.snapshot || {};
+                const curCh = (snap.channels || []).find((c) => c.id === cid) || {};
+                const mc = curCh.monetization_cache || {};
+                const rawAccCountry = String(mc.country || r.region || '').trim();
+                const accCc = regionCodeFromId(rawAccCountry);
+                const piaRegions = (snap.pia_regions || []).filter((x) => x && x.id && x.id !== 'none');
+                const countryDisplayNames = {
+                    de: 'Đức (DE)', gb: 'Anh (UK)', fr: 'Pháp (FR)', us: 'Mỹ (US)',
+                    jp: 'Nhật Bản (JP)', kr: 'Hàn Quốc (KR)', mx: 'Mexico (MX)', id: 'Indonesia (ID)', vn: 'Việt Nam (VN)',
+                };
+                const accCountryLabel = accCc ? (countryDisplayNames[accCc] || rawAccCountry.toUpperCase()) : '';
+                const curPia = String(r.pia_region || curCh.pia_region || '').trim();
+                const matchingPia = accCc
+                    ? (regionCodeFromId(curPia) === accCc ? curPia : (piaRegions.find((x) => regionCodeFromId(x.id) === accCc)?.id || REGION_COUNTRY_NAMES.find((x) => x.cc === accCc)?.region || ''))
+                    : '';
+                const initPia = matchingPia || (curPia && curPia !== 'none' ? curPia : (piaRegions[0]?.id || 'us-new-york'));
+                const piaLabelOf = (id) => REGION_LABELS[id] || piaRegions.find((x) => x.id === id)?.label || id || 'Chưa chọn';
+
+                showDesktopModal('max-w-[530px]', `
                     <div class="rounded-2xl border border-slate-600/60 p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#131d1c 0%,#141a24 55%,#231c19 100%);">
                         <div class="flex items-start justify-between gap-3">
                             <div class="flex items-center gap-3">
                                 <div class="w-11 h-11 rounded-xl bg-[#162742] border border-sky-500/40 flex items-center justify-center text-sky-400 text-xl"><i class="fa-regular fa-id-card"></i></div>
                                 <div>
-                                    <div class="text-base font-black text-white">Tạo Link KYC Xác Minh Danh Tính</div>
-                                    <div class="text-xs text-slate-300">User: <b class="text-amber-400">${esc(r.channel)}</b> · Tạo link chụp ảnh giấy tờ duyệt nhận tiền</div>
+                                    <div class="text-base font-black text-white">Xác Minh Danh Tính (KYC)</div>
+                                    <div class="text-xs text-slate-300 flex items-center gap-1.5 flex-wrap">
+                                        <span>User: <b class="text-amber-400">${esc(r.channel)}</b></span>
+                                        ${accCc ? `<span class="text-slate-500">·</span><span class="inline-flex items-center gap-1 text-slate-200">${regionFlagImg(accCc, 'w-4 h-3')}<b>${esc(accCountryLabel)}</b></span>` : ''}
+                                    </div>
                                 </div>
                             </div>
-                            <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold">×</button>
+                            <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold cursor-pointer">×</button>
                         </div>
-                        <div class="rounded-xl border border-teal-500/45 bg-teal-950/35 px-3.5 py-2.5 font-mono text-xs text-sky-300">Proxy: ${esc(r.proxy || 'Direct')}</div>
+                        <div class="rounded-xl border border-teal-500/45 bg-teal-950/30 p-3 space-y-2">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-[11px] font-extrabold text-teal-300 uppercase">SERVER PIA VPN (ORBITA 146)</span>
+                                <span id="tfKycPiaMatchBadge" class="text-[10.5px] font-bold px-2 py-0.5 rounded-md"></span>
+                            </div>
+                            <input type="hidden" id="tfKycPiaRegion" value="${esc(initPia)}" />
+                            <button type="button" id="tfKycPiaBtn" class="w-full rounded-xl bg-[#111b29]/90 hover:bg-[#172538] border border-teal-400/50 px-3.5 py-2 text-xs text-white font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
+                                <span id="tfKycPiaDisp" class="inline-flex items-center gap-2 truncate">${regionFlagImg(initPia, 'w-5 h-3.5')}<span>${esc(piaLabelOf(initPia))}</span></span>
+                                <i class="fa-solid fa-chevron-down text-[10px] text-teal-300 shrink-0"></i>
+                            </button>
+                        </div>
                         <div class="rounded-xl border border-slate-600/60 bg-[#1a2232]/85 p-3.5 space-y-2.5">
                             <div class="text-[11px] font-extrabold text-amber-300 uppercase">CHỌN LOẠI GIẤY TỜ XÁC MINH (DOCUMENT TYPE)</div>
                             <div class="flex items-center gap-2.5">
@@ -7967,25 +14377,75 @@
                                     <span id="tfKycDocDisp" class="inline-flex items-center gap-2 truncate"><i class="fa-regular fa-id-card text-sky-400"></i><span>Căn cước công dân / Thẻ căn cước (ID Card)</span></span>
                                     <i class="fa-solid fa-chevron-down text-[10px] text-sky-300 shrink-0"></i>
                                 </button>
-                                <button type="button" id="tfKycCreateBtn" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shrink-0 shadow">Tạo link KYC</button>
+                                <button type="button" id="tfKycCreateBtn" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shrink-0 shadow cursor-pointer">Mở KYC</button>
                             </div>
                         </div>
-                        <div class="rounded-xl border border-slate-600/60 bg-[#1a2232]/85 p-3.5 space-y-2.5">
+                        <div id="tfKycMismatchBox" class="hidden rounded-xl border border-amber-400/70 bg-amber-950/60 p-3.5 space-y-2.5">
+                            <div class="flex items-start gap-2.5">
+                                <i class="fa-solid fa-triangle-exclamation text-amber-400 text-base mt-0.5 shrink-0"></i>
+                                <div class="space-y-1">
+                                    <div class="text-xs font-extrabold text-amber-300">Cảnh báo lệch vùng PIA VPN</div>
+                                    <div id="tfKycMismatchText" class="text-[11.5px] text-slate-200 leading-relaxed"></div>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-end gap-2 pt-0.5 flex-wrap">
+                                <button type="button" id="tfKycMismatchCancel" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold text-[11px] cursor-pointer">Hủy</button>
+                                <button type="button" id="tfKycMismatchFix" class="hidden px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] cursor-pointer"></button>
+                                <button type="button" id="tfKycMismatchProceed" class="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] cursor-pointer">Vẫn xác minh</button>
+                            </div>
+                        </div>
+                        <div class="rounded-xl border border-slate-600/60 bg-[#1a2232]/85 p-3.5">
                             <div class="grid grid-cols-2 gap-y-1.5 text-xs">
                                 <span class="text-slate-300">Đối tác kiểm duyệt (Vendor):</span><span id="tfKycVendor" class="font-bold text-sky-300">—</span>
                                 <span class="text-slate-300">Mã đơn (Order ID):</span><span id="tfKycOrderId" class="font-mono font-bold text-slate-200">—</span>
                             </div>
-                            <div class="space-y-1 pt-1">
-                                <div class="text-[11px] font-extrabold text-amber-300 uppercase">LINK XÁC MINH (VERIFY URL):</div>
-                                <textarea id="tfKycUrlBox" readonly rows="4" placeholder="Link KYC sau khi tạo sẽ hiển thị ở đây..." class="w-full rounded-xl bg-[#111926] border border-slate-700 p-2.5 font-mono text-[11px] text-sky-300 placeholder-sky-400/50 outline-none"></textarea>
-                            </div>
-                            <div class="flex justify-end">
-                                <button type="button" id="tfKycOpenBrowserBtn" class="px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-emerald-100 font-extrabold text-xs">Mở Trình Duyệt</button>
-                            </div>
                         </div>
-                        <div id="tfKycStatusBar" class="rounded-xl border border-slate-700/80 bg-[#161c28] px-3 py-2 text-center text-xs text-slate-300 font-semibold">Sẵn sàng tạo link xác minh.</div>
+                        <div id="tfKycStatusBar" class="rounded-xl border border-slate-700/80 bg-[#161c28] px-3 py-2 text-center text-xs text-slate-300 font-semibold">Chọn giấy tờ rồi bấm Mở KYC để mở trực tiếp trên Orbita 146.</div>
                     </div>
                 `);
+
+                const updateKycPiaBadge = () => {
+                    const badge = byId('tfKycPiaMatchBadge');
+                    const sel = byId('tfKycPiaRegion')?.value || '';
+                    const selCc = regionCodeFromId(sel);
+                    if (!badge) return;
+                    if (!accCc) {
+                        badge.className = 'text-[10.5px] font-bold px-2 py-0.5 rounded-md bg-slate-800 text-slate-300';
+                        badge.textContent = 'Tự chọn PIA';
+                    } else if (selCc === accCc) {
+                        badge.className = 'text-[10.5px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+                        badge.textContent = `✓ Khớp vùng ${accCountryLabel}`;
+                    } else {
+                        badge.className = 'text-[10.5px] font-bold px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40';
+                        badge.textContent = `⚠ Khác vùng ${accCountryLabel}`;
+                    }
+                    byId('tfKycMismatchBox')?.classList.add('hidden');
+                };
+                updateKycPiaBadge();
+
+                byId('tfKycPiaBtn')?.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const btn = e.currentTarget;
+                    const cur = byId('tfKycPiaRegion')?.value || '';
+                    const list = piaRegions.length ? piaRegions : REGION_COUNTRY_NAMES.filter((x) => x.region !== 'none').map((x) => ({ id: x.region, label: x.label }));
+                    const html = list.map((rg) => {
+                        const lblRg = piaLabelOf(rg.id);
+                        const isRec = matchingPia && rg.id === matchingPia;
+                        return `<button type="button" data-tf-kyc-pia="${esc(rg.id)}" class="tf-util-item ${cur === rg.id ? 'active' : ''}">${regionFlagImg(rg.id, 'w-5 h-3.5')}<span class="flex-1 text-left">${esc(lblRg)}</span>${isRec ? '<span class="text-[10px] text-emerald-300 font-bold">Đề xuất</span>' : ''}</button>`;
+                    }).join('');
+                    openCustomDropdown(btn, html, { align: 'center', minWidth: Math.round(btn.getBoundingClientRect().width), key: 'kyc:pia' });
+                    byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-kyc-pia]').forEach((opt) => {
+                        opt.onclick = (ev) => {
+                            ev.stopPropagation();
+                            const val = opt.getAttribute('data-tf-kyc-pia') || '';
+                            if (byId('tfKycPiaRegion')) byId('tfKycPiaRegion').value = val;
+                            if (byId('tfKycPiaDisp')) byId('tfKycPiaDisp').innerHTML = `${regionFlagImg(val, 'w-5 h-3.5')}<span>${esc(piaLabelOf(val))}</span>`;
+                            updateKycPiaBadge();
+                            closeFloatingMenus();
+                        };
+                    });
+                });
+
                 const kycDocs = [
                     { val: 'ID_CARD', icon: 'fa-regular fa-id-card text-sky-400', lbl: 'Căn cước công dân / Thẻ căn cước (ID Card)' },
                     { val: 'PASSPORT', icon: 'fa-solid fa-passport text-amber-300', lbl: 'Hộ chiếu (Passport)' },
@@ -8009,25 +14469,76 @@
                         };
                     });
                 });
-                byId('tfKycCreateBtn')?.addEventListener('click', async () => {
+
+                const launchKycOnOrbita = async (chosenPia) => {
+                    byId('tfKycMismatchBox')?.classList.add('hidden');
                     try {
-                        const kr = await withOverlay('Đang tạo Link KYC...', r.channel, () => apiCmd('utility_action', { kind: 'kyc_link', channel_id: cid, create: true, document_type: byId('tfKycDocType').value }, 35));
+                        const kr = await withOverlay('Đang tạo phiên KYC...', r.channel, () => apiCmd('utility_action', { kind: 'kyc_link', channel_id: cid, create: true, document_type: byId('tfKycDocType').value }, 35));
                         const d = kr.data || {};
                         const inner = d.data || d;
-                        const link = inner.url || inner.verify_url || inner.kyc_url || d.url || '';
-                        if (byId('tfKycVendor')) byId('tfKycVendor').textContent = inner.vendor || d.vendor || '—';
-                        if (byId('tfKycOrderId')) byId('tfKycOrderId').textContent = inner.order_id || inner.verify_id || d.order_id || '—';
-                        if (byId('tfKycUrlBox')) byId('tfKycUrlBox').value = link;
-                        if (byId('tfKycStatusBar')) {
-                            byId('tfKycStatusBar').className = 'rounded-xl border px-3 py-2 text-center text-xs font-bold ' + (link ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-300' : 'border-amber-500/50 bg-amber-950/40 text-amber-300');
-                            byId('tfKycStatusBar').textContent = link ? '✅ Đã tạo Link KYC thành công!' : (d.error || d.message || 'TikTok chưa trả về link KYC cho tài khoản này.');
+                        const vd = (typeof inner.verify_detail === 'string' && /^https?:\/\//i.test(inner.verify_detail.trim())) ? inner.verify_detail.trim() : '';
+                        const link = d.verify_url || inner.url || inner.verify_url || inner.kyc_url || vd || d.url || '';
+                        if (byId('tfKycVendor')) byId('tfKycVendor').textContent = d.vendor || inner.vendor || inner.applied_vendor || '—';
+                        if (byId('tfKycOrderId')) byId('tfKycOrderId').textContent = d.order_id || inner.order_id || inner.verify_id || '—';
+                        if (!link) {
+                            if (byId('tfKycStatusBar')) {
+                                byId('tfKycStatusBar').className = 'rounded-xl border px-3 py-2 text-center text-xs font-bold border-amber-500/50 bg-amber-950/40 text-amber-300';
+                                byId('tfKycStatusBar').textContent = d.error || d.message || 'TikTok chưa trả về link KYC cho tài khoản này.';
+                            }
+                            return;
                         }
-                    } catch (e) { if (byId('tfKycStatusBar')) byId('tfKycStatusBar').textContent = '❌ ' + e.message; }
+                        if (byId('tfKycStatusBar')) {
+                            byId('tfKycStatusBar').className = 'rounded-xl border px-3 py-2 text-center text-xs font-bold border-sky-500/50 bg-sky-950/40 text-sky-300';
+                            byId('tfKycStatusBar').textContent = `Đang mở trang xác minh KYC trên Orbita 146 (${piaLabelOf(chosenPia)})…`;
+                        }
+                        await withOverlay(`Đang mở Orbita 146 (${piaLabelOf(chosenPia)})...`, r.channel, () => apiCmd('open_browser', { channel_id: cid, target_url: link, pia_region: chosenPia }, 45));
+                        if (byId('tfKycStatusBar')) {
+                            byId('tfKycStatusBar').className = 'rounded-xl border px-3 py-2 text-center text-xs font-bold border-emerald-500/50 bg-emerald-950/40 text-emerald-300';
+                            byId('tfKycStatusBar').textContent = `✅ Đã mở trang xác minh KYC trên Orbita 146 (${piaLabelOf(chosenPia)})!`;
+                        }
+                        refreshState(false);
+                    } catch (e) {
+                        if (byId('tfKycStatusBar')) {
+                            byId('tfKycStatusBar').className = 'rounded-xl border px-3 py-2 text-center text-xs font-bold border-rose-500/50 bg-rose-950/40 text-rose-300';
+                            byId('tfKycStatusBar').textContent = '❌ ' + e.message;
+                        }
+                    }
+                };
+
+                byId('tfKycCreateBtn')?.addEventListener('click', () => {
+                    const chosenPia = byId('tfKycPiaRegion')?.value || '';
+                    const chosenCc = regionCodeFromId(chosenPia);
+                    if (accCc && chosenCc && chosenCc !== accCc) {
+                        const box = byId('tfKycMismatchBox');
+                        const txt = byId('tfKycMismatchText');
+                        const fixBtn = byId('tfKycMismatchFix');
+                        if (txt) {
+                            txt.innerHTML = `Acc này thuộc quốc gia <b class="text-white">${esc(accCountryLabel)}</b> nhưng bạn đang chọn server PIA <b class="text-amber-300">${esc(piaLabelOf(chosenPia))}</b>. Bạn có chắc muốn tiếp tục xác minh bằng server này không?`;
+                        }
+                        if (fixBtn) {
+                            if (matchingPia) {
+                                fixBtn.textContent = `Đổi sang ${piaLabelOf(matchingPia)} & Mở`;
+                                fixBtn.classList.remove('hidden');
+                            } else {
+                                fixBtn.classList.add('hidden');
+                            }
+                        }
+                        box?.classList.remove('hidden');
+                        return;
+                    }
+                    launchKycOnOrbita(chosenPia);
                 });
-                byId('tfKycOpenBrowserBtn')?.addEventListener('click', () => {
-                    const link = byId('tfKycUrlBox')?.value.trim();
-                    if (!link) return toast('Chưa có link KYC để mở.', 'warn');
-                    window.open(link, '_blank', 'noopener');
+                byId('tfKycMismatchCancel')?.addEventListener('click', () => byId('tfKycMismatchBox')?.classList.add('hidden'));
+                byId('tfKycMismatchFix')?.addEventListener('click', () => {
+                    if (!matchingPia) return;
+                    if (byId('tfKycPiaRegion')) byId('tfKycPiaRegion').value = matchingPia;
+                    if (byId('tfKycPiaDisp')) byId('tfKycPiaDisp').innerHTML = `${regionFlagImg(matchingPia, 'w-5 h-3.5')}<span>${esc(piaLabelOf(matchingPia))}</span>`;
+                    updateKycPiaBadge();
+                    launchKycOnOrbita(matchingPia);
+                });
+                byId('tfKycMismatchProceed')?.addEventListener('click', () => {
+                    const chosenPia = byId('tfKycPiaRegion')?.value || '';
+                    launchKycOnOrbita(chosenPia);
                 });
                 return;
             }
@@ -8337,42 +14848,29 @@
                 toast(`Đã sao chép aweme_id: ${id}`, 'success');
             };
         });
+        const openVpcsPenaltyForVid = (vid) => {
+            const it = list.find((x) => String(x.vid || x.aweme_id || x.id) === vid);
+            if (!it) return;
+            const rList = Array.isArray(it.ineligible_reasons) ? it.ineligible_reasons : [];
+            const fullDetail = rList.map((rr) => (typeof rr === 'object' ? (rr.description ? `${rr.title}: ${rr.description}` : rr.title) : String(rr))).filter(Boolean).join('\n') || reasonTextFor(it);
+            const firstTitle = (rList[0] && typeof rList[0] === 'object' ? rList[0].title : rList[0]) || it.crp_reason_title || '';
+            openPenaltyRecordModal(cid, {
+                aweme_id: vid,
+                desc: it.description || it.desc || '',
+                issuer: it.issuer || (it.is_crp_punished ? 'CRP' : 'FQ'),
+                penalty_id: it.penalty_id ?? '0',
+                appeal_status: it.appeal_status ?? 0,
+                is_crp_punished: Boolean(it.is_crp_punished || firstTitle),
+                crp_reason_title: firstTitle,
+                penalty_details: fullDetail,
+                share_url: it.share_url || '',
+            }, () => renderVpcs2Modal(cid));
+        };
         document.querySelectorAll('[data-tf-vpcs-detail]').forEach((b) => {
-            b.onclick = () => {
-                const vid = b.getAttribute('data-tf-vpcs-detail');
-                const it = list.find((x) => String(x.vid || x.aweme_id || x.id) === vid);
-                if (!it) return;
-                openPenaltyRecordModal(cid, {
-                    aweme_id: vid,
-                    desc: it.description || it.desc || '',
-                    issuer: it.issuer || 'FQ',
-                    penalty_id: it.penalty_id ?? '0',
-                    appeal_status: it.appeal_status ?? 0,
-                    penalty_details: reasonTextFor(it),
-                    share_url: it.share_url || '',
-                });
-            };
+            b.onclick = () => openVpcsPenaltyForVid(b.getAttribute('data-tf-vpcs-detail'));
         });
         document.querySelectorAll('[data-tf-vpcs-appeal]').forEach((b) => {
-            b.onclick = async () => {
-                const vid = b.getAttribute('data-tf-vpcs-appeal');
-                const it = list.find((x) => String(x.vid || x.aweme_id || x.id) === vid);
-                if (!it) return;
-                try {
-                    const res = await withOverlay('Đang gửi đơn kháng VPCS 2...', vid, () => apiCmd('post_appeal_video', {
-                        channel_id: cid,
-                        aweme_id: vid,
-                        penalty_id: String(it.penalty_id ?? '0'),
-                        reason_text: 'This video is original edited content and follows TikTok Community Guidelines. Please review again.',
-                    }, 35));
-                    if (res?.success) {
-                        toast(`✅ Đã gửi kháng nghị video ${vid}!`, 'success');
-                        renderVpcs2Modal(cid);
-                    } else {
-                        toast(res?.error || res?.message || 'TikTok chưa chấp nhận kháng nghị.', 'warn');
-                    }
-                } catch (e) { toast(e.message, 'error'); }
-            };
+            b.onclick = () => openVpcsPenaltyForVid(b.getAttribute('data-tf-vpcs-appeal'));
         });
     }
 
@@ -8441,6 +14939,18 @@
         const lines = (e.target.value || '').split(/\r?\n/).map((s) => s.trim()).filter((s) => s && !s.startsWith('#') && s.includes('|'));
         if (byId('tfBulkValidCount')) byId('tfBulkValidCount').textContent = `${lines.length} tài khoản hợp lệ`;
     });
+    byId('tfBulkTextarea')?.addEventListener('paste', (e) => {
+        const raw = (e.clipboardData || window.clipboardData)?.getData('text');
+        if (!raw || !/[\r\n]/.test(raw)) return;
+        const lines = raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        if (lines.length !== 1) return;
+        e.preventDefault();
+        const el = e.target;
+        const start = el.selectionStart ?? el.value.length;
+        const end = el.selectionEnd ?? start;
+        el.setRangeText(lines[0], start, end, 'end');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     byId('tfAccountForm')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const email = byId('tfAccEmail')?.value.trim() || '';
@@ -8461,7 +14971,7 @@
                 folder: byId('tfAccFolder').value.trim(),
                 title_mode: byId('tfAccTitleMode').value,
                 daily_upload_limit: Number(byId('tfAccLimit')?.value || 3),
-                pia_region: byId('tfAccRegion').value,
+                pia_region: 'none',
                 proxy_id: byId('tfAccProxySelect')?.value || '',
             }));
             if (!id && groupId && scope === groupStateScope(latestState)) selectUploaderGroup(groupId);
@@ -8469,6 +14979,22 @@
             toast('Đã lưu tài khoản!', 'success');
             refreshState(false);
         } catch (err) { toast(err.message, 'error'); }
+    });
+    document.querySelectorAll('.tf-bulk-tmode-card').forEach((card) => {
+        card.addEventListener('click', () => {
+            const val = card.getAttribute('data-tf-bulk-tmode') || 'smart';
+            if (byId('tfBulkTitleMode')) byId('tfBulkTitleMode').value = val;
+            document.querySelectorAll('.tf-bulk-tmode-card').forEach((c) => {
+                const on = c.getAttribute('data-tf-bulk-tmode') === val;
+                c.className = 'tf-bulk-tmode-card text-left p-2.5 rounded-xl transition cursor-pointer ' + (on
+                    ? 'border-2 border-emerald-400/70 bg-emerald-900/45'
+                    : 'border border-indigo-400/35 bg-[#202658]/70 hover:bg-[#272f6a]');
+                const dot = c.querySelector('.tf-bulk-tmode-dot');
+                if (dot) dot.className = 'tf-bulk-tmode-dot mt-0.5 w-3.5 h-3.5 rounded-full shrink-0 ' + (on
+                    ? 'border-4 border-sky-400 bg-white'
+                    : 'border-2 border-slate-400 bg-slate-200');
+            });
+        });
     });
     byId('tfBulkImportForm')?.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -8480,8 +15006,10 @@
             const r = await withOverlay('Đang thêm tài khoản hàng loạt...', '', () => apiCmd('bulk_import_accounts', {
                 text: txt,
                 group_id: groupId,
-                pia_region: byId('tfBulkRegion')?.value || 'none',
+                pia_region: 'none',
                 proxy_id: byId('tfBulkProxy')?.value || '',
+                daily_upload_limit: Math.max(1, Math.min(100, Number(byId('tfBulkLimit')?.value || 3) || 3)),
+                title_mode: byId('tfBulkTitleMode')?.value || 'smart',
             }, 30));
             if (r.added > 0 && groupId && scope === groupStateScope(latestState)) selectUploaderGroup(groupId);
             byId('tfBulkTextarea').value = '';
@@ -9618,6 +16146,14 @@
     document.querySelectorAll('[data-tf-settab]').forEach((b) => {
         b.onclick = () => switchSettingsSubTab(b.getAttribute('data-tf-settab'));
     });
+    byId('tfSetMergeDashStats')?.addEventListener('change', (e) => {
+        const checked = Boolean(e.target.checked);
+        try { localStorage.setItem(MERGE_DASH_STATS_KEY, checked ? '1' : '0'); } catch (_) {}
+        applyMergeDashStatsMode();
+        renderAll();
+        toast(checked ? 'Đã bật chế độ gộp Thống kê vào Dashboard (25 cột, cuộn ngang).' : 'Đã tách lại 2 tab Dashboard và Thống kê riêng.', 'success');
+    });
+    applyMergeDashStatsMode();
     byId('tfSetDlPick')?.addEventListener('click', () => apiCmd('pick_folder', { initial_dir: byId('tfSetDlDir').value }, 120).then((r) => { if (r?.path) byId('tfSetDlDir').value = r.path; }));
     byId('tfSetDlOpen')?.addEventListener('click', () => apiCmd('open_directory', { path: byId('tfSetDlDir').value }).catch((e) => toast(e.message, 'error')));
     byId('tfSetRenderPick')?.addEventListener('click', () => apiCmd('pick_folder', { initial_dir: byId('tfSetRenderDir').value }, 120).then((r) => { if (r?.path) byId('tfSetRenderDir').value = r.path; }));
@@ -9958,7 +16494,7 @@
                             <button type="button" id="tfMonGroupBtn" class="w-full rounded-[6px] border border-[#00a8ff] px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:brightness-110" style="background:rgba(16,36,64,0.75);">
                                 <div class="min-w-0 flex-1 text-center">
                                     <div id="tfMonGroupTitle" class="text-[12px] font-bold text-white flex items-center justify-center gap-1.5 truncate">Nhóm đang chạy: Mỹ - 0 kênh</div>
-                                    <div id="tfMonGroupSub" class="text-[10.5px] text-sky-200/90 truncate mt-0.5">PIA / Proxy: Proxy riêng theo kênh</div>
+                                    <div id="tfMonGroupSub" class="text-[10.5px] text-sky-200/90 truncate mt-0.5">PIA VPN</div>
                                 </div>
                                 <i class="fa-solid fa-chevron-down text-sky-300 text-[10px] shrink-0"></i>
                             </button>
@@ -10287,12 +16823,14 @@
     }
 
     function openFolderMonitorAfterStart(result) {
-        if (!result?.queued?.length || !(result.open_monitor ?? folderMonitorEnabled()) || monitorLoginIds.length) return;
-        openUploadMonitorModal(result.queued[0], [], result.queued);
+        return;
     }
 
     function syncUploadMonitorFromSnap(snap) {
         if (!snap) return;
+        if (!monitorModalOpen) return;
+        if (mobileApiUploadEnabled(snap) && !monitorModalOpen) return;
+        if (snap.capabilities?.native_upload_monitor && !monitorModalOpen) return;
         // Legacy agents use the same auto-open event for YouTube and folder jobs.
         // Open from the explicit folder command result until the agent can distinguish them.
         if (!Array.isArray(snap.monitor_active_upload_ids)) {
@@ -10839,7 +17377,8 @@
                 wantFrames
                 || monitorModalOpen
                 || activeNav === 'auto_dedup'
-                || ((latestState?.snapshot?.monitor_active_upload_ids ?? []).length > 0)
+                || (!latestState?.snapshot?.capabilities?.native_upload_monitor
+                    && (latestState?.snapshot?.monitor_active_upload_ids ?? []).length > 0)
             );
             const requestedAgentId = selectedAgentId;
             let state = await apiState(needFrames, requestedAgentId);
@@ -10853,9 +17392,31 @@
                 selectedChannelIds.clear();
                 uploadSettingEdits.clear();
                 channelRouteEdits.clear();
+                channelFolderEdits.clear();
             }
             latestState = applyConfirmedGroupDeletions(state, true);
             const snapshot = latestState?.snapshot;
+            if (optimisticStartingChannels.size && Array.isArray(snapshot?.channels)) {
+                const nowMs = Date.now();
+                const activeSts = new Set(['uploading', 'queued', 'rendering', 'queued_render', 'stopping']);
+                for (const ch of snapshot.channels) {
+                    const opt = optimisticStartingChannels.get(ch.id);
+                    if (!opt) continue;
+                    const curSt = String(ch?.runtime?.status || 'idle');
+                    if (activeSts.has(curSt) || nowMs >= opt.until) {
+                        optimisticStartingChannels.delete(ch.id);
+                    } else {
+                        ch.runtime = Object.assign({}, ch.runtime || {}, {
+                            status: 'uploading',
+                            stage: 'Đang khởi chạy…',
+                            message: 'Đang mở trình duyệt upload…',
+                            progress: 0,
+                            hidden_upload: opt.hidden,
+                        });
+                    }
+                }
+            }
+            renderPiaStatus(latestState);
             for (const [key, edit] of uploadSettingEdits) {
                 if (!edit.saving && (snapshot?.run_settings?.[key] === edit.value
                     || (edit.rev !== undefined && snapshot?.rev >= edit.rev)

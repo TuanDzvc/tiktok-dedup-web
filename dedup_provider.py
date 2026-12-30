@@ -398,8 +398,23 @@ def format_native(payload, cookie_str='', proxy_str='', allow_tool_self_cookies=
         ct=int(post.get('create_time') or 0)
         date=datetime.datetime.fromtimestamp(ct,datetime.timezone.utc) if ct else None
         duration=max(0,int(video.get('duration') or post.get('duration') or 0)//1000)
-        phone=bool(post.get('content_original_type') is not None or post.get('shoot_tab_name') or
-            (post.get('creation_info') or {}).get('creation_used_functions'))
+        play_addr = video.get('play_addr') or video.get('playAddr') or {}
+        vid_uri = str((play_addr.get('uri') if isinstance(play_addr, dict) else '') or video.get('vid') or video.get('videoID') or '').strip().lower()
+        dev_plat = str(post.get('device_platform') or '').strip().lower()
+        shoot_tab = post.get('shoot_tab') or post.get('shoot_tab_name')
+        is_web = (
+            dev_plat in ('web_pc', 'pc', 'web')
+            or bool(re.match(r'^v[0-9a-z]{2}025', vid_uri))
+            or 'btag=e000b0000' in str(play_addr)
+        )
+        if is_web:
+            dev_kind, src_lbl, src_icon = 'web', 'Web (PC)', 'fa-desktop'
+        elif (shoot_tab and str(shoot_tab) not in ('0', 'None')) or post.get('content_original_type') is not None or (post.get('creation_info') or {}).get('creation_used_functions'):
+            dev_kind, src_lbl, src_icon = 'phone', 'Mobile (Camera)' if (shoot_tab and str(shoot_tab) not in ('0', 'None')) else 'Phone (Gallery)', 'fa-camera' if (shoot_tab and str(shoot_tab) not in ('0', 'None')) else 'fa-mobile-screen'
+        else:
+            dev_kind, src_lbl, src_icon = 'phone', 'Phone (Gallery)', 'fa-mobile-screen'
+        music_obj = post.get('music') if isinstance(post.get('music'), dict) else {}
+        is_muted_val = bool(post.get('is_muted') or music_obj.get('mute_share') or music_obj.get('mute') or music_obj.get('status') == 2)
         row={'id':aid,'awemeId':aid,'aweme_id':aid,'group_id':group,'groupId':group,
             'is_dup':dup,'is_same_channel_dup':bool(dup and same_ch),
             'origin_url':f'https://www.tiktok.com/@{username if same_ch else "tiktok"}/video/{group}' if dup else '',
@@ -407,14 +422,14 @@ def format_native(payload, cookie_str='', proxy_str='', allow_tool_self_cookies=
             'desc':post.get('desc') or '','desc_clean':core_dedup.clean_desc_text(post.get('desc') or ''),
             'create_time':ct,'date_utc':date.strftime('%d/%m/%Y %H:%M') if date else '',
             'date_local':date.astimezone(datetime.timezone(datetime.timedelta(hours=7))).strftime('%d/%m/%Y %H:%M') if date else '',
-            'device':'phone' if phone else 'web','source':'Phone' if phone else 'Web (PC)',
-            'source_icon':'fa-mobile-screen' if phone else 'fa-desktop',
+            'device':dev_kind,'source':src_lbl,
+            'source_icon':src_icon,
             'quality':core_dedup._extract_aweme_quality_label(video) or 'Chuẩn',
             'region':post.get('region') or region,'region_display':core_dedup.format_full_country_display(post.get('region') or region) if post.get('region') or region else '—',
             **moderation,'is_prohibited':bool(status.get('is_prohibited')),
             'is_private':bool(status.get('is_private') or status.get('self_see')),
             'is_crp_punished':False,
-            'is_muted':bool(post.get('is_muted')),
+            'is_muted':is_muted_val,
             'duration_sec':duration,
             'duration_str':f'{duration//60}:{duration%60:02d}' if duration else '',
             'cover_url':_first_url(video.get('cover'),video.get('origin_cover'),video.get('dynamic_cover')),

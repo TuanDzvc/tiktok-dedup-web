@@ -691,7 +691,51 @@ def sync_items_crp_punishment_data(pen_items: list, cookie_str: str, ua: str = "
                     p["is_dup"] = True
                     p["is_restored"] = False
                     p["isRestored"] = False
-                    crp_msg = _format_crp_penalty_message(0)
+                    r_title = ""
+                    r_desc = ""
+                    try:
+                        ir_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "independent_reader")
+                        if ir_dir not in sys.path and os.path.isdir(ir_dir):
+                            sys.path.insert(0, ir_dir)
+                        import reader as _ir_reader  # type: ignore
+                        st = _ir_reader.load_state()
+                        if st and st.get("device"):
+                            st_ck = dict(st, cookie=ck_header)
+                            ua_mob = _ir_reader.user_agent(st_ck)
+                            base_q = _ir_reader.base_params(st_ck)
+                            eu_first = reg_val.upper() in ("DE", "FR", "GB", "UK", "IT", "ES", "NL", "PL", "SE", "RO")
+                            hosts_order = (
+                                [("https://api16-normal-no1a.tiktokv.eu", "GBP" if reg_val.upper() in ("GB", "UK") else "EUR"),
+                                 ("https://api16-normal-useast8.tiktokv.us", "USD")]
+                                if eu_first else
+                                [("https://api16-normal-useast8.tiktokv.us", "USD"),
+                                 ("https://api16-normal-no1a.tiktokv.eu", "EUR")]
+                            )
+                            for h_url, curr_c in hosts_order:
+                                q_str = urllib.parse.urlencode({**base_q, "vid": vid, "item_id": vid, "currency_type": curr_c})
+                                sig_h = _ir_reader.sign(st_ck, q_str)
+                                resp_m = _ir_reader.mobile_get(
+                                    f"{h_url}/tiktok/v1/creator/incentives/analytics/video_dashboard_summary?{q_str}",
+                                    {"User-Agent": ua_mob, "Cookie": ck_header, **sig_h},
+                                )
+                                if resp_m.status_code == 200 and resp_m.content:
+                                    jm = resp_m.json()
+                                    reasons = jm.get("ineligible_reasons") if isinstance(jm, dict) else None
+                                    r_list = [x for x in (reasons or []) if isinstance(x, dict) and str(x.get("title") or "").strip()]
+                                    if r_list:
+                                        r_title = " · ".join(dict.fromkeys(str(x.get("title") or "").strip() for x in r_list))
+                                        r_desc = str(r_list[0].get("description") or "").strip()
+                                        break
+                                    if isinstance(jm, dict) and jm.get("status_code") == 8:
+                                        continue
+                    except Exception:
+                        pass
+                    if r_title:
+                        p["crp_reason_title"] = r_title
+                        crp_msg = f"{r_title} · Loại khỏi Quỹ BKT" + (f" ({r_desc[:140]})" if r_desc else "")
+                    else:
+                        p["crp_reason_title"] = "Bị loại BKT"
+                        crp_msg = "Video bị loại khỏi Quỹ BKT (Creator Rewards) — chưa đọc được lý do chi tiết"
                     p["crp_penalty_details"] = crp_msg
                     if not p.get("has_penalty"):
                         p["penalty_details"] = crp_msg
@@ -780,7 +824,12 @@ def sync_items_crp_punishment_data(pen_items: list, cookie_str: str, ua: str = "
             crp_app_st = 0
 
         p["crp_appeal_status"] = crp_app_st
-        crp_msg = _format_crp_penalty_message(crp_app_st)
+        exact_title = str(p.get("crp_reason_title") or "").strip()
+        suffix = " (Kháng xịt)" if crp_app_st == 4 else (" (Đang xét)" if crp_app_st in (2, 3) else "")
+        if exact_title and exact_title != "Bị loại BKT":
+            crp_msg = f"{exact_title} · Loại khỏi Quỹ BKT{suffix}"
+        else:
+            crp_msg = f"Video bị loại khỏi Quỹ BKT (Creator Rewards){suffix}"
         p["crp_penalty_details"] = crp_msg
         if not p.get("has_penalty"):
             p["penalty_details"] = crp_msg
@@ -3866,6 +3915,7 @@ def fetch_channel_info_and_posts(
             "shadowReason": shadow_reason,
             "is_dup": is_dup,
             "is_crp_punished": is_crp_punished,
+            "crp_reason_title": str(it.get("crp_reason_title") or ""),
             "is_fyp_restricted": is_fyp,
             "has_penalty": has_pen,
             "appeal_status": eff_app_st,

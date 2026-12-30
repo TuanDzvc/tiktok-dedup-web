@@ -627,6 +627,7 @@ def _compact_history_video(v: Dict[str, Any]) -> Dict[str, Any]:
         "shadowReason": str(v.get("shadowReason") or ""),
         "is_dup": bool(v.get("is_dup", False)),
         "is_crp_punished": bool(v.get("is_crp_punished", False)),
+        "crp_reason_title": str(v.get("crp_reason_title") or ""),
         "is_fyp_restricted": bool(v.get("is_fyp_restricted", False)),
         "has_penalty": bool(v.get("has_penalty", False)),
         "appeal_status": int(v.get("appeal_status") or 0),
@@ -3999,8 +4000,40 @@ async def api_vip_admin_list_users(req: Request):
         users = _load_vip_users_unlocked()
         bmap = _load_blocked_devices_unlocked()
         enforce_device_limit = bool(_load_sync_meta_unlocked().get("enforce_device_limit", True))
-        monthly_revenue = _vip_monthly_revenue(_load_vip_orders_unlocked(), int(time.time()))
-        out = [_public_vip_user(v, bmap, include_password=True) for v in users.values() if isinstance(v, dict)]
+        orders = _load_vip_orders_unlocked()
+        monthly_revenue = _vip_monthly_revenue(orders, int(time.time()))
+        paid_by_user: Dict[str, Dict[str, int]] = {}
+        for _ord in orders.values():
+            if not isinstance(_ord, dict) or str(_ord.get("status") or "").upper() != "PAID":
+                continue
+            _ou = str(_ord.get("username") or "").strip().lower()
+            if not _ou:
+                continue
+            try:
+                _raw_amt = _ord.get("amount_paid")
+                _amt = int(_ord.get("amount") or 0) if _raw_amt is None else int(_raw_amt)
+            except (TypeError, ValueError, OverflowError):
+                _amt = 0
+            if _amt <= 0:
+                continue
+            _slot = paid_by_user.setdefault(_ou, {"total": 0, "vip": 0, "account": 0, "orders": 0})
+            _slot["total"] += _amt
+            _slot["orders"] += 1
+            if str(_ord.get("order_type") or "").strip().lower() == "vip":
+                _slot["vip"] += _amt
+            else:
+                _slot["account"] += _amt
+        out = []
+        for v in users.values():
+            if not isinstance(v, dict):
+                continue
+            row = _public_vip_user(v, bmap, include_password=True)
+            _ps = paid_by_user.get(str(row.get("username") or "").strip().lower()) or {}
+            row["total_paid_vnd"] = int(_ps.get("total", 0))
+            row["paid_vip_vnd"] = int(_ps.get("vip", 0))
+            row["paid_account_vnd"] = int(_ps.get("account", 0))
+            row["paid_order_count"] = int(_ps.get("orders", 0))
+            out.append(row)
     out.sort(key=lambda x: (0 if x["role"] == "admin" else 1, -x["created_at"]))
     return JSONResponse(content={
         "success": True, "users": out, "enforce_device_limit": enforce_device_limit,
@@ -7031,6 +7064,31 @@ def api_studio_pia_proxies():
         pass
 
     return JSONResponse(content={"success": True, "proxies": proxies})
+
+@app.post("/api/tf/stage-upload-file")
+async def api_tf_stage_upload_file(request: Request):
+    """Lưu tạm file video raw binary từ trình duyệt xuống máy local để Web Agent upload qua Mobile API."""
+    import tempfile, urllib.parse, uuid
+    stage_dir = Path(tempfile.gettempdir()) / "tf_manual_uploads"
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    raw_name = urllib.parse.unquote(request.headers.get("x-filename") or "video.mp4")
+    orig_name = Path(raw_name).name or "video.mp4"
+    ext = Path(orig_name).suffix.lower() or ".mp4"
+    if ext not in (".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"):
+        ext = ".mp4"
+    dest = stage_dir / f"{uuid.uuid4().hex}{ext}"
+    total_bytes = 0
+    try:
+        with dest.open("wb") as fh:
+            async for chunk in request.stream():
+                if chunk:
+                    fh.write(chunk)
+                    total_bytes += len(chunk)
+    except Exception as exc:
+        dest.unlink(missing_ok=True)
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+    return JSONResponse(content={"ok": True, "path": str(dest), "size": total_bytes, "filename": orig_name})
+
 
 @app.post("/api/studio/browser/login")
 def api_studio_browser_login():

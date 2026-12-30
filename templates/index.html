@@ -32,20 +32,20 @@
                         }
                     },
                     fontFamily: {
-                        sans: ['"Be Vietnam Pro"', '"Plus Jakarta Sans"', 'Inter', 'Segoe UI', 'system-ui', 'sans-serif'],
+                        sans: ['"Inter"', '"Segoe UI"', 'system-ui', '-apple-system', 'sans-serif'],
                         mono: ['"JetBrains Mono"', 'Consolas', 'monospace'],
                     }
                 }
             }
         }
     </script>
-    <!-- Google Fonts (Be Vietnam Pro + Plus Jakarta Sans + JetBrains Mono) -->
+    <!-- Google Fonts (Inter + JetBrains Mono) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
     <!-- Font Awesome -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="/static/channel_groups_board.css?v=20261213_scan_width">
+    <link rel="stylesheet" href="/static/channel_groups_board.css?v=20261227_inter_font">
     <style>
         html:has(:is(.fixed.inset-0[id*="Modal"], #tfGlobalOverlay):not(.hidden, [hidden], .hidden *, [hidden] *), dialog:modal) {
             overflow: hidden;
@@ -101,7 +101,7 @@
             height: 8px;
         }
         ::-webkit-scrollbar-track {
-            background: #0d111a;
+            background: transparent;
         }
         ::-webkit-scrollbar-thumb {
             background: #26334d;
@@ -316,7 +316,7 @@
             overflow-y: auto !important;
         }
         #studioPrivateTabsPill {
-            font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif !important;
+            font-family: 'Inter', 'Segoe UI', system-ui, sans-serif !important;
         }
         body.studio-mode #outlookMailWorkspace > div {
             flex: 1 1 0% !important;
@@ -1009,15 +1009,15 @@
                             <table class="w-full text-left text-xs border-collapse">
                                 <thead class="bg-dark-900/95 text-slate-300 uppercase tracking-wider font-bold border-b border-slate-800 text-[11px]">
                                     <tr>
-                                        <th class="p-3 text-center w-11 whitespace-nowrap">#</th>
-                                        <th class="p-3 text-center whitespace-nowrap w-[78px] min-w-[78px]">Ảnh bìa</th>
-                                        <th class="p-3 text-center">Mô tả & Thời gian</th>
-                                        <th class="p-3 text-center w-24 whitespace-nowrap">Lượt xem</th>
-                                        <th class="p-3 text-center w-36">Tương tác</th>
-                                        <th class="p-3 text-center w-24 whitespace-nowrap">Quốc gia<br><span class="whitespace-nowrap">phân phối view</span></th>
-                                        <th class="p-3 text-center whitespace-nowrap px-4 min-w-[110px]">Shadowban</th>
-                                        <th class="p-3 text-center whitespace-nowrap leading-tight px-3 min-w-[110px]">TRÙNG LẶP &<br>ÁN PHẠT</th>
-                                        <th class="p-3 text-center whitespace-nowrap px-4 min-w-[130px]">Aweme ID</th>
+                                        <th class="py-2.5 px-2 text-center w-10 whitespace-nowrap">#</th>
+                                        <th class="py-2.5 px-2 text-center whitespace-nowrap w-[64px] min-w-[64px]">Ảnh bìa</th>
+                                        <th class="py-2.5 px-3 text-center min-w-[270px] max-w-[330px]">Mô tả & Thời gian</th>
+                                        <th class="py-2.5 px-2 text-center w-20 whitespace-nowrap">Lượt xem</th>
+                                        <th class="py-2.5 px-2 text-center w-32">Tương tác</th>
+                                        <th class="py-2.5 px-2 text-center w-24 whitespace-nowrap">Quốc gia<br><span class="whitespace-nowrap">phân phối view</span></th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap min-w-[104px]">Shadowban</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap leading-tight min-w-[110px]">TRÙNG LẶP &<br>ÁN PHẠT</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap min-w-[130px]">Aweme ID</th>
                                     </tr>
                                 </thead>
                                 <tbody id="videoTableBody" class="divide-y divide-slate-800/80 font-medium">
@@ -2762,6 +2762,7 @@
                                         <th class="px-3 py-2.5 text-center">Mật khẩu</th>
                                         <th class="px-3 py-2.5 text-center">Quyền</th>
                                         <th class="px-3 py-2.5 text-center">Số dư check tài khoản</th>
+                                        <th class="px-3 py-2.5 text-center" title="Tổng số tiền tài khoản này đã thanh toán thành công (VIP + Nạp ví Check TK)">Tổng đã nạp</th>
                                         <th class="px-3 py-2.5 text-center" title="Số lượt Check trùng thành công; không tính quét thêm video hoặc xem lịch sử">Đã Check trùng</th>
                                         <th class="px-3 py-2.5 text-center" title="Số tài khoản đã Check thành công, không tính tài khoản lỗi">Đã Check tài khoản</th>
                                         <th class="px-3 py-2.5 text-center">Hạn dùng</th>
@@ -4505,6 +4506,16 @@
                     const balCellHtml = u.role === 'admin'
                         ? '<div class="flex flex-col items-center leading-tight"><span class="text-emerald-300 font-extrabold">Miễn phí (∞)</span><span class="text-[10px] text-slate-400">0đ/lượt</span></div>'
                         : `<div class="flex flex-col items-center leading-tight"><span class="${balVnd > 0 ? 'text-emerald-300' : 'text-slate-400'} font-mono font-extrabold">${balVnd.toLocaleString('vi-VN')}đ</span><span class="text-[10px] text-cyan-300 font-semibold">~${checksLeft.toLocaleString('vi-VN')} lượt Check TK</span></div>`;
+                    const totalPaidVnd = Math.max(0, Number(u.total_paid_vnd || 0));
+                    const paidVipVnd = Math.max(0, Number(u.paid_vip_vnd || 0));
+                    const paidAccVnd = Math.max(0, Number(u.paid_account_vnd || 0));
+                    const paidOrderCnt = Math.max(0, Number(u.paid_order_count || 0));
+                    const paidTooltip = totalPaidVnd > 0
+                        ? `VIP: ${paidVipVnd.toLocaleString('vi-VN')}đ · Nạp ví: ${paidAccVnd.toLocaleString('vi-VN')}đ (${paidOrderCnt} đơn)`
+                        : 'Chưa phát sinh đơn thanh toán thành công';
+                    const totalPaidHtml = totalPaidVnd > 0
+                        ? `<div class="flex flex-col items-center leading-tight" title="${paidTooltip}"><span class="text-amber-300 font-mono font-extrabold">${totalPaidVnd.toLocaleString('vi-VN')}đ</span><span class="text-[10px] text-slate-400 font-semibold">${paidOrderCnt} đơn</span></div>`
+                        : `<span class="text-slate-500 font-mono font-bold" title="${paidTooltip}">0đ</span>`;
                     const actionsHtml = isSelf
                         ? `<div class="flex items-center justify-center gap-1.5 whitespace-nowrap">
                             <span class="inline-block px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-600 text-xs text-white font-bold">Chủ hệ thống</span>
@@ -4572,6 +4583,7 @@
                             </td>
                             <td class="px-2.5 py-2.5 text-center align-middle whitespace-nowrap">${roleBadge}</td>
                             <td class="px-2.5 py-2.5 text-center align-middle whitespace-nowrap">${balCellHtml}</td>
+                            <td class="px-2.5 py-2.5 text-center align-middle whitespace-nowrap">${totalPaidHtml}</td>
                             <td class="px-2.5 py-2.5 font-mono text-cyan-300 font-extrabold text-center align-middle whitespace-nowrap" title="${u.dedup_count_estimated ? 'Số cũ ước tính từ tổng lượt quét trừ Check tài khoản thành công. Tổng cũ có thể chứa lượt lỗi. Lượt mới được đếm riêng khi Check trùng thành công.' : 'Số lượt Check trùng thành công'}">${u.dedup_count_estimated ? '≈' : ''}${Number(u.dedup_check_count || 0).toLocaleString('vi-VN')}${Number(u.dedup_blocked_count || 0) > 0 ? `<div class="text-[10px] font-bold text-rose-300/90 leading-tight mt-0.5" title="Số lần khách vẫn bấm Check trùng sau khi đã hết lượt miễn phí trong ngày (không tính vào số trên)">🔒 ${Number(u.dedup_blocked_count || 0).toLocaleString('vi-VN')} bị chặn</div>` : ''}</td>
                             <td class="px-2.5 py-2.5 font-mono text-emerald-300 font-extrabold text-center align-middle whitespace-nowrap">${Number(u.account_check_count || 0).toLocaleString('vi-VN')}</td>
                             <td class="px-2.5 py-2.5 text-center align-middle whitespace-nowrap">${expStr}</td>
@@ -6669,19 +6681,21 @@
                     </div>
                 `;
             } else if (v.is_crp_punished && (v.is_fyp_restricted || v.shadow)) {
-                const crpFypTip = (penTitle ? penTitle.replace(/\s*\(/g, '&#10;(') : 'Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT&#10;(Đang bị chặn đề xuất Xu hướng FYP)');
+                const crpTitleLbl = String(v.crp_reason_title || 'Bị loại BKT').trim();
+                const crpFypTip = (penTitle ? penTitle.replace(/\s*\(/g, '&#10;(') : `${crpTitleLbl} · Loại khỏi Quỹ BKT&#10;(Đang bị chặn đề xuất Xu hướng FYP)`);
                 dupBadge = `
                     <div class="inline-flex flex-col items-center justify-center gap-1.5">
-                        <span data-tip="${crpFypTip}" class="h-7 px-2.5 rounded-lg bg-rose-950 border border-rose-700 text-rose-300 font-bold text-[11px] whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-help leading-normal shadow-sm"><i class="fa-solid fa-ban text-rose-400"></i> Không nguyên tác & Mất FYP</span>
+                        <span data-tip="${crpFypTip}" class="h-7 px-2.5 rounded-lg bg-rose-950 border border-rose-700 text-rose-300 font-bold text-[11px] whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-help leading-normal shadow-sm"><i class="fa-solid fa-ban text-rose-400"></i> ${escapeHtml(crpTitleLbl)} & Mất FYP</span>
                         ${origBtn}
                     </div>
                 `;
             } else if (v.is_crp_punished) {
+                const crpTitleLbl = String(v.crp_reason_title || 'Bị loại BKT').trim();
                 const crpApp = Number(v.crp_appeal_status || v.appeal_status || 0);
                 const crpAppTag = crpApp === 4 ? ' (Kháng xịt)' : ((crpApp === 2 || crpApp === 3) ? ' (Đang xét)' : '');
                 dupBadge = `
                     <div class="inline-flex flex-col items-center justify-center gap-1.5">
-                        <span data-tip="Bị đánh gậy Không nguyên tác · Loại khỏi Quỹ BKT${crpAppTag}&#10;(Hiện KHÔNG bị mất đề xuất FYP)" class="h-7 px-2.5 rounded-lg bg-rose-950 border border-rose-700 text-rose-300 font-bold text-[11px] whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-help leading-normal shadow-sm"><i class="fa-solid fa-triangle-exclamation text-rose-400"></i> Không nguyên tác</span>
+                        <span data-tip="${escapeHtml(penTitle || `${crpTitleLbl} · Loại khỏi Quỹ BKT`)}${crpAppTag}&#10;(Hiện KHÔNG bị mất đề xuất FYP)" class="h-7 px-2.5 rounded-lg bg-rose-950 border border-rose-700 text-rose-300 font-bold text-[11px] whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-help leading-normal shadow-sm"><i class="fa-solid fa-triangle-exclamation text-rose-400"></i> ${escapeHtml(crpTitleLbl)}</span>
                         ${origBtn}
                     </div>
                 `;
@@ -6759,10 +6773,10 @@
                         : ['Chưa rõ', 'bg-slate-800 text-slate-300 border-slate-700'];
 
             return `
-                <td class="p-3 text-center text-slate-500 font-mono font-bold w-11">${index + 1}</td>
-                <td class="p-2.5 text-center w-[78px] min-w-[78px]">
-                    <div onclick="openModal('${safeAweme}', '${safeHistKey}', ${uploaderDetail})" class="relative group cursor-pointer inline-block w-12 h-16 min-w-[48px] rounded-lg overflow-hidden border border-slate-700">
-                        <img src="${coverProxied}" alt="Thumb" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-12 h-16 min-w-[48px] max-w-none object-cover group-hover:scale-110 transition duration-300" onerror="if ('${safeHistKey}' && typeof cgVideoCoverPlaceholder === 'function') { this.onerror=null;this.src=cgVideoCoverPlaceholder();refreshCgChannelMedia('${safeHistKey}'); } else if (!this.dataset.retried) { this.dataset.retried = '1'; this.src = getProxiedImage('${safeRawCover}', 'Video', ${cookieArgExpr}); } else { this.src='https://placehold.co/120x160/111726/38bdf8?text=TikTok'; }" />
+                <td class="py-1.5 px-2 text-center text-slate-500 font-mono font-bold w-10">${index + 1}</td>
+                <td class="py-1.5 px-2 text-center w-[64px] min-w-[64px]">
+                    <div onclick="openModal('${safeAweme}', '${safeHistKey}', ${uploaderDetail})" class="relative group cursor-pointer inline-block w-10 h-[54px] min-w-[40px] rounded-lg overflow-hidden border border-slate-700">
+                        <img src="${coverProxied}" alt="Thumb" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="w-10 h-[54px] min-w-[40px] max-w-none object-cover group-hover:scale-110 transition duration-300" onerror="if ('${safeHistKey}' && typeof cgVideoCoverPlaceholder === 'function') { this.onerror=null;this.src=cgVideoCoverPlaceholder();refreshCgChannelMedia('${safeHistKey}'); } else if (!this.dataset.retried) { this.dataset.retried = '1'; this.src = getProxiedImage('${safeRawCover}', 'Video', ${cookieArgExpr}); } else { this.src='https://placehold.co/120x160/111726/38bdf8?text=TikTok'; }" />
                         ${isCopyright ? `
                             <div class="absolute inset-x-0 bottom-0 py-0.5 bg-rose-950/95 border-t border-rose-700/80 text-[8px] font-black text-rose-200 text-center tracking-tighter leading-none shadow">
                                 Bản quyền
@@ -6771,25 +6785,25 @@
                             <div class="absolute inset-x-0 bottom-0 py-0.5 bg-rose-950/95 border-t border-rose-700/80 text-[8px] font-black text-rose-200 text-center tracking-tighter leading-none shadow">
                                 Vi phạm
                             </div>
-                        ` : (v.duration_str ? `<span class="absolute bottom-1 right-1 px-1 rounded bg-black/80 text-[9px] text-white font-mono">${v.duration_str}</span>` : ''))}
+                        ` : (v.duration_str ? `<span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/80 text-[8.5px] text-white font-mono">${v.duration_str}</span>` : ''))}
                         <div class="absolute inset-0 bg-black/30 group-hover:bg-black/10 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition">
                             <i class="fa-solid fa-play text-xs"></i>
                         </div>
                     </div>
                 </td>
-                <td class="p-3 min-w-[260px] max-w-[420px]">
+                <td class="py-1.5 px-2.5 min-w-[270px] max-w-[330px]">
                     <p
                         title="${escapeHtml((v.desc && v.desc.trim()) ? v.desc.trim() : '')}"
-                        style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;word-break:break-word;"
-                        class="font-semibold leading-snug text-[13px] ${(v.desc && v.desc.trim()) ? 'text-white' : 'text-slate-500 italic'}"
+                        style="max-width:310px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+                        class="font-semibold leading-tight text-[12px] ${(v.desc && v.desc.trim()) ? 'text-white' : 'text-slate-500 italic'}"
                     >
                         ${escapeHtml((v.desc && v.desc.trim()) ? v.desc.trim() : (v.desc_clean && v.desc_clean !== '(không mô tả)' ? v.desc_clean : '(không có mô tả)'))}
                     </p>
-                    <div class="flex items-center gap-2 mt-1 text-[11px] text-sky-400 font-mono">
+                    <div class="flex items-center gap-1.5 mt-0.5 text-[11px] text-sky-400 font-mono leading-tight">
                         <i class="fa-regular fa-clock"></i>
                         <span>${v.date_local || v.date_utc || '—'}</span>
                     </div>
-                    <div class="flex flex-wrap items-center gap-1.5 mt-1.5 text-[10px]">
+                    <div class="flex flex-nowrap items-center gap-1.5 mt-1 text-[10px] whitespace-nowrap">
                         <span class="px-1.5 py-0.5 rounded font-medium bg-slate-800/90 text-slate-200 border border-slate-700/80 flex items-center gap-1 cursor-help" data-tip="Thiết bị / nguồn tải video lên">
                             <i class="fa-solid ${v.source_icon || 'fa-mobile-screen'} text-cyan-400 text-[10px]"></i>
                             <span>${escapeHtml(v.source || 'Mobile')}</span>
@@ -6811,52 +6825,52 @@
                         ` : ''}
                     </div>
                 </td>
-                <td class="p-2.5 text-center font-mono">
+                <td class="py-1.5 px-2 text-center font-mono">
                     <div class="flex flex-col items-center justify-center leading-tight" title="Lượt xem: ${playCountText}">
-                        <i class="fa-regular fa-eye text-cyan-400 text-[14px]"></i>
-                        <span class="checker-view-count text-white font-bold text-xs mt-1">${playCountText}</span>
+                        <i class="fa-regular fa-eye text-cyan-400 text-[13px]"></i>
+                        <span class="checker-view-count text-white font-bold text-xs mt-0.5">${playCountText}</span>
                     </div>
                 </td>
-                <td class="p-2 text-center">
-                    <div class="inline-grid grid-cols-2 gap-x-3.5 gap-y-1.5 text-center font-mono">
+                <td class="py-1.5 px-2 text-center">
+                    <div class="inline-grid grid-cols-2 gap-x-3 gap-y-0.5 text-center font-mono">
                         <div class="flex flex-col items-center justify-center leading-tight" title="Lượt thích">
-                            <i class="fa-solid fa-heart text-rose-500 text-[14px]"></i>
+                            <i class="fa-solid fa-heart text-rose-500 text-[12px]"></i>
                             <span class="text-[11px] font-bold text-slate-100 mt-0.5">${escapeHtml(v.digg_count_fmt || '0')}</span>
                         </div>
                         <div class="flex flex-col items-center justify-center leading-tight" title="Bình luận">
-                            <i class="fa-solid fa-comment text-sky-400 text-[14px]"></i>
+                            <i class="fa-solid fa-comment text-sky-400 text-[12px]"></i>
                             <span class="text-[11px] font-bold text-slate-100 mt-0.5">${escapeHtml(v.comment_count_fmt || '0')}</span>
                         </div>
                         <div class="flex flex-col items-center justify-center leading-tight" title="Chia sẻ">
-                            <i class="fa-solid fa-arrow-trend-up text-emerald-400 text-[14px]"></i>
+                            <i class="fa-solid fa-arrow-trend-up text-emerald-400 text-[12px]"></i>
                             <span class="text-[11px] font-bold text-slate-100 mt-0.5">${escapeHtml(v.share_count_fmt || '0')}</span>
                         </div>
                         <div class="flex flex-col items-center justify-center leading-tight" title="Lưu bookmark">
-                            <i class="fa-solid fa-bookmark text-amber-400 text-[14px]"></i>
+                            <i class="fa-solid fa-bookmark text-amber-400 text-[12px]"></i>
                             <span class="text-[11px] font-bold text-slate-100 mt-0.5">${escapeHtml(v.collect_count_fmt || '0')}</span>
                         </div>
                     </div>
                 </td>
-                <td class="p-2.5 text-center">
-                    <div class="flex flex-col items-center justify-center leading-tight gap-1 cursor-help" data-tip="Vùng phân phối video: ${escapeHtml(formatCountryFull(v.region, v.region_display))}">
+                <td class="py-1.5 px-2 text-center">
+                    <div class="flex flex-col items-center justify-center leading-tight gap-0.5 cursor-help" data-tip="Vùng phân phối video: ${escapeHtml(formatCountryFull(v.region, v.region_display))}">
                         ${country ? getCountryFlag(country) : ''}
                         <span class="text-[11px] font-bold text-slate-200 mt-0.5 whitespace-nowrap">${escapeHtml(country || 'Chưa rõ')}</span>
                     </div>
                 </td>
                 ${uploaderDetail ? `
-                    <td class="p-2.5 text-center whitespace-nowrap">
+                    <td class="py-1.5 px-2 text-center whitespace-nowrap">
                         <span class="inline-flex items-center gap-1 rounded-md border px-2 py-1 font-bold ${visibility[1]}">
                             ${visibility[2] ? `<i class="fa-solid ${visibility[2]}" aria-hidden="true"></i>` : ''}
                             ${visibility[0]}
                         </span>
                     </td>` : ''}
-                <td class="p-3 text-center align-middle whitespace-nowrap">
+                <td class="py-1.5 px-2 text-center align-middle whitespace-nowrap">
                     ${sbBadge}
                 </td>
-                <td class="p-3 text-center align-middle whitespace-nowrap">
+                <td class="py-1.5 px-2 text-center align-middle whitespace-nowrap">
                     ${dupBadge}
                 </td>
-                <td onclick="if(!event.target.closest('a')) copyText('${safeAweme}')" data-tip="Click vào ô để sao chép ngay ID: ${safeAweme}" class="p-3 text-center font-mono whitespace-nowrap cursor-pointer group/aweme">
+                <td onclick="if(!event.target.closest('a')) copyText('${safeAweme}')" data-tip="Click vào ô để sao chép ngay ID: ${safeAweme}" class="py-1.5 px-2 text-center font-mono whitespace-nowrap cursor-pointer group/aweme">
                     <div class="flex items-center justify-center gap-2">
                         <span class="px-2.5 py-1 rounded-lg bg-slate-900/90 group-hover/aweme:bg-cyan-950/85 border border-slate-700/80 group-hover/aweme:border-cyan-400/70 text-xs text-slate-200 group-hover/aweme:text-cyan-200 font-bold tracking-tight transition active:scale-95 select-none">${safeAweme}</span>
                         <a href="${escapeHtml(v.share_url || '#')}" target="_blank" onclick="event.stopPropagation()" data-tip="Mở video trên TikTok" class="text-cyan-400 hover:text-cyan-200 transition p-1">
@@ -8809,15 +8823,15 @@
                                 <table class="w-full text-left text-xs border-collapse">
                                     <thead class="bg-dark-900/95 text-slate-300 uppercase tracking-wider font-bold border-b border-slate-800 text-[11px]">
                                         <tr>
-                                            <th class="p-3 text-center w-11 whitespace-nowrap">#</th>
-                                            <th class="p-3 text-center whitespace-nowrap w-[78px] min-w-[78px]">Ảnh bìa</th>
-                                            <th class="p-3 text-center">Mô tả & Thời gian</th>
-                                            <th class="p-3 text-center w-24">Lượt xem</th>
-                                            <th class="p-3 text-center w-36">Tương tác</th>
-                                            <th class="p-3 text-center w-20">Quốc gia<br><span class="whitespace-nowrap">phân phối view</span></th>
-                                            <th class="p-3 text-center whitespace-nowrap px-4 min-w-[110px]">Shadowban</th>
-                                            <th class="p-3 text-center whitespace-nowrap leading-tight px-3 min-w-[110px]">TRÙNG LẶP &<br>ÁN PHẠT</th>
-                                            <th class="p-3 text-center whitespace-nowrap px-4 min-w-[130px]">Aweme ID</th>
+                                            <th class="py-2.5 px-2 text-center w-10 whitespace-nowrap">#</th>
+                                            <th class="py-2.5 px-2 text-center whitespace-nowrap w-[64px] min-w-[64px]">Ảnh bìa</th>
+                                            <th class="py-2.5 px-3 text-center min-w-[270px] max-w-[330px]">Mô tả & Thời gian</th>
+                                            <th class="py-2.5 px-2 text-center w-20">Lượt xem</th>
+                                            <th class="py-2.5 px-2 text-center w-32">Tương tác</th>
+                                            <th class="py-2.5 px-2 text-center w-20">Quốc gia<br><span class="whitespace-nowrap">phân phối view</span></th>
+                                            <th class="py-2.5 px-3 text-center whitespace-nowrap min-w-[104px]">Shadowban</th>
+                                            <th class="py-2.5 px-3 text-center whitespace-nowrap leading-tight min-w-[110px]">TRÙNG LẶP &<br>ÁN PHẠT</th>
+                                            <th class="py-2.5 px-3 text-center whitespace-nowrap min-w-[130px]">Aweme ID</th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-800/80 font-medium">
@@ -11967,7 +11981,7 @@
     </template>
     <script src="/static/video_comparison.js?v=20261215_channel_labels"></script>
     <script src="/static/channel_groups_board.js?v=20261224_swr_cache"></script>
-    <script src="/static/outlook_oauth_tab.js?v=20261225_mail_edit_focus"></script>
-    <script src="/static/tiktok_uploader_tab.js?v=20261224_pia_wait_status"></script>
+    <script src="/static/outlook_oauth_tab.js?v=20261230_cloud_suffix"></script>
+    <script src="/static/tiktok_uploader_tab.js?v=20261230_rev_rpm_order"></script>
 </body>
 </html>

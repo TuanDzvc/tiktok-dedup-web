@@ -74,7 +74,7 @@
 
 .tt-cg-title {
   color: #ffd428;
-  font: 900 15.5px/1.15 "Be Vietnam Pro", "Segoe UI", Inter, Arial, sans-serif;
+  font: 900 15.5px/1.15 "Inter", "Segoe UI", Arial, sans-serif;
 }
 .tt-cg-heading { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
 .tt-cg-in-tool { padding: 3px 7px; border: 1px solid #0e7490; border-radius: 7px; background: #083344; color: #67e8f9; font-size: 10px; font-weight: 800; white-space: nowrap; }
@@ -151,7 +151,7 @@
   border-radius: 999px;
   background: #16254a;
   color: #d8e6ff;
-  font: 800 10.5px/1 "Be Vietnam Pro", "Segoe UI", Inter, Arial, sans-serif;
+  font: 800 10.5px/1 "Inter", "Segoe UI", Arial, sans-serif;
   white-space: nowrap;
 }
 
@@ -192,7 +192,7 @@
   border: 1px solid rgba(127, 156, 255, 0.62);
   background: linear-gradient(145deg, #25365f, #192746);
   color: #eff5ff;
-  font: 800 11.5px/1 "Be Vietnam Pro", "Segoe UI", Inter, Arial, sans-serif;
+  font: 800 11.5px/1 "Inter", "Segoe UI", Arial, sans-serif;
   white-space: nowrap;
   cursor: pointer;
   transition: filter 120ms ease, transform 120ms ease, opacity 120ms ease;
@@ -353,7 +353,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 900 11px/1.1 "Be Vietnam Pro", "Segoe UI", Inter, Arial, sans-serif;
+  font: 900 11px/1.1 "Inter", "Segoe UI", Arial, sans-serif;
 }
 
 .tt-cg-top-tab-count {
@@ -366,7 +366,7 @@
   border-radius: 999px;
   background: rgba(255, 196, 61, 0.96);
   color: #15213d;
-  font: 900 9.5px/15px "Be Vietnam Pro", "Segoe UI", Inter, Arial, sans-serif;
+  font: 900 9.5px/15px "Inter", "Segoe UI", Arial, sans-serif;
 }
 
 .tt-cg-top-tab.is-active .tt-cg-top-tab-count {
@@ -443,7 +443,7 @@
   align-items: center;
   gap: 5px;
   color: #ffd428;
-  font: 900 12.5px/1.2 "Be Vietnam Pro", "Segoe UI", Inter, Arial, sans-serif;
+  font: 900 12.5px/1.2 "Inter", "Segoe UI", Arial, sans-serif;
 }
 
 .tt-cg-drag-handle {
@@ -488,7 +488,7 @@
   padding: 0 6px;
   border-radius: 5px;
   border: 1px solid rgba(255, 255, 255, 0.42);
-  font: 800 9.5px/1 "Be Vietnam Pro", "Segoe UI", Inter, Arial, sans-serif;
+  font: 800 9.5px/1 "Inter", "Segoe UI", Arial, sans-serif;
   color: #fff;
   cursor: pointer;
   white-space: nowrap;
@@ -623,7 +623,7 @@
   border-radius: 999px;
   background: rgba(255, 196, 61, 0.98);
   color: #13213f;
-  font: 900 8.5px/14px "Be Vietnam Pro", "Segoe UI", Inter, Arial, sans-serif;
+  font: 900 8.5px/14px "Inter", "Segoe UI", Arial, sans-serif;
   text-align: center;
   pointer-events: none;
 }
@@ -699,7 +699,7 @@
   border-radius: 50%;
   background: #3a2d1a;
   color: #ffd05a;
-  font: 900 14px/1 "Be Vietnam Pro", "Segoe UI", Inter, Arial, sans-serif;
+  font: 900 14px/1 "Inter", "Segoe UI", Arial, sans-serif;
   flex-shrink: 0;
 }
 
@@ -752,7 +752,7 @@
   min-height: 23px;
   max-width: 100%;
   color: #ffbf3f;
-  font: 800 10px/1.15 "Be Vietnam Pro", "Segoe UI", Inter, Arial, sans-serif;
+  font: 800 10px/1.15 "Inter", "Segoe UI", Arial, sans-serif;
   white-space: normal;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -769,7 +769,7 @@
   border: 1px solid rgba(255, 255, 255, 0.25);
   background: #168c55;
   color: #fff;
-  font: 800 9px/1.15 "Be Vietnam Pro", "Segoe UI", Inter, Arial, sans-serif;
+  font: 800 9px/1.15 "Inter", "Segoe UI", Arial, sans-serif;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -855,7 +855,7 @@
 }
 
 .tt-cg-scan-overlay-card {
-  font-family: "Be Vietnam Pro", "Plus Jakarta Sans", Inter, "Segoe UI", sans-serif;
+  font-family: "Inter", "Segoe UI", sans-serif;
 }
 
 .tt-cg-scan-overlay-box {

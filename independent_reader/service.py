@@ -88,7 +88,8 @@ def _resolve_locked(value):
     if entry.get('cachedAt',0)>time.time()-600 and entry.get('profile') and 'followers' in entry['profile']:
         return entry['profile']
     proc=subprocess.run(['node',str(reader.ROOT/'resolve_public.cjs'),username],
-        cwd=reader.ROOT,capture_output=True,text=True,encoding='utf-8',timeout=55)
+        cwd=reader.ROOT,capture_output=True,text=True,encoding='utf-8',timeout=55,
+        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     try: result=json.loads(proc.stdout)
     except ValueError:raise ValueError('Bộ đọc hồ sơ chưa chạy được; kiểm tra Chrome và Node.js.') from None
     if proc.returncode or not result.get('secUid'):
