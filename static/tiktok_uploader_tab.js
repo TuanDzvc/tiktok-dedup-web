@@ -5471,6 +5471,16 @@
                 });
             };
             const activeYtWatchIds = new Set(snap.youtube_watch_active_ids || []);
+            window._tfCookieIssueIds = window._tfCookieIssueIds || new Set();
+            const _cookieErrRe = /login\s*expired|session\s*expired|hết\s*hạn|đăng\s*nhập\s*lại|chưa\s*có\s*cookie|cookie.*(lỗi|hỏng|hết|invalid|expired)|unauthorized|not\s*logged\s*in/i;
+            const needsCardLogin = (chObj) => {
+                if (!chObj || !chObj.has_cookie) return true;
+                if (chObj.login_error) return true;
+                if (window._tfCookieIssueIds.has(chObj.id)) return true;
+                const rtO = chObj.runtime || {};
+                const errTxt = `${rtO.status === 'error' ? (rtO.message || '') : ''} ${chObj.monetize?.error || ''}`;
+                return _cookieErrRe.test(errTxt);
+            };
             const computeMobileSig = () => rows.map((ch) => {
                 const rt = ch.runtime || {};
                 const s = ch.stats || {};
@@ -5544,7 +5554,7 @@
                     ch.id, ch.username, ch.display_name, rt.status || '', openBrowserIds.has(ch.id) ? 1 : 0,
                     ch.proxy_id || '', ch.pia_region || '', channelRouteEdits.get(ch.id)?.region || '',
                     folderValueOf(ch), ch.pending_videos || 0, ch.uploaded_today || 0, ch.daily_upload_limit || 3,
-                    s.followers || 0, s.total_likes || 0, s.violations || 0, s.income_30d_usd ?? '', ch.monetize?.balance_text || s.balance_text || (s.balance ?? ''), ch.monetize?.bkt_state || '', ch.monetize?.privacy || ch.privacy || '', ch.youtube_watch_url || '', (activeYtWatchIds.has(ch.id) || ch.youtube_watch?.running ? 1 : 0), tc, muiSig,
+                    s.followers || 0, s.total_likes || 0, s.violations || 0, s.income_30d_usd ?? '', ch.monetize?.balance_text || s.balance_text || (s.balance ?? ''), ch.monetize?.bkt_state || '', ch.monetize?.privacy || ch.privacy || '', ch.youtube_watch_url || '', (activeYtWatchIds.has(ch.id) || ch.youtube_watch?.running ? 1 : 0), tc, muiSig, needsCardLogin(ch) ? 1 : 0,
                 ].join('~');
             }).join('|');
             const buildHiddenUploadOvState = (chObj, snapObj = snap) => {
@@ -5805,7 +5815,7 @@
                                         ? `<button type="button" data-tf-stop="${esc(ch.id)}" title="Dừng upload" class="w-5 h-5 rounded bg-gradient-to-br from-rose-500 to-red-600 text-white text-[9px] flex items-center justify-center">⏹</button>`
                                         : `<button type="button" data-tf-play="${esc(ch.id)}" title="Chạy upload" class="w-5 h-5 rounded bg-gradient-to-br from-[#f97316] to-[#ea580c] text-white text-[9px] flex items-center justify-center">▶</button>`;
                                 })()}
-                                <button type="button" data-tf-mob-login="${esc(ch.id)}" title="Đăng nhập TikTok" class="w-5 h-5 rounded bg-gradient-to-br from-violet-500 to-indigo-600 text-white text-[9px] flex items-center justify-center"><i class="fa-solid fa-right-to-bracket"></i></button>
+                                ${needsCardLogin(ch) ? `<button type="button" data-tf-mob-login="${esc(ch.id)}" title="${ch.has_cookie ? 'Cookie gặp sự cố · Đăng nhập lại TikTok' : 'Đăng nhập TikTok'}" class="w-5 h-5 rounded bg-gradient-to-br from-violet-500 to-indigo-600 text-white text-[9px] flex items-center justify-center"><i class="fa-solid fa-right-to-bracket"></i></button>` : ''}
                                 ${isBrowserOpen
                                     ? `<button type="button" data-tf-close="${esc(ch.id)}" title="Đóng trình duyệt" class="h-5 px-1.5 rounded bg-gradient-to-br from-[#059669] to-[#047857] text-white font-extrabold text-[9px]">Đóng</button>`
                                     : `<button type="button" data-tf-open="${esc(ch.id)}" ${isBrowserOpening ? 'disabled' : ''} title="Mở trình duyệt" class="h-5 px-1.5 rounded bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] disabled:opacity-50 text-white font-extrabold text-[9px]">${isBrowserOpening ? '…' : 'Mở'}</button>`}
@@ -5975,6 +5985,16 @@
                         skip_geo: true,
                     }, 55);
                     const fullList = Array.isArray(r?.items) ? r.items.slice(0, 21) : [];
+                    if (r?.api_error && _cookieErrRe.test(String(r.api_error))) {
+                        window._tfCookieIssueIds.add(cid);
+                        if (liveGrid) liveGrid.dataset.tfMobSig = '';
+                        refreshState(false);
+                    } else if (fullList.length > 0 || (r && !r.api_error)) {
+                        if (window._tfCookieIssueIds.delete(cid)) {
+                            if (liveGrid) liveGrid.dataset.tfMobSig = '';
+                            refreshState(false);
+                        }
+                    }
                     // Quét luôn án phạt/gậy cho 12 video còn lại trong lô 21 video để số liệu ngoài card khớp 100% với Hồ sơ!
                     if (r?.post_detail_key) {
                         try {
@@ -6161,6 +6181,11 @@
                         })();
                     }
                 } catch (err) {
+                    if (_cookieErrRe.test(String(err?.message || ''))) {
+                        window._tfCookieIssueIds.add(cid);
+                        if (liveGrid) liveGrid.dataset.tfMobSig = '';
+                        refreshState(false);
+                    }
                     if (!opts.silent) toast(err.message || 'Không tải lại được video.', 'error');
                 } finally {
                     if (rbtn) rbtn.disabled = false;
