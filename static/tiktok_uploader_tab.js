@@ -886,7 +886,7 @@
                                      <div id="tfDashOptionsSlot" class="ml-auto min-w-0 shrink-0"><div id="tfFolderUploadOptions" class="flex flex-wrap xl:flex-nowrap items-center justify-end gap-1.5">
                                         <label title="Xóa video sau khi đăng" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-700 text-[11px] font-medium text-slate-200 cursor-pointer whitespace-nowrap">
                                             <input type="checkbox" id="tfChkDeleteAfter" class="accent-blue-500" />
-                                            <span>Xóa sau đăng</span>
+                                            <span>Xóa video sau khi đăng</span>
                                         </label>
                                         <label title="Tối ưu cache sau khi hoàn tất kênh" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-700 text-[11px] font-medium text-slate-200 cursor-pointer whitespace-nowrap">
                                             <input type="checkbox" id="tfChkOptimizeCache" class="accent-blue-500" />
@@ -898,7 +898,7 @@
                                         </label>
                                         <label title="Hiện trình duyệt khi login/upload" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-sky-500/45 text-[11px] font-semibold text-sky-200 cursor-pointer whitespace-nowrap">
                                             <input type="checkbox" id="tfChkVisibleBrowser" class="accent-sky-400" />
-                                            <span>Hiện trình duyệt</span>
+                                            <span>Hiện trình duyệt khi login/upload</span>
                                         </label>
                                         <div class="flex items-center gap-1">
                                             <span title="Số luồng upload" class="text-[11px] font-semibold text-slate-200 whitespace-nowrap">Luồng:</span>
