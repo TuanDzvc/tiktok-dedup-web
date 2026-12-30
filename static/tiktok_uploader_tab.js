@@ -894,7 +894,7 @@
                                         </label>
                                         <label title="Upload qua Mobile API" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#10221d] border border-emerald-500/50 text-[11px] font-bold text-emerald-300 cursor-pointer whitespace-nowrap">
                                             <input type="checkbox" id="tfChkMobileApiUpload" class="accent-emerald-500" />
-                                            <span>⚡ Mobile API</span>
+                                            <span>⚡ Upload qua Mobile API</span>
                                         </label>
                                         <label title="Hiện trình duyệt khi login/upload" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-sky-500/45 text-[11px] font-semibold text-sky-200 cursor-pointer whitespace-nowrap">
                                             <input type="checkbox" id="tfChkVisibleBrowser" class="accent-sky-400" />
