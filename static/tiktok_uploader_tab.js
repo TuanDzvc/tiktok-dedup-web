@@ -939,7 +939,7 @@
                             </div>
 
                             <!-- EXACT 14-Column Dashboard Table (exact 10 rows = 32px head + 10*52px = 552px) -->
-                            <div class="overflow-x-auto overflow-y-auto max-h-[660px] custom-scrollbar rounded-lg border border-[#3c2f2a] bg-[#1b1514]">
+                            <div class="overflow-x-auto overflow-y-auto max-h-[696px] custom-scrollbar rounded-lg border border-[#3c2f2a] bg-[#1b1514]">
                                 <table id="tfDashTable" class="tf-table w-full text-left border-collapse">
                                     <thead class="sticky top-0 z-10">
                                         <tr>
@@ -1453,13 +1453,6 @@
                                 </div>
                             </div>
                         </div>
-                    </div>
-                </div>
-
-                <!-- BOTTOM FOOTER BAR (clean, without customer info row) -->
-                <div class="bg-[#0e1020] border-t border-[#282d52] px-3 py-1.5 flex flex-wrap items-center justify-end gap-2 text-[11px]">
-                    <div class="px-2.5 py-0.5 rounded-md bg-indigo-950/90 border border-indigo-500/50 text-indigo-200 font-bold text-[10px]">
-                        Giới hạn riêng: 1-100 video/ngày/kênh
                     </div>
                 </div>
             </div>
@@ -3760,6 +3753,1048 @@
         }
     }
 
+    const removePvSubModal = () => byId('tfPvSubModal')?.remove();
+    const openPvSubModal = (titleHtml, bodyHtml) => {
+        removePvSubModal();
+        const ov = document.createElement('div');
+        ov.id = 'tfPvSubModal';
+        ov.className = 'fixed inset-0 z-[142] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4';
+        ov.innerHTML = `
+            <div class="w-full max-w-[340px] rounded-2xl border border-indigo-400/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="text-sm font-black text-white truncate">${titleHtml}</div>
+                    <button type="button" id="tfPvSubClose" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-rose-600 text-white font-bold text-xs flex items-center justify-center cursor-pointer">×</button>
+                </div>
+                ${bodyHtml}
+            </div>`;
+        ov.addEventListener('pointerdown', (ev) => { if (ev.target === ov) removePvSubModal(); });
+        document.body.appendChild(ov);
+        byId('tfPvSubClose').onclick = removePvSubModal;
+        return ov;
+    };
+
+    const _loadMinPayoutMap = () => {
+        try { return JSON.parse(localStorage.getItem('tf_min_payout_map') || '{}') || {}; } catch (_) { return {}; }
+    };
+    const _fmtMinPayout = (val, cc = '') => {
+        const n = Number(val);
+        if (!Number.isFinite(n) || n <= 0) return '$10.00';
+        return String(cc || '').toUpperCase().startsWith('JP') ? `¥${Math.round(n)}` : `$${n.toFixed(2)}`;
+    };
+    const _getMinPayoutVal = (cid) => {
+        const mp = _loadMinPayoutMap();
+        const v = mp[cid];
+        return (Number.isFinite(Number(v)) && Number(v) > 0) ? Number(v) : null;
+    };
+    const _saveMinPayoutVal = (cid, val, cc = '') => {
+        const mp = _loadMinPayoutMap();
+        mp[cid] = Number(val);
+        try { localStorage.setItem('tf_min_payout_map', JSON.stringify(mp)); } catch (_) {}
+        const formatted = _fmtMinPayout(val, cc);
+        const stEl = byId('tfStudioMinPayoutVal');
+        if (stEl) stEl.textContent = formatted;
+        const txEl = byId('tfTxMinPayoutVal');
+        if (txEl) txEl.textContent = formatted;
+    };
+    const openChannelSetPayoutDialog = (channel, stacked = false) => {
+        const handleClean = String(channel?.username || '').replace(/^@+/, '');
+        const handleText = handleClean ? `@${handleClean}` : '—';
+        const acctCc = String(channel?.monetize?.country || channel?.country || '').trim().toUpperCase();
+        const curSaved = _getMinPayoutVal(channel.id);
+        const initVal = curSaved || 1;
+        const bodyHtml = `<div class="text-[11px] font-bold text-amber-300">User: ${esc(handleText)}</div>
+            <div class="text-[11px] text-slate-300 leading-relaxed">Số tiền tối thiểu TikTok mới chuyển payout (USD cho US/FR/EU, JPY cho JP…).</div>
+            <input id="tfPvSubPayInput" type="number" min="1" step="1" value="${initVal}" class="w-full rounded-lg bg-[#0d1323] border border-emerald-400/50 px-3 py-2 text-sm text-white font-mono font-bold text-center outline-none focus:border-emerald-300" />
+            <div id="tfPvSubPayMsg" class="text-[11px] font-bold min-h-[14px]"></div>
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" id="tfPvSubPayCancel" class="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold cursor-pointer">Huỷ</button>
+                <button type="button" id="tfPvSubPaySave" class="h-8 px-4 rounded-lg bg-gradient-to-br from-[#059669] to-[#047857] hover:brightness-115 text-white font-extrabold cursor-pointer">Đặt</button>
+            </div>`;
+        let closeThis = removePvSubModal;
+        if (stacked) {
+            byId('tfPvStackedPayModal')?.remove();
+            const ov2 = document.createElement('div');
+            ov2.id = 'tfPvStackedPayModal';
+            ov2.className = 'fixed inset-0 z-[144] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3';
+            ov2.innerHTML = `<div class="w-full max-w-[340px] rounded-2xl border border-emerald-400/50 bg-[#12182b] shadow-2xl overflow-hidden text-xs text-slate-100">
+                <div class="px-4 py-2.5 border-b border-slate-700/80 flex items-center justify-between gap-2 bg-[#161f37]">
+                    <div class="font-extrabold text-white text-[13px]">💵 Set Payout · Mức rút tối thiểu</div>
+                    <button type="button" id="tfPvStackedPayX" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-rose-600 text-slate-200 font-bold flex items-center justify-center cursor-pointer">×</button>
+                </div>
+                <div class="p-4 space-y-3">${bodyHtml}</div>
+            </div>`;
+            document.body.appendChild(ov2);
+            closeThis = () => ov2.remove();
+            byId('tfPvStackedPayX').onclick = closeThis;
+        } else {
+            openPvSubModal(`💵 Set Payout · Mức rút tối thiểu`, bodyHtml);
+        }
+        const inp = byId('tfPvSubPayInput');
+        const saveBtn = byId('tfPvSubPaySave');
+        const msgEl = byId('tfPvSubPayMsg');
+        byId('tfPvSubPayCancel').onclick = closeThis;
+        saveBtn.onclick = async () => {
+            const val = Number(inp.value || 1);
+            if (!Number.isFinite(val) || val < 1) return;
+            saveBtn.disabled = true;
+            msgEl.className = 'text-[11px] font-bold text-cyan-300';
+            msgEl.textContent = 'Đang cập nhật…';
+            try {
+                const sr = await apiCmd('utility_action', { kind: 'payout_threshold', channel_id: channel.id, threshold_val: val }, 30);
+                const ok = Boolean(sr?.result?.success);
+                msgEl.className = 'text-[11px] font-bold ' + (ok ? 'text-emerald-300' : 'text-rose-400');
+                msgEl.textContent = ok ? `✅ Đã đặt mức payout tối thiểu = ${_fmtMinPayout(val, acctCc)}!` : `❌ ${sr?.result?.error || sr?.result?.message || 'Thất bại'}`;
+                if (ok) {
+                    _saveMinPayoutVal(channel.id, val, acctCc);
+                    toast(`Đã đặt Payout tối thiểu = ${_fmtMinPayout(val, acctCc)}`, 'success');
+                    setTimeout(closeThis, 600);
+                }
+            } catch (err) {
+                msgEl.className = 'text-[11px] font-bold text-rose-400';
+                msgEl.textContent = `❌ ${err.message}`;
+            } finally {
+                saveBtn.disabled = false;
+            }
+        };
+    };
+
+    function openChannelManualUploadModal(channel, opts = {}) {
+        const handleClean = String(channel?.username || '').replace(/^@+/, '');
+        const handleText = handleClean ? `@${handleClean}` : '—';
+        const snap = latestState?.snapshot;
+        const liveChannel = snap?.channels?.find(row => String(row.id) === String(channel.id)) || channel;
+        const assignedProxy = snap?.proxies?.find(proxy => liveChannel.proxy_id && String(proxy.id) === String(liveChannel.proxy_id));
+        const piaRegRaw = String(liveChannel.effective_pia_region || liveChannel.pia_region || '').trim();
+        const hasOwnProxy = Boolean(String(liveChannel.proxy || '').trim());
+        const useRotatingProxy = Boolean(snap?.run_settings?.rotating_proxy_enabled);
+        const ccGuess = String(
+            assignedProxy?.country || liveChannel.upload_proxy_country || liveChannel.monetize?.country
+            || (piaRegRaw && piaRegRaw !== 'none' ? piaRegRaw.split('-')[0] : '')
+            || 'US'
+        ).trim().toUpperCase().replace(/^UK$/, 'GB');
+        const serverPrefix = hasOwnProxy ? 'Proxy:' : (useRotatingProxy ? 'Proxy Xoay:' : 'PIA Server:');
+        const piaLabel = hasOwnProxy
+            ? `Proxy riêng (${String(liveChannel.proxy).split('@').pop()})`
+            : (useRotatingProxy
+                ? `DataImpulse (${ccGuess} · 0s xoay IP)`
+                : (piaRegRaw && piaRegRaw !== 'none' ? piaRegRaw : 'Mạng trực tiếp (chưa chọn PIA)'));
+        let selectedFile = null;
+        let objUrl = '';
+        let coverTsp = 0.0;
+        let visMode = 'public';
+        let uploading = false;
+
+        const ov = openPvSubModal(
+            `<span class="inline-flex items-center gap-1.5">⬆️ Đăng Video · <span class="text-sky-300">${esc(handleText)}</span></span>`,
+            `<div class="space-y-2.5">
+                <!-- Thanh trạng thái Server PIA / Proxy Xoay + Bypass Host CDN -->
+                <div class="rounded-xl bg-[#0d1426]/90 border border-slate-700/80 px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-[10.5px]">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                        <span class="text-slate-400 font-bold">${esc(serverPrefix)}</span>
+                        <span id="tfManUpPiaLbl" class="font-extrabold text-cyan-300 truncate">${esc(piaLabel)}</span>
+                    </div>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                        <input type="checkbox" id="tfManUpBypassChk" class="accent-emerald-500" checked />
+                        <span id="tfManUpBypassTxt" class="font-extrabold text-emerald-300">Bypass CDN: Có</span>
+                    </label>
+                </div>
+
+                <!-- Bước 1: Chọn / Kéo thả file video -->
+                <div id="tfManUpDropZone" class="rounded-2xl border-2 border-dashed border-sky-400/50 hover:border-cyan-300 bg-[#0d1426]/70 p-7 text-center space-y-2 cursor-pointer transition">
+                    <input type="file" id="tfManUpFileInput" accept="video/*" class="hidden" />
+                    <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-sky-500/20 to-rose-500/20 border border-white/15 flex items-center justify-center text-2xl">🎬</div>
+                    <div class="text-xs font-extrabold text-white">Kéo thả video vào đây hoặc bấm để chọn file</div>
+                    <div class="text-[10.5px] text-slate-400">Hỗ trợ MP4 / MOV · Đẩy thẳng qua ${currentUploadMode(latestState?.snapshot, channel.group_id) === 'web' ? 'Web API (PC)' : 'Mobile API'}</div>
+                </div>
+                <div id="tfManUpLastDone" class="hidden rounded-xl bg-emerald-950/50 border border-emerald-500/40 px-3 py-2 text-[11px] font-bold text-emerald-300 leading-relaxed"></div>
+
+                <!-- Bước 2: Giao diện Upload giống TikTok -->
+                <div id="tfManUpEditor" class="hidden space-y-2.5">
+                    <div class="grid grid-cols-[1fr_118px] gap-2.5 items-start">
+                        <div class="space-y-1.5">
+                            <textarea id="tfManUpCaption" rows="5" placeholder="Nhập mô tả & #hashtag..." class="w-full rounded-xl bg-[#0b1120] border border-slate-700/80 focus:border-sky-400 p-2.5 text-xs text-white placeholder-slate-400 outline-none resize-none leading-relaxed"></textarea>
+                            <div class="flex items-center justify-between gap-1.5">
+                                <div class="flex items-center gap-1">
+                                    <button type="button" id="tfManUpAddHash" class="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-[10.5px] font-bold text-slate-200 cursor-pointer"># Hashtags</button>
+                                    <button type="button" id="tfManUpChangeFile" class="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-[10.5px] font-bold text-sky-300 cursor-pointer">Đổi video</button>
+                                </div>
+                                <span id="tfManUpFileMeta" class="text-[10px] text-slate-400 font-mono truncate"></span>
+                            </div>
+                        </div>
+                        <div class="space-y-1">
+                            <div class="relative aspect-[9/16] w-full rounded-xl overflow-hidden bg-black border border-slate-600/80 shadow">
+                                <video id="tfManUpVideo" muted playsinline preload="metadata" class="w-full h-full object-cover"></video>
+                                <div class="absolute inset-x-0 bottom-0 bg-black/70 text-center py-0.5 text-[9.5px] font-bold text-white">Chọn Cover (<span id="tfManUpCoverSec">0.0s</span>)</div>
+                            </div>
+                            <input type="range" id="tfManUpCoverSlider" min="0" max="10" step="0.1" value="0" class="w-full accent-sky-400 cursor-pointer h-1.5" />
+                        </div>
+                    </div>
+
+                    <!-- Quyền xem -->
+                    <div class="flex items-center justify-between gap-2 rounded-xl bg-[#0d1426]/80 border border-slate-700/70 px-2.5 py-2">
+                        <span class="text-[11px] font-bold text-slate-300">Ai có thể xem:</span>
+                        <div class="flex items-center gap-1">
+                            <button type="button" data-tf-man-vis="public" class="px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold cursor-pointer transition bg-sky-600 text-white border border-sky-300/70">Công khai</button>
+                            <button type="button" data-tf-man-vis="friends" class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Bạn bè</button>
+                            <button type="button" data-tf-man-vis="private" class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Chỉ mình tôi</button>
+                        </div>
+                    </div>
+
+                    <!-- Tiến độ upload -->
+                    <div id="tfManUpProgressWrap" class="hidden space-y-1">
+                        <div class="flex items-center justify-between text-[10.5px] font-bold">
+                            <span id="tfManUpProgressMsg" class="text-cyan-300">Đang chuẩn bị…</span>
+                            <span id="tfManUpProgressPct" class="text-white font-mono">0%</span>
+                        </div>
+                        <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                            <div id="tfManUpProgressBar" class="h-full bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400 transition-all duration-200" style="width:0%"></div>
+                        </div>
+                    </div>
+
+                    <div id="tfManUpResultMsg" class="text-[11px] font-bold min-h-[14px]"></div>
+
+                    <!-- Nút Post kiểu TikTok -->
+                    <button type="button" id="tfManUpPostBtn" class="w-full h-10 rounded-xl bg-gradient-to-r from-[#fe2c55] to-[#e11d48] hover:brightness-115 hover:scale-[1.01] active:scale-[0.99] border border-rose-300/60 hover:border-white text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg shadow-rose-500/30 transition-all duration-150 cursor-pointer">
+                        <i class="fa-solid fa-arrow-up-from-bracket"></i><span>Post</span>
+                    </button>
+                </div>
+            </div>`
+        );
+        const box = ov.firstElementChild;
+        if (box) { box.classList.remove('max-w-[340px]'); box.classList.add('max-w-[470px]'); }
+        const closeBtn = byId('tfPvSubClose');
+        const cleanupUrl = () => { if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = ''; } };
+        if (closeBtn) {
+            const origClose = closeBtn.onclick;
+            closeBtn.onclick = () => { cleanupUrl(); if (origClose) origClose(); };
+        }
+
+        const bypassChk = byId('tfManUpBypassChk');
+        const bypassTxt = byId('tfManUpBypassTxt');
+        if (bypassChk && bypassTxt) {
+            bypassChk.onchange = () => {
+                bypassTxt.textContent = bypassChk.checked ? 'Bypass CDN: Có' : 'Bypass CDN: Không';
+                bypassTxt.className = bypassChk.checked ? 'font-extrabold text-emerald-300' : 'font-extrabold text-amber-300';
+            };
+        }
+
+        const dropZone = byId('tfManUpDropZone');
+        const fileInp = byId('tfManUpFileInput');
+        const editor = byId('tfManUpEditor');
+        const vidEl = byId('tfManUpVideo');
+        const slider = byId('tfManUpCoverSlider');
+        const secSpan = byId('tfManUpCoverSec');
+        const capEl = byId('tfManUpCaption');
+        const metaEl = byId('tfManUpFileMeta');
+
+        const acceptFile = (file) => {
+            if (!file) return;
+            selectedFile = file;
+            cleanupUrl();
+            objUrl = URL.createObjectURL(file);
+            if (vidEl) {
+                vidEl.src = objUrl;
+                vidEl.onloadedmetadata = () => {
+                    const dur = Math.max(0.1, Number(vidEl.duration || 1));
+                    if (slider) {
+                        slider.max = dur.toFixed(1);
+                        slider.value = '0';
+                    }
+                    coverTsp = 0;
+                    if (secSpan) secSpan.textContent = '0.0s';
+                    vidEl.currentTime = 0.05;
+                };
+            }
+            if (metaEl) metaEl.textContent = `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+            if (byId('tfManUpLastDone')) byId('tfManUpLastDone').classList.add('hidden');
+            if (byId('tfManUpProgressWrap')) byId('tfManUpProgressWrap').classList.add('hidden');
+            if (byId('tfManUpResultMsg')) byId('tfManUpResultMsg').innerHTML = '';
+            if (dropZone) dropZone.classList.add('hidden');
+            if (editor) editor.classList.remove('hidden');
+        };
+
+        if (dropZone && fileInp) {
+            dropZone.onclick = () => fileInp.click();
+            dropZone.ondragover = (e) => { e.preventDefault(); dropZone.classList.add('border-cyan-300', 'bg-sky-950/30'); };
+            dropZone.ondragleave = () => { dropZone.classList.remove('border-cyan-300', 'bg-sky-950/30'); };
+            dropZone.ondrop = (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('border-cyan-300', 'bg-sky-950/30');
+                const f = e.dataTransfer?.files?.[0];
+                if (f) acceptFile(f);
+            };
+            fileInp.onchange = () => {
+                const f = fileInp.files?.[0];
+                if (f) acceptFile(f);
+            };
+        }
+        byId('tfManUpChangeFile')?.addEventListener('click', () => fileInp?.click());
+        byId('tfManUpAddHash')?.addEventListener('click', () => {
+            if (!capEl) return;
+            const cur = capEl.value;
+            capEl.value = cur + (cur && !cur.endsWith(' ') ? ' #' : '#');
+            capEl.focus();
+        });
+        if (slider && vidEl) {
+            slider.oninput = () => {
+                coverTsp = Number(slider.value || 0);
+                if (secSpan) secSpan.textContent = `${coverTsp.toFixed(1)}s`;
+                try { vidEl.currentTime = Math.max(0.01, coverTsp); } catch (_) {}
+            };
+        }
+        ov.querySelectorAll('[data-tf-man-vis]').forEach((b) => {
+            b.onclick = () => {
+                visMode = b.dataset.tfManVis;
+                ov.querySelectorAll('[data-tf-man-vis]').forEach((x) => {
+                    const act = x.dataset.tfManVis === visMode;
+                    x.className = act
+                        ? 'px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold cursor-pointer transition bg-sky-600 text-white border border-sky-300/70'
+                        : 'px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700';
+                });
+            };
+        });
+
+        const postBtn = byId('tfManUpPostBtn');
+        const pWrap = byId('tfManUpProgressWrap');
+        const pMsg = byId('tfManUpProgressMsg');
+        const pPct = byId('tfManUpProgressPct');
+        const pBar = byId('tfManUpProgressBar');
+        const rMsg = byId('tfManUpResultMsg');
+        if (postBtn) postBtn.onclick = async () => {
+            if (uploading || !selectedFile) return;
+            uploading = true;
+            postBtn.disabled = true;
+            postBtn.classList.add('opacity-60', 'cursor-not-allowed');
+            if (pWrap) pWrap.classList.remove('hidden');
+            if (rMsg) rMsg.textContent = '';
+            const setProg = (pct, txt) => {
+                if (pPct) pPct.textContent = `${Math.round(pct)}%`;
+                if (pBar) pBar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+                if (pMsg) pMsg.textContent = txt;
+            };
+            try {
+                setProg(15, 'Đang nạp file video vào máy local (127.0.0.1)…');
+                let staged = null;
+                try {
+                    const localResp = await fetch('http://127.0.0.1:19988/api/stage-upload-file', {
+                        method: 'POST',
+                        headers: { 'X-Filename': encodeURIComponent(selectedFile.name || 'video.mp4') },
+                        body: selectedFile,
+                    });
+                    staged = await localResp.json();
+                    if (!localResp.ok || !staged?.ok || !staged?.path) staged = null;
+                } catch (_) {
+                    staged = null;
+                }
+                if (!staged) {
+                    const stageResp = await fetch('/api/tf/stage-upload-file', {
+                        method: 'POST',
+                        headers: { 'X-Filename': encodeURIComponent(selectedFile.name || 'video.mp4') },
+                        body: selectedFile,
+                    });
+                    staged = await stageResp.json();
+                    if (!stageResp.ok || !staged?.ok || !staged?.path) {
+                        throw new Error(staged?.error || 'Không nạp được file video.');
+                    }
+                }
+                const bypassOn = Boolean(bypassChk?.checked ?? true);
+                setProg(18, `Đang kết nối PIA (${piaLabel})…`);
+                const startRes = await apiCmd('utility_action', {
+                    kind: 'manual_mobile_upload',
+                    channel_id: channel.id,
+                    video_path: staged.path,
+                    caption: capEl?.value.trim() || '',
+                    visibility: visMode,
+                    cover_tsp: coverTsp,
+                    bypass_cdn: bypassOn,
+                }, 30);
+                const jobId = startRes?.job_id;
+                let upRes = startRes;
+                if (jobId) {
+                    const pollStart = Date.now();
+                    while (Date.now() - pollStart < 360000) {
+                        await new Promise((res) => setTimeout(res, 300));
+                        let st = null;
+                        try {
+                            const lr = await fetch(`http://127.0.0.1:19988/api/manual-upload-status?job_id=${encodeURIComponent(jobId)}`);
+                            if (lr.ok) st = await lr.json();
+                        } catch (_) {}
+                        if (!st) {
+                            try {
+                                st = await apiCmd('utility_action', { kind: 'manual_mobile_upload_status', channel_id: channel.id, job_id: jobId }, 15);
+                            } catch (_) {}
+                        }
+                        if (!st) continue;
+                        if (typeof st.pct === 'number' || st.message) {
+                            setProg(Number(st.pct || 0), String(st.message || 'Đang upload…'));
+                        }
+                        if (st.vpn_ip && byId('tfManUpPiaLbl')) {
+                            byId('tfManUpPiaLbl').textContent = `${st.vpn_region || piaLabel} · IP: ${st.vpn_ip}`;
+                        }
+                        if (st.state === 'done') {
+                            upRes = st;
+                            break;
+                        }
+                        if (st.state === 'error') {
+                            throw new Error(st.error || 'Upload thất bại');
+                        }
+                    }
+                }
+                setProg(100, 'Đăng bài thành công!');
+                const ipPart = upRes?.vpn_ip ? `IP: ${upRes.vpn_ip}` : 'IP: Trực tiếp';
+                const bypPart = upRes?.cdn_bypassed ? 'Bypass CDN: Có' : 'Bypass CDN: Không';
+                const doneHtml = `<div>✅ Đã đăng thành công! ID: <span class="font-mono text-white">${esc(upRes?.aweme_id || 'OK')}</span></div><div class="text-[10.5px] text-cyan-300 mt-0.5">${esc(ipPart)} · ${esc(bypPart)}</div>`;
+                if (rMsg) {
+                    rMsg.className = 'text-[11px] font-extrabold text-emerald-300 leading-relaxed';
+                    rMsg.innerHTML = doneHtml;
+                }
+                toast(`Đăng video thành công lên ${handleText}!`, 'success');
+                // Làm mới ngầm lưới video phía sau (không xóa trống bảng), sau đó reset bảng Đăng Video về màn kéo thả sạch để đăng tiếp!
+                if (typeof opts.onUploaded === 'function') opts.onUploaded();
+                setTimeout(() => {
+                    if (!byId('tfManUpDropZone')) return;
+                    cleanupUrl();
+                    selectedFile = null;
+                    coverTsp = 0;
+                    if (fileInp) fileInp.value = '';
+                    if (capEl) capEl.value = '';
+                    if (vidEl) vidEl.removeAttribute('src');
+                    if (editor) editor.classList.add('hidden');
+                    if (dropZone) dropZone.classList.remove('hidden');
+                    const lastDone = byId('tfManUpLastDone');
+                    if (lastDone) {
+                        lastDone.innerHTML = doneHtml;
+                        lastDone.classList.remove('hidden');
+                    }
+                }, 900);
+            } catch (err) {
+                setProg(0, 'Upload thất bại');
+                if (rMsg) {
+                    rMsg.className = 'text-[11px] font-extrabold text-rose-400';
+                    rMsg.textContent = `❌ ${err.message}`;
+                }
+                toast(err.message, 'error');
+            } finally {
+                uploading = false;
+                postBtn.disabled = false;
+                postBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+            }
+        };
+    }
+
+    function openChannelTikTokStudioModal(channel, opts = {}) {
+        const handleClean = String(channel?.username || '').replace(/^@+/, '');
+        const handleText = handleClean ? `@${handleClean}` : '—';
+        const acctCc = String(channel?.monetize?.country || channel?.country || '').trim().toUpperCase();
+        const getStudioItems = () => (typeof opts.getItems === 'function' ? opts.getItems() : (opts.items || []));
+        const getStudioCoverCache = () => (typeof opts.getCoverCache === 'function' ? opts.getCoverCache() : (opts.coverCache || new Map()));
+        const sc = buildStatsCells(channel);
+        const liveSt = channel.stats || {};
+        const stState = {
+            tab: 'overview',
+            days: 7,
+            ovMetric: 'post_views',
+            vwMetric: 'total_viewers',
+            flMetric: 'total_followers',
+            vwDemo: 'gender',
+            flDemo: 'gender',
+            data: null,
+            loading: false,
+        };
+        window._tfStudioCache = window._tfStudioCache || {};
+
+        const fmtCompact = (n) => {
+            const v = Number(n || 0);
+            const abs = Math.abs(v);
+            if (abs >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+            if (abs >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+            return fmtNum(v);
+        };
+        const fmtDeltaBadge = (m) => {
+            if (!m || m.pct === null || m.pct === undefined) {
+                return `<div class="text-[10px] text-slate-400 mt-0.5">Kỳ này</div>`;
+            }
+            const up = m.delta >= 0;
+            const sign = up ? '+' : '';
+            const cls = up ? 'text-sky-400' : 'text-rose-400';
+            const icon = up ? '⬆' : '⬇';
+            return `<div class="text-[10px] font-bold ${cls} mt-0.5 truncate">${icon} ${sign}${fmtCompact(m.delta)} (${sign}${m.pct}%)</div>`;
+        };
+        const relTimeVi = (ts) => {
+            if (!ts) return '';
+            const sec = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts));
+            if (sec < 3600) return `${Math.max(1, Math.floor(sec / 60))} phút trước`;
+            if (sec < 86400) return `${Math.floor(sec / 3600)} giờ trước`;
+            const d = Math.floor(sec / 86400);
+            if (d < 7) return `${d} ngày trước`;
+            if (d < 30) return `${Math.floor(d / 7)} tuần trước`;
+            if (d < 365) return `${Math.floor(d / 30)} tháng trước`;
+            return `${Math.floor(d / 365)} năm trước`;
+        };
+        const renderLineChart = (series, accent = '#38bdf8', chartId = 'tfStudioChart') => {
+            const pts = Array.isArray(series) ? series : [];
+            if (!pts.length) {
+                return `<div class="h-36 rounded-xl bg-[#0b1222] border border-slate-700/60 flex items-center justify-center text-xs text-slate-500">Chưa có dữ liệu biểu đồ cho mốc này</div>`;
+            }
+            const W = 450, H = 132, padL = 10, padR = 44, padT = 12, padB = 22;
+            const plotW = W - padL - padR;
+            const plotH = H - padT - padB;
+            const vals = pts.map((p) => Number(p.value || 0));
+            const maxV = Math.max(1, ...vals);
+            const minV = Math.min(0, ...vals);
+            const span = Math.max(1, maxV - minV);
+            const coords = pts.map((p, i) => {
+                const x = padL + (pts.length === 1 ? plotW / 2 : (i / (pts.length - 1)) * plotW);
+                const y = padT + plotH - ((Number(p.value || 0) - minV) / span) * plotH;
+                return { x, y, ...p };
+            });
+            const lineD = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+            const areaD = `${lineD} L${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+            const yTicks = [1, 0.66, 0.33, 0].map((f) => {
+                const val = minV + span * f;
+                const y = padT + plotH * (1 - f);
+                return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(148,163,184,0.16)" stroke-dasharray="3 3"/>
+                        <text x="${W - padR + 5}" y="${(y + 3).toFixed(1)}" fill="#94a3b8" font-size="9" font-family="monospace">${esc(fmtCompact(Math.round(val)))}</text>`;
+            }).join('');
+            const showDots = coords.length <= 31;
+            const dots = coords.map((c, idx) => `
+                ${showDots ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.8" fill="#0d1426" stroke="${accent}" stroke-width="1.8" class="pointer-events-none"/>` : ''}
+                <rect x="${(c.x - Math.max(4, plotW / Math.max(1, coords.length) / 2)).toFixed(1)}" y="${padT}" width="${Math.max(8, plotW / Math.max(1, coords.length)).toFixed(1)}" height="${plotH}" fill="transparent"
+                    data-st-pt="${idx}" data-st-lbl="${esc(c.label || c.date)}" data-st-val="${esc(fmtNum(c.value))}" data-st-cx="${c.x.toFixed(1)}" data-st-cy="${c.y.toFixed(1)}" class="cursor-crosshair"/>
+            `).join('');
+            const firstLbl = pts[0]?.label || pts[0]?.date || '';
+            const midLbl = pts.length > 4 ? (pts[Math.floor(pts.length / 2)]?.label || '') : '';
+            const lastLbl = pts[pts.length - 1]?.label || pts[pts.length - 1]?.date || '';
+            return `
+                <div class="relative rounded-xl bg-[#0b1222] border border-slate-700/70 p-2 select-none" data-st-chart="${chartId}">
+                    <div class="hidden absolute z-20 pointer-events-none px-2 py-1 rounded-lg bg-slate-900/95 border border-sky-400/60 text-[10.5px] font-bold text-white shadow-lg whitespace-nowrap" data-st-tip></div>
+                    <svg viewBox="0 0 ${W} ${H}" class="w-full h-36 overflow-visible">
+                        <defs>
+                            <linearGradient id="${chartId}Grad" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="${accent}" stop-opacity="0.34"/>
+                                <stop offset="100%" stop-color="${accent}" stop-opacity="0.02"/>
+                            </linearGradient>
+                        </defs>
+                        ${yTicks}
+                        <path d="${areaD}" fill="url(#${chartId}Grad)"/>
+                        <path d="${lineD}" fill="none" stroke="${accent}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+                        <circle data-st-hi cx="-99" cy="-99" r="4.2" fill="${accent}" stroke="#ffffff" stroke-width="1.8" class="hidden pointer-events-none"/>
+                        ${dots}
+                        <text x="${padL}" y="${H - 4}" fill="#94a3b8" font-size="9">${esc(firstLbl)}</text>
+                        ${midLbl ? `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#64748b" font-size="9">${esc(midLbl)}</text>` : ''}
+                        <text x="${W - padR}" y="${H - 4}" text-anchor="end" fill="#94a3b8" font-size="9">${esc(lastLbl)}</text>
+                    </svg>
+                </div>`;
+        };
+        const wireChartHover = (root) => {
+            root.querySelectorAll('[data-st-chart]').forEach((wrap) => {
+                const tip = wrap.querySelector('[data-st-tip]');
+                const hi = wrap.querySelector('[data-st-hi]');
+                wrap.querySelectorAll('[data-st-pt]').forEach((el) => {
+                    el.onmouseenter = (ev) => {
+                        if (tip) {
+                            tip.innerHTML = `<span class="text-slate-300">${el.dataset.stLbl}:</span> <span class="text-sky-300 font-mono">${el.dataset.stVal}</span>`;
+                            tip.classList.remove('hidden');
+                            const r = wrap.getBoundingClientRect();
+                            const left = Math.min(Math.max(8, ev.clientX - r.left - 45), r.width - 135);
+                            tip.style.left = `${left}px`;
+                            tip.style.top = '6px';
+                        }
+                        if (hi) {
+                            hi.setAttribute('cx', el.dataset.stCx);
+                            hi.setAttribute('cy', el.dataset.stCy);
+                            hi.classList.remove('hidden');
+                        }
+                    };
+                    el.onmouseleave = () => {
+                        if (tip) tip.classList.add('hidden');
+                        if (hi) hi.classList.add('hidden');
+                    };
+                });
+            });
+        };
+        const renderDemographics = (sectionTitle, kindPrefix, activeKey, demoData) => {
+            const pills = [
+                { k: 'gender', t: 'Giới tính' },
+                { k: 'age', t: 'Tuổi' },
+                { k: 'regions', t: 'Vị trí' },
+            ].map((p) => `<button type="button" data-st-demo="${kindPrefix}:${p.k}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg active:scale-95 transition-all duration-150 ${activeKey === p.k ? 'bg-sky-600 text-white border-sky-300/70 shadow-sm' : 'bg-slate-800 text-slate-300 border-slate-600/70 hover:bg-slate-700'}">${p.t}</button>`).join('');
+            const rows = Array.isArray(demoData?.[activeKey]) ? demoData[activeKey] : [];
+            const body = rows.length ? rows.map((r, i) => {
+                const barColors = ['from-sky-500 to-cyan-400', 'from-rose-500 to-pink-400', 'from-violet-500 to-purple-400', 'from-emerald-500 to-teal-400', 'from-amber-500 to-orange-400'];
+                const barCls = barColors[i % barColors.length];
+                const lblHtml = activeKey === 'regions'
+                    ? `<span class="inline-flex items-center gap-1.5 font-bold text-slate-100">${regionFlagImg(r.code, 'w-4 h-3', '')}<span>${esc(r.code)}</span></span>`
+                    : `<span class="font-bold text-slate-100">${esc(r.label)}</span>`;
+                return `<div class="space-y-1">
+                    <div class="flex items-center justify-between text-[11px]">${lblHtml}<span class="font-mono font-bold text-sky-300">${Number(r.pct || 0).toFixed(1)}%</span></div>
+                    <div class="h-2 rounded-full bg-slate-800 overflow-hidden"><div class="h-full rounded-full bg-gradient-to-r ${barCls}" style="width:${Math.min(100, Math.max(2, Number(r.pct || 0)))}%"></div></div>
+                </div>`;
+            }).join('') : `<div class="text-center text-xs text-slate-500 py-4">Chưa đủ dữ liệu chuyên sâu (TikTok yêu cầu ≥ 100 follower/người xem)</div>`;
+            return `<div class="rounded-xl bg-[#0e1629] border border-slate-700/70 p-3 space-y-2.5">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div class="text-xs font-extrabold text-white">${esc(sectionTitle)}</div>
+                    <div class="flex items-center gap-1.5">${pills}</div>
+                </div>
+                <div class="space-y-2">${body}</div>
+            </div>`;
+        };
+
+        const ov = openPvSubModal(
+            `<span class="inline-flex items-center gap-1.5">🎵 TikTok Studio · <span class="text-amber-300">${esc(handleText)}</span> ${acctCc && acctCc !== '—' ? regionFlagImg(acctCc, 'w-4 h-3', '') : ''}</span>`,
+            `<div class="space-y-2.5">
+                <!-- 8 ô trên cùng (tự tải mới & đồng bộ ngược ra card) -->
+                <div id="tfStudioTopCards" class="space-y-2.5"></div>
+                <!-- 4 Tab TikTok Studio -->
+                <div id="tfStudioTabs" class="flex items-center border-b border-slate-700/80 gap-1"></div>
+                <!-- 4 Mốc thời gian + khoảng ngày + refresh -->
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div id="tfStudioDays" class="flex items-center gap-1.5"></div>
+                    <div class="flex items-center gap-1.5">
+                        <span id="tfStudioRange" class="text-[10.5px] text-white font-bold"></span>
+                        <button type="button" id="tfStudioRefresh" title="Tải lại dữ liệu mới từ TikTok Studio" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg active:scale-95 text-slate-200 text-[11px] flex items-center justify-center cursor-pointer transition-all duration-150">🔄</button>
+                    </div>
+                </div>
+                <!-- Nội dung Tab -->
+                <div id="tfStudioBody" class="max-h-[56vh] overflow-y-auto pr-0.5 space-y-2.5"></div>
+            </div>`
+        );
+        const box = ov.firstElementChild;
+        if (box) { box.classList.remove('max-w-[340px]'); box.classList.add('max-w-[560px]'); }
+        ov.querySelectorAll('[title]').forEach((el) => el.removeAttribute('title'));
+        ov.querySelectorAll('button').forEach((b) => {
+            if (b.id === 'tfPvSubClose') return;
+            b.classList.add('border', 'hover:border-white', 'hover:brightness-125', 'hover:scale-105', 'hover:shadow-lg', 'active:scale-95', 'transition-all', 'duration-150');
+        });
+        const renderStudioTopCards = (freshCh, syncing = false) => {
+            const topWrap = byId('tfStudioTopCards');
+            if (!topWrap) return;
+            const scLive = buildStatsCells(freshCh);
+            const stLive = freshCh.stats || {};
+            const mcLive = freshCh.monetize || {};
+            const ccLive = String(mcLive.country || freshCh.country || acctCc || '').trim().toUpperCase();
+            const bktTxtLive = String(mcLive.bkt_status || '').trim();
+            const bktStLive = String(mcLive.bkt_state || '').trim() || (bktTxtLive ? 'warning' : 'unchecked');
+            const bktFirstLive = bktTxtLive.split('\n')[0].trim();
+            let bktPillLive = '';
+            if (bktStLive === 'ready') {
+                bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-emerald-500 to-green-600 border border-emerald-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Bật kiếm tiền')}</span>`;
+            } else if (bktStLive === 'ready_to_apply') {
+                bktPillLive = scLive.statusCellHtml;
+            } else if (bktStLive === 'apply_pending') {
+                bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 border border-sky-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Chờ duyệt BKT')}</span>`;
+            } else if (bktStLive === 'error') {
+                bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Tắt kiếm tiền')}</span>`;
+            } else {
+                bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Chưa bật kiếm tiền')}</span>`;
+            }
+            const violTxtLive = String(mcLive.violation_text || '').trim();
+            const hasViolFlagLive = Boolean(mcLive.has_violation);
+            const violMatchLive = violTxtLive.match(/\d+/);
+            const violCntLive = Math.max(Number(stLive.violations || 0), violMatchLive ? Number(violMatchLive[0]) : 0);
+            const hasStrikesLive = violCntLive > 0 || (hasViolFlagLive && violTxtLive && !/^0\b|không|^—$/i.test(violTxtLive));
+            const fypListSt = getStudioItems().filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished)));
+            const strikeHtmlSt = hasStrikesLive
+                ? `<button type="button" id="tfStudioStrikeBtn" class="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 text-white text-[9.5px] font-extrabold leading-tight cursor-pointer transition-all duration-150 whitespace-nowrap">⚠ ${esc(violCntLive > 0 ? `${violCntLive} gậy` : violTxtLive)}</button>`
+                : `<span class="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-emerald-600 to-teal-600 border border-emerald-300/60 text-white text-[9.5px] font-bold leading-tight whitespace-nowrap">✓ 0 gậy</span>`;
+            const fypHtmlSt = fypListSt.length
+                ? `<button type="button" id="tfStudioFypBtn" class="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-orange-500/40 active:scale-95 text-white text-[9.5px] font-extrabold leading-tight cursor-pointer transition-all duration-150 whitespace-nowrap">${fypListSt.length} mất FYP</button>`
+                : '';
+            const spinDot = syncing ? '<i class="fa-solid fa-spinner fa-spin text-[9px] text-sky-300 ml-1"></i>' : '';
+            topWrap.innerHTML = `
+                <div class="grid grid-cols-4 gap-1.5 text-center items-stretch">
+                    <div class="rounded-xl bg-[#0d1426]/85 border border-emerald-500/35 px-2 py-2 flex flex-col justify-center gap-1">
+                        <div class="text-[11px] text-emerald-300 font-extrabold leading-none truncate">Phần thưởng${spinDot}</div>
+                        <div class="text-[15px] font-black font-mono leading-tight ${scLive.earnedCls}">${esc(scLive.earnedText)}</div>
+                    </div>
+                    <div class="rounded-xl bg-[#0d1426]/85 border border-amber-500/35 px-2 py-2 flex flex-col justify-center gap-1">
+                        <div class="text-[11px] text-amber-300 font-extrabold leading-none truncate">Số dư${spinDot}</div>
+                        <div class="text-[15px] font-black font-mono leading-tight ${scLive.balCls}">${esc(scLive.balText)}</div>
+                    </div>
+                    <div class="rounded-xl bg-[#0d1426]/85 border border-cyan-500/35 px-1.5 py-1.5 flex flex-col items-center justify-center gap-0.5">
+                        <span class="text-[9.5px] font-extrabold text-cyan-300 leading-none">XMDT${spinDot}</span>
+                        <div class="text-[10px] leading-tight flex items-center justify-center">${scLive.xmdtHtml}</div>
+                    </div>
+                    <div class="rounded-xl bg-[#0d1426]/85 border border-sky-500/35 px-1.5 py-1.5 flex flex-col items-center justify-center gap-0.5">
+                        <span class="text-[9.5px] font-extrabold text-sky-300 leading-none">Paypal${spinDot}</span>
+                        <div class="text-[10px] leading-tight flex items-center justify-center">${scLive.paypalHtml}</div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-4 gap-1.5 text-center items-stretch">
+                    <div class="rounded-xl bg-[#0d1426]/85 border border-emerald-500/35 px-1.5 py-1.5 flex flex-col items-center justify-center gap-1">
+                        <div class="text-[9.5px] font-extrabold text-emerald-300 leading-none">Set Payout</div>
+                        <div id="tfStudioMinPayoutVal" class="text-[11.5px] font-black font-mono text-white leading-none">${esc(_fmtMinPayout(_getMinPayoutVal(freshCh.id) || 10, ccLive))}</div>
+                        <button type="button" id="tfStudioBtnSetPayout" class="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-emerald-500/40 active:scale-95 text-white text-[9.5px] font-extrabold leading-tight cursor-pointer transition-all duration-150">Đặt mức</button>
+                    </div>
+                    <div class="rounded-xl bg-[#0d1426]/85 border border-violet-500/35 px-1.5 py-2 flex flex-col items-center justify-center gap-1.5">
+                        <div class="text-[11px] font-extrabold text-violet-300 leading-none truncate max-w-full">Creator Rewards${spinDot}</div>
+                        <div class="text-[11px] leading-tight flex items-center justify-center">${bktPillLive}</div>
+                    </div>
+                    <div class="rounded-xl bg-[#0d1426]/85 border border-blue-500/35 px-1.5 py-2 flex flex-col items-center justify-center gap-1.5">
+                        <div class="text-[11px] font-extrabold text-blue-300 leading-none">Payout</div>
+                        <button type="button" id="tfStudioBtnPayoutHist" class="px-3 py-1 rounded-md bg-blue-600 hover:bg-blue-500 border border-sky-300/60 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-blue-500/40 active:scale-95 text-white text-[10.5px] font-extrabold leading-tight cursor-pointer transition-all duration-150">Lịch sử GD</button>
+                    </div>
+                    <div class="rounded-xl bg-[#0d1426]/85 border border-rose-500/35 px-1.5 py-1.5 flex flex-col items-center justify-center gap-1">
+                        <div class="text-[9.5px] font-extrabold text-rose-300 leading-none">Vi phạm${spinDot}</div>
+                        <div id="tfStudioViolWrap" class="flex items-center justify-center gap-1 flex-wrap">${strikeHtmlSt}${fypHtmlSt}</div>
+                    </div>
+                </div>`;
+            topWrap.querySelectorAll('[title]').forEach((el) => el.removeAttribute('title'));
+            topWrap.querySelectorAll('button').forEach((b) => {
+                b.classList.add('border', 'hover:border-white', 'hover:brightness-125', 'hover:scale-105', 'hover:shadow-lg', 'active:scale-95', 'transition-all', 'duration-150');
+            });
+            wireStatsActionButtons(topWrap);
+            const btnStSetPay = byId('tfStudioBtnSetPayout');
+            if (btnStSetPay) btnStSetPay.onclick = () => openChannelSetPayoutDialog(freshCh, true);
+            const btnStPayHist = byId('tfStudioBtnPayoutHist');
+            if (btnStPayHist) btnStPayHist.onclick = () => renderTransactionsModal(freshCh.id).catch((e) => toast(e.message, 'error'));
+            const stSb = byId('tfStudioStrikeBtn');
+            if (stSb) stSb.onclick = () => {
+                const strikeVids = getStudioItems().filter((v) => isActiveStrikeVideo(v));
+                if (typeof opts.onOpenStrikeList === 'function') {
+                    opts.onOpenStrikeList(freshCh, strikeVids, violCntLive);
+                } else {
+                    openChannelStrikeScannerModal(freshCh, Math.max(violCntLive, strikeVids.length));
+                }
+            };
+            const stFb = byId('tfStudioFypBtn');
+            if (stFb) stFb.onclick = () => {
+                if (typeof opts.onOpenFypList === 'function') {
+                    opts.onOpenFypList(freshCh, fypListSt);
+                }
+            };
+        };
+        renderStudioTopCards(channel, false);
+        window._tfStudioTopCache = window._tfStudioTopCache || {};
+        const refreshStudioTopCards = async (force = false) => {
+            const topCached = window._tfStudioTopCache[channel.id];
+            if (!force && topCached && (Date.now() - topCached.ts) < 60000) return;
+            renderStudioTopCards(channel, true);
+            try {
+                const [chkRes, txRes] = await Promise.all([
+                    apiCmd('direct_check', { mode: 'all', channel_ids: [channel.id], sync: true, silent: true }, 55).catch(() => null),
+                    apiCmd('utility_action', { kind: 'transactions', channel_id: channel.id }, 25).catch(() => null),
+                ]);
+                if (txRes?.data) {
+                    const mpVal = Number(txRes.data.min_payout_val);
+                    if (Number.isFinite(mpVal) && mpVal > 0) _saveMinPayoutVal(channel.id, mpVal);
+                    else if (txRes.data.min_payout) {
+                        const mParsed = Number(String(txRes.data.min_payout).replace(/[^\d.]/g, ''));
+                        if (Number.isFinite(mParsed) && mParsed > 0) _saveMinPayoutVal(channel.id, mParsed);
+                    }
+                }
+                const liveList = latestState?.snapshot?.channels || [];
+                const liveCh = liveList.find((x) => x.id === channel.id) || channel;
+                if (chkRes?.stats) {
+                    channel.stats = Object.assign({}, channel.stats || {}, chkRes.stats);
+                    if (liveCh !== channel) liveCh.stats = Object.assign({}, liveCh.stats || {}, chkRes.stats);
+                }
+                if (chkRes?.monetize) {
+                    channel.monetize = Object.assign({}, channel.monetize || {}, chkRes.monetize);
+                    if (liveCh !== channel) liveCh.monetize = Object.assign({}, liveCh.monetize || {}, chkRes.monetize);
+                }
+                if (chkRes?.stats || chkRes?.monetize || txRes?.data) {
+                    window._tfStudioTopCache[channel.id] = { ts: Date.now() };
+                }
+                renderStudioTopCards(channel, false);
+                const mobBal = document.querySelector(`[data-tf-mob-balance="${channel.id}"] span`);
+                if (mobBal) {
+                    const rawMobBal = String(channel.monetize?.balance_text || channel.stats?.balance_text || (channel.stats?.balance != null ? `$${Number(channel.stats.balance).toFixed(2)}` : '')).trim();
+                    mobBal.textContent = (!rawMobBal || ['—', '-', '–', 'Số dư'].includes(rawMobBal)) ? '$0.00' : rawMobBal;
+                }
+                const mobFl = document.querySelector(`[data-tf-mob-followers="${channel.id}"]`);
+                if (mobFl && channel.stats?.scanned) mobFl.textContent = fmtCompact(channel.stats.followers);
+                const mobLk = document.querySelector(`[data-tf-mob-likes="${channel.id}"]`);
+                if (mobLk && channel.stats?.scanned) mobLk.textContent = fmtCompact(channel.stats.total_likes);
+                if (chkRes?.stats?.income_30d_usd != null) {
+                    const mobInc = document.querySelector(`[data-tf-mob-income="${channel.id}"]`);
+                    if (mobInc) mobInc.textContent = `$${Number(chkRes.stats.income_30d_usd).toFixed(2)}`;
+                }
+                refreshState(false);
+            } catch (_) {
+                renderStudioTopCards(channel, false);
+            }
+        };
+
+        const renderStudio = () => {
+            const tabsEl = byId('tfStudioTabs');
+            const daysEl = byId('tfStudioDays');
+            const rangeEl = byId('tfStudioRange');
+            const bodyEl = byId('tfStudioBody');
+            if (!tabsEl || !daysEl || !bodyEl) return;
+
+            const tabDefs = [
+                { k: 'overview', t: 'Tổng quan' },
+                { k: 'content', t: 'Nội dung' },
+                { k: 'viewers', t: 'Người xem' },
+                { k: 'followers', t: 'Followers' },
+            ];
+            tabsEl.innerHTML = tabDefs.map((tb) => {
+                const active = stState.tab === tb.k;
+                return `<button type="button" data-st-tab="${tb.k}" class="flex-1 py-2 text-xs font-extrabold cursor-pointer transition border-b-2 ${active ? 'border-sky-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'}">${tb.t}</button>`;
+            }).join('');
+            tabsEl.querySelectorAll('[data-st-tab]').forEach((b) => {
+                b.onclick = () => { stState.tab = b.dataset.stTab; renderStudio(); };
+            });
+
+            daysEl.innerHTML = [7, 28, 60, 365].map((d) => {
+                const active = stState.days === d;
+                return `<button type="button" data-st-day="${d}" class="px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer border hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg active:scale-95 transition-all duration-150 ${active ? 'bg-white text-slate-950 border-white shadow-sm' : 'bg-slate-800 text-slate-300 border-slate-600/70 hover:bg-slate-700'}">${d} ngày</button>`;
+            }).join('');
+            daysEl.querySelectorAll('[data-st-day]').forEach((b) => {
+                b.onclick = () => {
+                    const nd = Number(b.dataset.stDay);
+                    if (nd !== stState.days) {
+                        stState.days = nd;
+                        loadStudioData(false);
+                    }
+                };
+            });
+
+            if (stState.loading) {
+                if (rangeEl) rangeEl.textContent = 'Đang tải...';
+                bodyEl.innerHTML = `<div class="py-12 text-center text-xs text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-1.5 text-sky-400"></i>Đang lấy số liệu TikTok Studio (${stState.days} ngày)...</div>`;
+                return;
+            }
+            if (!stState.data) {
+                if (rangeEl) rangeEl.textContent = 'Lỗi tải dữ liệu';
+                bodyEl.innerHTML = `<div class="py-10 text-center space-y-2">
+                    <div class="text-xs text-rose-400 font-bold">${esc(stState.error || 'Không tải được số liệu từ TikTok Studio.')}</div>
+                    <button type="button" id="tfStudioRetryBtn" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer">Thử tải lại</button>
+                </div>`;
+                const rBtn = byId('tfStudioRetryBtn');
+                if (rBtn) rBtn.onclick = () => loadStudioData(true);
+                return;
+            }
+
+            const d = stState.data;
+            if (rangeEl) rangeEl.textContent = d.date_range || '';
+
+            if (stState.tab === 'overview') {
+                bodyEl.classList.add('max-h-[56vh]', 'overflow-y-auto');
+                const ovD = d.overview || {};
+                const cards = [
+                    { k: 'post_views', title: 'Lượt xem bài đăng', val: fmtCompact(ovD.post_views?.total), m: ovD.post_views, accent: '#38bdf8' },
+                    {
+                        k: 'profile_views',
+                        title: ovD.profile_views?.has_data ? 'Lượt xem hồ sơ' : 'Tổng View kênh',
+                        val: ovD.profile_views?.has_data ? fmtCompact(ovD.profile_views?.total) : fmtCompact(liveSt.total_views),
+                        m: ovD.profile_views?.has_data ? ovD.profile_views : null,
+                        accent: '#818cf8',
+                    },
+                    { k: 'likes', title: 'Thích', val: fmtCompact(ovD.likes?.total), m: ovD.likes, accent: '#fb7185' },
+                    { k: 'comments', title: 'Bình luận', val: fmtCompact(ovD.comments?.total), m: ovD.comments, accent: '#34d399' },
+                    { k: 'shares', title: 'Chia sẻ', val: fmtCompact(ovD.shares?.total), m: ovD.shares, accent: '#c084fc' },
+                    { k: 'rewards', title: 'Phần thưởng ước tính', val: sc.earnedText, m: null, accent: '#fbbf24', noChart: true },
+                ];
+                const activeCard = cards.find((c) => c.k === stState.ovMetric && !c.noChart) || cards[0];
+                const cardsHtml = cards.map((c) => {
+                    const sel = activeCard.k === c.k;
+                    return `<div data-st-ov="${c.k}" class="rounded-xl p-2.5 text-left border transition ${c.noChart ? 'cursor-default' : 'cursor-pointer'} ${sel ? 'bg-[#13203b] border-sky-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
+                        <div class="text-[10.5px] font-bold text-slate-300 truncate">${esc(c.title)}</div>
+                        <div class="text-base font-black font-mono text-white mt-0.5">${esc(c.val)}</div>
+                        ${c.m ? fmtDeltaBadge(c.m) : `<div class="text-[10px] text-slate-400 mt-0.5">${c.k === 'rewards' ? 'Creator Rewards' : 'Toàn thời gian'}</div>`}
+                    </div>`;
+                }).join('');
+                const chartSeries = activeCard.m?.series || ovD.post_views?.series || [];
+                bodyEl.innerHTML = `
+                    <div class="grid grid-cols-2 gap-2">${cardsHtml}</div>
+                    <div class="text-[11px] font-bold text-slate-300 px-0.5">📈 Biểu đồ: <span class="text-sky-300">${esc(activeCard.title)}</span></div>
+                    ${renderLineChart(chartSeries, activeCard.accent, 'tfStOvChart')}
+                `;
+                bodyEl.querySelectorAll('[data-st-ov]').forEach((el) => {
+                    el.onclick = () => {
+                        if (el.dataset.stOv === 'rewards') return;
+                        stState.ovMetric = el.dataset.stOv;
+                        renderStudio();
+                    };
+                });
+                wireChartHover(bodyEl);
+            } else if (stState.tab === 'content') {
+                const cSort = stState.contentSort || 'views';
+                const localVids = Array.isArray(getStudioItems()) ? getStudioItems() : [];
+                const apiTop = Array.isArray(d.top_posts) ? d.top_posts : [];
+                const mergedMap = new Map();
+                localVids.forEach((v) => {
+                    const vid = String(v.aweme_id || v.id || '');
+                    if (vid) mergedMap.set(vid, { ...v, id: vid });
+                });
+                apiTop.forEach((p) => {
+                    const vid = String(p.id || p.aweme_id || '');
+                    if (!vid) return;
+                    const prev = mergedMap.get(vid) || {};
+                    mergedMap.set(vid, { ...prev, ...p, id: vid, aweme_id: vid });
+                });
+                const posts = Array.from(mergedMap.values()).sort((a, b) => {
+                    if (cSort === 'likes') return Number(b.digg_count ?? b.likes ?? 0) - Number(a.digg_count ?? a.likes ?? 0);
+                    if (cSort === 'recent') return Number(b.create_time ?? 0) - Number(a.create_time ?? 0);
+                    return Number(b.play_count ?? b.views ?? 0) - Number(a.play_count ?? a.views ?? 0);
+                });
+                const sortTabs = [
+                    {
+                        k: 'views', l: 'Nhiều lượt xem nhất',
+                        on: 'bg-gradient-to-r from-sky-500 to-blue-600 text-white border-white ring-1 ring-white/70 shadow-md shadow-sky-500/30',
+                        off: 'bg-gradient-to-r from-sky-700/85 to-blue-700/85 text-sky-50 border-sky-400/55 opacity-80 hover:opacity-100 hover:border-white',
+                    },
+                    {
+                        k: 'likes', l: 'Nhiều lượt thích nhất',
+                        on: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white border-white ring-1 ring-white/70 shadow-md shadow-rose-500/30',
+                        off: 'bg-gradient-to-r from-rose-700/85 to-pink-700/85 text-rose-50 border-rose-400/55 opacity-80 hover:opacity-100 hover:border-white',
+                    },
+                    {
+                        k: 'recent', l: 'Mới đăng nhất',
+                        on: 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-white ring-1 ring-white/70 shadow-md shadow-emerald-500/30',
+                        off: 'bg-gradient-to-r from-emerald-700/85 to-teal-700/85 text-emerald-50 border-emerald-400/55 opacity-80 hover:opacity-100 hover:border-white',
+                    },
+                ];
+                bodyEl.classList.remove('max-h-[56vh]', 'overflow-y-auto');
+                bodyEl.innerHTML = `
+                    <div class="space-y-1.5 px-0.5">
+                        <div class="text-xs font-extrabold text-white">🔥 Bài đăng hàng đầu của bạn (${posts.length})</div>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            ${sortTabs.map((t) => `<button type="button" data-st-csort="${t.k}" class="px-2.5 py-1 rounded-full text-[10.5px] font-extrabold cursor-pointer border hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg active:scale-95 transition-all duration-150 ${cSort === t.k ? t.on : t.off}">${t.l}</button>`).join('')}
+                        </div>
+                    </div>
+                    ${posts.length ? `<div id="tfStContentList" class="overflow-y-auto custom-scrollbar pr-0.5 space-y-1.5">${posts.map((p, idx) => {
+                        const vid = String(p.aweme_id || p.id || '');
+                        const cachedCov = getStudioCoverCache().get(vid) || '';
+                        const rawCov = cachedCov || p.cover || p.cover_url || '';
+                        const covSrc = rawCov ? (rawCov.startsWith('data:') || rawCov.startsWith('/api/proxy/') ? rawCov : `/api/proxy/image?url=${encodeURIComponent(rawCov)}`) : '';
+                        const plays = Number(p.play_count ?? p.views ?? 0);
+                        const likes = Number(p.digg_count ?? p.likes ?? 0);
+                        const cmts = Number(p.comment_count ?? p.comments ?? 0);
+                        const title = (p.desc || p.title || '').trim() || `Video #${vid || idx + 1}`;
+                        return `<div data-st-post-id="${esc(vid)}" class="flex items-center gap-2.5 p-2 rounded-xl bg-[#0e1629] border border-slate-700/70 hover:border-sky-400/60 cursor-pointer transition">
+                            <div class="w-5 text-center text-xs font-black ${idx < 3 ? 'text-amber-400' : 'text-slate-400'} shrink-0">${idx + 1}</div>
+                            <div class="w-11 h-14 rounded-lg overflow-hidden bg-slate-900 border border-slate-700/70 shrink-0">
+                                ${covSrc ? `<img src="${esc(covSrc)}" class="w-full h-full object-cover" loading="lazy">` : `<div class="w-full h-full flex items-center justify-center text-slate-600 text-xs">🎬</div>`}
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <div class="text-xs font-bold text-white truncate">${esc(title)}</div>
+                                <div class="text-[11px] font-extrabold text-sky-300 mt-0.5">${fmtCompact(plays)} lượt xem <span class="text-slate-400 font-normal">· ❤ ${fmtCompact(likes)} · 💬 ${fmtCompact(cmts)}</span></div>
+                                <div class="text-[10px] text-slate-400 mt-0.5">${esc(relTimeVi(p.create_time))}</div>
+                            </div>
+                            <button type="button" data-st-post-ana="${esc(vid)}" class="px-2 py-1 rounded-md bg-gradient-to-r from-sky-600 to-indigo-600 border border-transparent hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-sky-500/40 active:scale-95 text-white text-[10px] font-extrabold shrink-0 cursor-pointer transition-all duration-150">Phân tích</button>
+                        </div>`;
+                    }).join('')}</div>` : `<div class="py-10 text-center text-xs text-slate-500">Chưa có bài đăng nào</div>`}
+                `;
+                const cListEl = byId('tfStContentList');
+                if (cListEl) {
+                    requestAnimationFrame(() => {
+                        const cards = Array.from(cListEl.children);
+                        if (cards.length > 5) {
+                            const topY = cListEl.getBoundingClientRect().top;
+                            const fifthBot = Math.ceil(cards[4].getBoundingClientRect().bottom - topY);
+                            if (fifthBot > 100) cListEl.style.maxHeight = `${fifthBot + 2}px`;
+                        }
+                    });
+                }
+                bodyEl.querySelectorAll('[data-st-csort]').forEach((b) => {
+                    b.onclick = () => { stState.contentSort = b.dataset.stCsort; renderStudio(); };
+                });
+                bodyEl.querySelectorAll('[data-st-post-id]').forEach((row) => {
+                    row.onclick = () => {
+                        const vid = row.dataset.stPostId;
+                        const vObj = mergedMap.get(vid);
+                        if (vObj) openVideoAnalyticsModal(channel.id, vObj).catch((err) => toast(err.message, 'error'));
+                    };
+                });
+            } else if (stState.tab === 'viewers') {
+                bodyEl.classList.add('max-h-[56vh]', 'overflow-y-auto');
+                const vw = d.viewers || {};
+                const totV = vw.total_viewers || {};
+                const engV = vw.engaged_viewers || {};
+                const selTot = stState.vwMetric !== 'engaged_viewers';
+                bodyEl.innerHTML = `
+                    <div class="grid grid-cols-2 gap-2">
+                        <div data-st-vw="total_viewers" class="rounded-xl p-2.5 border cursor-pointer transition ${selTot ? 'bg-[#13203b] border-sky-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
+                            <div class="text-[10.5px] font-bold text-slate-300">Tổng số người xem</div>
+                            <div class="text-base font-black font-mono text-white mt-0.5">${fmtCompact(totV.total)}</div>
+                            ${fmtDeltaBadge(totV)}
+                        </div>
+                        <div data-st-vw="engaged_viewers" class="rounded-xl p-2.5 border cursor-pointer transition ${!selTot ? 'bg-[#13203b] border-cyan-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
+                            <div class="text-[10.5px] font-bold text-slate-300">Người xem tương tác</div>
+                            <div class="text-base font-black font-mono text-white mt-0.5">${engV.has_data ? fmtCompact(engV.total) : '—'}</div>
+                            ${engV.has_data ? fmtDeltaBadge(engV) : '<div class="text-[10px] text-slate-500 mt-0.5">Chưa có dữ liệu</div>'}
+                        </div>
+                    </div>
+                    ${renderLineChart(selTot ? totV.series : engV.series, selTot ? '#38bdf8' : '#22d3ee', 'tfStVwChart')}
+                    ${renderDemographics('Thông tin chuyên sâu về người xem', 'vw', stState.vwDemo, vw)}
+                `;
+                bodyEl.querySelectorAll('[data-st-vw]').forEach((el) => {
+                    el.onclick = () => { stState.vwMetric = el.dataset.stVw; renderStudio(); };
+                });
+                bodyEl.querySelectorAll('[data-st-demo]').forEach((el) => {
+                    el.onclick = () => { stState.vwDemo = el.dataset.stDemo.split(':')[1]; renderStudio(); };
+                });
+                wireChartHover(bodyEl);
+            } else if (stState.tab === 'followers') {
+                bodyEl.classList.add('max-h-[56vh]', 'overflow-y-auto');
+                const fl = d.followers || {};
+                const netF = fl.net_followers || {};
+                const selTot = stState.flMetric !== 'net_followers';
+                bodyEl.innerHTML = `
+                    <div class="grid grid-cols-2 gap-2">
+                        <div data-st-fl="total_followers" class="rounded-xl p-2.5 border cursor-pointer transition ${selTot ? 'bg-[#13203b] border-sky-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
+                            <div class="text-[10.5px] font-bold text-slate-300">Tổng số follower</div>
+                            <div class="text-base font-black font-mono text-white mt-0.5">${fmtNum(fl.total_followers)}</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5">Từ trước tới nay</div>
+                        </div>
+                        <div data-st-fl="net_followers" class="rounded-xl p-2.5 border cursor-pointer transition ${!selTot ? 'bg-[#13203b] border-emerald-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
+                            <div class="text-[10.5px] font-bold text-slate-300">Số follower ròng</div>
+                            <div class="text-base font-black font-mono text-white mt-0.5">${fmtNum(netF.total)}</div>
+                            ${fmtDeltaBadge(netF)}
+                        </div>
+                    </div>
+                    ${renderLineChart(selTot ? fl.total_series : netF.series, selTot ? '#38bdf8' : '#34d399', 'tfStFlChart')}
+                    ${renderDemographics('Thông tin chuyên sâu về follower', 'fl', stState.flDemo, fl)}
+                `;
+                bodyEl.querySelectorAll('[data-st-fl]').forEach((el) => {
+                    el.onclick = () => { stState.flMetric = el.dataset.stFl; renderStudio(); };
+                });
+                bodyEl.querySelectorAll('[data-st-demo]').forEach((el) => {
+                    el.onclick = () => { stState.flDemo = el.dataset.stDemo.split(':')[1]; renderStudio(); };
+                });
+                wireChartHover(bodyEl);
+            }
+        };
+
+        const loadStudioData = async (force = false) => {
+            const ckKey = `${channel.id}:${stState.days}`;
+            const cached = window._tfStudioCache[ckKey];
+            if (!force && cached && (Date.now() - cached.ts) < 180000) {
+                stState.data = cached.data;
+                stState.loading = false;
+                renderStudio();
+                return;
+            }
+            stState.loading = true;
+            stState.error = '';
+            renderStudio();
+            try {
+                const res = await apiCmd('utility_action', {
+                    kind: 'studio_analytics',
+                    channel_id: channel.id,
+                    days: stState.days,
+                    include_posts: true,
+                }, 25);
+                window._tfStudioCache[ckKey] = { ts: Date.now(), data: res };
+                stState.data = res;
+            } catch (err) {
+                stState.data = null;
+                stState.error = err?.message || 'Lỗi kết nối TikTok Studio';
+                toast(`Lỗi tải TikTok Studio: ${stState.error}`, 'error');
+            } finally {
+                stState.loading = false;
+                renderStudio();
+            }
+        };
+        const refBtn = byId('tfStudioRefresh');
+        if (refBtn) refBtn.onclick = () => { loadStudioData(true); refreshStudioTopCards(true); };
+        loadStudioData(false);
+        refreshStudioTopCards(false);
+    }
+
     async function openContextChannelProfile(channel) {
         await _tfMobIdb.ready;
         const stats = channel.stats || {};
@@ -3932,25 +4967,8 @@
         const gridEl = byId('tfPvGrid');
         const moreBtn = byId('tfPvLoadMore');
         const acctPrivBtn = byId('tfPvAcctPrivBtn');
-        const removeSubModal = () => byId('tfPvSubModal')?.remove();
-        const openSubModal = (titleHtml, bodyHtml) => {
-            removeSubModal();
-            const ov = document.createElement('div');
-            ov.id = 'tfPvSubModal';
-            ov.className = 'fixed inset-0 z-[142] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4';
-            ov.innerHTML = `
-                <div class="w-full max-w-[340px] rounded-2xl border border-indigo-400/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
-                    <div class="flex items-center justify-between gap-2">
-                        <div class="text-sm font-black text-white truncate">${titleHtml}</div>
-                        <button type="button" id="tfPvSubClose" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-rose-600 text-white font-bold text-xs flex items-center justify-center cursor-pointer">×</button>
-                    </div>
-                    ${bodyHtml}
-                </div>`;
-            ov.addEventListener('pointerdown', (ev) => { if (ev.target === ov) removeSubModal(); });
-            document.body.appendChild(ov);
-            byId('tfPvSubClose').onclick = removeSubModal;
-            return ov;
-        };
+        const removeSubModal = removePvSubModal;
+        const openSubModal = openPvSubModal;
         const btnChangeId = byId('tfPvBtnChangeId');
         if (btnChangeId) btnChangeId.onclick = () => {
             const curU = String(channel.username || '').replace(/^@+/, '');
@@ -4004,415 +5022,19 @@
                 }
             };
         };
-        const _loadMinPayoutMap = () => {
-            try { return JSON.parse(localStorage.getItem('tf_min_payout_map') || '{}') || {}; } catch (_) { return {}; }
-        };
-        const _fmtMinPayout = (val, cc = '') => {
-            const n = Number(val);
-            if (!Number.isFinite(n) || n <= 0) return '$10.00';
-            return String(cc || '').toUpperCase().startsWith('JP') ? `¥${Math.round(n)}` : `$${n.toFixed(2)}`;
-        };
-        const _getMinPayoutVal = (cid) => {
-            const mp = _loadMinPayoutMap();
-            const v = mp[cid];
-            return (Number.isFinite(Number(v)) && Number(v) > 0) ? Number(v) : null;
-        };
-        const _saveMinPayoutVal = (cid, val) => {
-            const mp = _loadMinPayoutMap();
-            mp[cid] = Number(val);
-            try { localStorage.setItem('tf_min_payout_map', JSON.stringify(mp)); } catch (_) {}
-            const formatted = _fmtMinPayout(val, acctCc);
-            const stEl = byId('tfStudioMinPayoutVal');
-            if (stEl) stEl.textContent = formatted;
-            const txEl = byId('tfTxMinPayoutVal');
-            if (txEl) txEl.textContent = formatted;
-        };
-        const openSetPayoutDialog = (stacked = false) => {
-            const curSaved = _getMinPayoutVal(channel.id);
-            const initVal = curSaved || 1;
-            const bodyHtml = `<div class="text-[11px] font-bold text-amber-300">User: ${esc(handleText)}</div>
-                <div class="text-[11px] text-slate-300 leading-relaxed">Số tiền tối thiểu TikTok mới chuyển payout (USD cho US/FR/EU, JPY cho JP…).</div>
-                <input id="tfPvSubPayInput" type="number" min="1" step="1" value="${initVal}" class="w-full rounded-lg bg-[#0d1323] border border-emerald-400/50 px-3 py-2 text-sm text-white font-mono font-bold text-center outline-none focus:border-emerald-300" />
-                <div id="tfPvSubPayMsg" class="text-[11px] font-bold min-h-[14px]"></div>
-                <div class="flex justify-end gap-2 pt-1">
-                    <button type="button" id="tfPvSubPayCancel" class="h-8 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold cursor-pointer">Huỷ</button>
-                    <button type="button" id="tfPvSubPaySave" class="h-8 px-4 rounded-lg bg-gradient-to-br from-[#059669] to-[#047857] hover:brightness-115 text-white font-extrabold cursor-pointer">Đặt</button>
-                </div>`;
-            let closeThis = removeSubModal;
-            if (stacked) {
-                byId('tfPvStackedPayModal')?.remove();
-                const ov2 = document.createElement('div');
-                ov2.id = 'tfPvStackedPayModal';
-                ov2.className = 'fixed inset-0 z-[144] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3';
-                ov2.innerHTML = `<div class="w-full max-w-[340px] rounded-2xl border border-emerald-400/50 bg-[#12182b] shadow-2xl overflow-hidden text-xs text-slate-100">
-                    <div class="px-4 py-2.5 border-b border-slate-700/80 flex items-center justify-between gap-2 bg-[#161f37]">
-                        <div class="font-extrabold text-white text-[13px]">💵 Set Payout · Mức rút tối thiểu</div>
-                        <button type="button" id="tfPvStackedPayX" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-rose-600 text-slate-200 font-bold flex items-center justify-center cursor-pointer">×</button>
-                    </div>
-                    <div class="p-4 space-y-3">${bodyHtml}</div>
-                </div>`;
-                document.body.appendChild(ov2);
-                closeThis = () => ov2.remove();
-                byId('tfPvStackedPayX').onclick = closeThis;
-            } else {
-                openSubModal(`💵 Set Payout · Mức rút tối thiểu`, bodyHtml);
-            }
-            const inp = byId('tfPvSubPayInput');
-            const saveBtn = byId('tfPvSubPaySave');
-            const msgEl = byId('tfPvSubPayMsg');
-            byId('tfPvSubPayCancel').onclick = closeThis;
-            saveBtn.onclick = async () => {
-                const val = Number(inp.value || 1);
-                if (!Number.isFinite(val) || val < 1) return;
-                saveBtn.disabled = true;
-                msgEl.className = 'text-[11px] font-bold text-cyan-300';
-                msgEl.textContent = 'Đang cập nhật…';
-                try {
-                    const sr = await apiCmd('utility_action', { kind: 'payout_threshold', channel_id: channel.id, threshold_val: val }, 30);
-                    const ok = Boolean(sr?.result?.success);
-                    msgEl.className = 'text-[11px] font-bold ' + (ok ? 'text-emerald-300' : 'text-rose-400');
-                    msgEl.textContent = ok ? `✅ Đã đặt mức payout tối thiểu = ${_fmtMinPayout(val, acctCc)}!` : `❌ ${sr?.result?.error || sr?.result?.message || 'Thất bại'}`;
-                    if (ok) {
-                        _saveMinPayoutVal(channel.id, val);
-                        toast(`Đã đặt Payout tối thiểu = ${_fmtMinPayout(val, acctCc)}`, 'success');
-                        setTimeout(closeThis, 600);
-                    }
-                } catch (err) {
-                    msgEl.className = 'text-[11px] font-bold text-rose-400';
-                    msgEl.textContent = `❌ ${err.message}`;
-                } finally {
-                    saveBtn.disabled = false;
-                }
-            };
-        };
+        const openSetPayoutDialog = (stacked = false) => openChannelSetPayoutDialog(channel, stacked);
         const btnNotices = byId('tfPvBtnNotices');
         if (btnNotices) btnNotices.onclick = () => {
             renderSystemNoticesModal(channel.id).catch(e => toast(e.message, 'error'));
         };
 
         const btnManualUp = byId('tfPvBtnManualUpload');
-        if (btnManualUp) btnManualUp.onclick = () => {
-            const snap = latestState?.snapshot;
-            const liveChannel = snap?.channels?.find(row => String(row.id) === String(channel.id)) || channel;
-            const assignedProxy = snap?.proxies?.find(proxy => liveChannel.proxy_id && String(proxy.id) === String(liveChannel.proxy_id));
-            const piaRegRaw = String(liveChannel.effective_pia_region || liveChannel.pia_region || '').trim();
-            const hasOwnProxy = Boolean(String(liveChannel.proxy || '').trim());
-            const useRotatingProxy = Boolean(snap?.run_settings?.rotating_proxy_enabled);
-            const ccGuess = String(
-                assignedProxy?.country || liveChannel.upload_proxy_country || liveChannel.monetize?.country
-                || (piaRegRaw && piaRegRaw !== 'none' ? piaRegRaw.split('-')[0] : '')
-                || 'US'
-            ).trim().toUpperCase().replace(/^UK$/, 'GB');
-            const serverPrefix = hasOwnProxy ? 'Proxy:' : (useRotatingProxy ? 'Proxy Xoay:' : 'PIA Server:');
-            const piaLabel = hasOwnProxy
-                ? `Proxy riêng (${String(liveChannel.proxy).split('@').pop()})`
-                : (useRotatingProxy
-                    ? `DataImpulse (${ccGuess} · 0s xoay IP)`
-                    : (piaRegRaw && piaRegRaw !== 'none' ? piaRegRaw : 'Mạng trực tiếp (chưa chọn PIA)'));
-            let selectedFile = null;
-            let objUrl = '';
-            let coverTsp = 0.0;
-            let visMode = 'public';
-            let uploading = false;
-
-            const ov = openSubModal(
-                `<span class="inline-flex items-center gap-1.5">⬆️ Đăng Video · <span class="text-sky-300">${esc(handleText)}</span></span>`,
-                `<div class="space-y-2.5">
-                    <!-- Thanh trạng thái Server PIA / Proxy Xoay + Bypass Host CDN -->
-                    <div class="rounded-xl bg-[#0d1426]/90 border border-slate-700/80 px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-[10.5px]">
-                        <div class="flex items-center gap-1.5 min-w-0">
-                            <span class="text-slate-400 font-bold">${esc(serverPrefix)}</span>
-                            <span id="tfManUpPiaLbl" class="font-extrabold text-cyan-300 truncate">${esc(piaLabel)}</span>
-                        </div>
-                        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                            <input type="checkbox" id="tfManUpBypassChk" class="accent-emerald-500" checked />
-                            <span id="tfManUpBypassTxt" class="font-extrabold text-emerald-300">Bypass CDN: Có</span>
-                        </label>
-                    </div>
-
-                    <!-- Bước 1: Chọn / Kéo thả file video -->
-                    <div id="tfManUpDropZone" class="rounded-2xl border-2 border-dashed border-sky-400/50 hover:border-cyan-300 bg-[#0d1426]/70 p-7 text-center space-y-2 cursor-pointer transition">
-                        <input type="file" id="tfManUpFileInput" accept="video/*" class="hidden" />
-                        <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-sky-500/20 to-rose-500/20 border border-white/15 flex items-center justify-center text-2xl">🎬</div>
-                        <div class="text-xs font-extrabold text-white">Kéo thả video vào đây hoặc bấm để chọn file</div>
-                        <div class="text-[10.5px] text-slate-400">Hỗ trợ MP4 / MOV · Đẩy thẳng qua ${currentUploadMode(latestState?.snapshot, channel.group_id) === 'web' ? 'Web API (PC)' : 'Mobile API'}</div>
-                    </div>
-                    <div id="tfManUpLastDone" class="hidden rounded-xl bg-emerald-950/50 border border-emerald-500/40 px-3 py-2 text-[11px] font-bold text-emerald-300 leading-relaxed"></div>
-
-                    <!-- Bước 2: Giao diện Upload giống TikTok -->
-                    <div id="tfManUpEditor" class="hidden space-y-2.5">
-                        <div class="grid grid-cols-[1fr_118px] gap-2.5 items-start">
-                            <div class="space-y-1.5">
-                                <textarea id="tfManUpCaption" rows="5" placeholder="Nhập mô tả & #hashtag..." class="w-full rounded-xl bg-[#0b1120] border border-slate-700/80 focus:border-sky-400 p-2.5 text-xs text-white placeholder-slate-400 outline-none resize-none leading-relaxed"></textarea>
-                                <div class="flex items-center justify-between gap-1.5">
-                                    <div class="flex items-center gap-1">
-                                        <button type="button" id="tfManUpAddHash" class="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-[10.5px] font-bold text-slate-200 cursor-pointer"># Hashtags</button>
-                                        <button type="button" id="tfManUpChangeFile" class="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-[10.5px] font-bold text-sky-300 cursor-pointer">Đổi video</button>
-                                    </div>
-                                    <span id="tfManUpFileMeta" class="text-[10px] text-slate-400 font-mono truncate"></span>
-                                </div>
-                            </div>
-                            <div class="space-y-1">
-                                <div class="relative aspect-[9/16] w-full rounded-xl overflow-hidden bg-black border border-slate-600/80 shadow">
-                                    <video id="tfManUpVideo" muted playsinline preload="metadata" class="w-full h-full object-cover"></video>
-                                    <div class="absolute inset-x-0 bottom-0 bg-black/70 text-center py-0.5 text-[9.5px] font-bold text-white">Chọn Cover (<span id="tfManUpCoverSec">0.0s</span>)</div>
-                                </div>
-                                <input type="range" id="tfManUpCoverSlider" min="0" max="10" step="0.1" value="0" class="w-full accent-sky-400 cursor-pointer h-1.5" />
-                            </div>
-                        </div>
-
-                        <!-- Quyền xem -->
-                        <div class="flex items-center justify-between gap-2 rounded-xl bg-[#0d1426]/80 border border-slate-700/70 px-2.5 py-2">
-                            <span class="text-[11px] font-bold text-slate-300">Ai có thể xem:</span>
-                            <div class="flex items-center gap-1">
-                                <button type="button" data-tf-man-vis="public" class="px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold cursor-pointer transition bg-sky-600 text-white border border-sky-300/70">Công khai</button>
-                                <button type="button" data-tf-man-vis="friends" class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Bạn bè</button>
-                                <button type="button" data-tf-man-vis="private" class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700">Chỉ mình tôi</button>
-                            </div>
-                        </div>
-
-                        <!-- Tiến độ upload -->
-                        <div id="tfManUpProgressWrap" class="hidden space-y-1">
-                            <div class="flex items-center justify-between text-[10.5px] font-bold">
-                                <span id="tfManUpProgressMsg" class="text-cyan-300">Đang chuẩn bị…</span>
-                                <span id="tfManUpProgressPct" class="text-white font-mono">0%</span>
-                            </div>
-                            <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
-                                <div id="tfManUpProgressBar" class="h-full bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400 transition-all duration-200" style="width:0%"></div>
-                            </div>
-                        </div>
-
-                        <div id="tfManUpResultMsg" class="text-[11px] font-bold min-h-[14px]"></div>
-
-                        <!-- Nút Post kiểu TikTok -->
-                        <button type="button" id="tfManUpPostBtn" class="w-full h-10 rounded-xl bg-gradient-to-r from-[#fe2c55] to-[#e11d48] hover:brightness-115 hover:scale-[1.01] active:scale-[0.99] border border-rose-300/60 hover:border-white text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg shadow-rose-500/30 transition-all duration-150 cursor-pointer">
-                            <i class="fa-solid fa-arrow-up-from-bracket"></i><span>Post</span>
-                        </button>
-                    </div>
-                </div>`
-            );
-            const box = ov.firstElementChild;
-            if (box) { box.classList.remove('max-w-[340px]'); box.classList.add('max-w-[470px]'); }
-            const closeBtn = byId('tfPvSubX');
-            const cleanupUrl = () => { if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = ''; } };
-            if (closeBtn) {
-                const origClose = closeBtn.onclick;
-                closeBtn.onclick = () => { cleanupUrl(); if (origClose) origClose(); };
-            }
-
-            const bypassChk = byId('tfManUpBypassChk');
-            const bypassTxt = byId('tfManUpBypassTxt');
-            if (bypassChk && bypassTxt) {
-                bypassChk.onchange = () => {
-                    bypassTxt.textContent = bypassChk.checked ? 'Bypass CDN: Có' : 'Bypass CDN: Không';
-                    bypassTxt.className = bypassChk.checked ? 'font-extrabold text-emerald-300' : 'font-extrabold text-amber-300';
-                };
-            }
-
-            const dropZone = byId('tfManUpDropZone');
-            const fileInp = byId('tfManUpFileInput');
-            const editor = byId('tfManUpEditor');
-            const vidEl = byId('tfManUpVideo');
-            const slider = byId('tfManUpCoverSlider');
-            const secSpan = byId('tfManUpCoverSec');
-            const capEl = byId('tfManUpCaption');
-            const metaEl = byId('tfManUpFileMeta');
-
-            const acceptFile = (file) => {
-                if (!file) return;
-                selectedFile = file;
-                cleanupUrl();
-                objUrl = URL.createObjectURL(file);
-                if (vidEl) {
-                    vidEl.src = objUrl;
-                    vidEl.onloadedmetadata = () => {
-                        const dur = Math.max(0.1, Number(vidEl.duration || 1));
-                        if (slider) {
-                            slider.max = dur.toFixed(1);
-                            slider.value = '0';
-                        }
-                        coverTsp = 0;
-                        if (secSpan) secSpan.textContent = '0.0s';
-                        vidEl.currentTime = 0.05;
-                    };
-                }
-                if (metaEl) metaEl.textContent = `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
-                if (byId('tfManUpLastDone')) byId('tfManUpLastDone').classList.add('hidden');
-                if (byId('tfManUpProgressWrap')) byId('tfManUpProgressWrap').classList.add('hidden');
-                if (byId('tfManUpResultMsg')) byId('tfManUpResultMsg').innerHTML = '';
-                if (dropZone) dropZone.classList.add('hidden');
-                if (editor) editor.classList.remove('hidden');
-            };
-
-            if (dropZone && fileInp) {
-                dropZone.onclick = () => fileInp.click();
-                dropZone.ondragover = (e) => { e.preventDefault(); dropZone.classList.add('border-cyan-300', 'bg-sky-950/30'); };
-                dropZone.ondragleave = () => { dropZone.classList.remove('border-cyan-300', 'bg-sky-950/30'); };
-                dropZone.ondrop = (e) => {
-                    e.preventDefault();
-                    dropZone.classList.remove('border-cyan-300', 'bg-sky-950/30');
-                    const f = e.dataTransfer?.files?.[0];
-                    if (f) acceptFile(f);
-                };
-                fileInp.onchange = () => {
-                    const f = fileInp.files?.[0];
-                    if (f) acceptFile(f);
-                };
-            }
-            byId('tfManUpChangeFile')?.addEventListener('click', () => fileInp?.click());
-            byId('tfManUpAddHash')?.addEventListener('click', () => {
-                if (!capEl) return;
-                const cur = capEl.value;
-                capEl.value = cur + (cur && !cur.endsWith(' ') ? ' #' : '#');
-                capEl.focus();
-            });
-            if (slider && vidEl) {
-                slider.oninput = () => {
-                    coverTsp = Number(slider.value || 0);
-                    if (secSpan) secSpan.textContent = `${coverTsp.toFixed(1)}s`;
-                    try { vidEl.currentTime = Math.max(0.01, coverTsp); } catch (_) {}
-                };
-            }
-            ov.querySelectorAll('[data-tf-man-vis]').forEach((b) => {
-                b.onclick = () => {
-                    visMode = b.dataset.tfManVis;
-                    ov.querySelectorAll('[data-tf-man-vis]').forEach((x) => {
-                        const act = x.dataset.tfManVis === visMode;
-                        x.className = act
-                            ? 'px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold cursor-pointer transition bg-sky-600 text-white border border-sky-300/70'
-                            : 'px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700';
-                    });
-                };
-            });
-
-            const postBtn = byId('tfManUpPostBtn');
-            const pWrap = byId('tfManUpProgressWrap');
-            const pMsg = byId('tfManUpProgressMsg');
-            const pPct = byId('tfManUpProgressPct');
-            const pBar = byId('tfManUpProgressBar');
-            const rMsg = byId('tfManUpResultMsg');
-            if (postBtn) postBtn.onclick = async () => {
-                if (uploading || !selectedFile) return;
-                uploading = true;
-                postBtn.disabled = true;
-                postBtn.classList.add('opacity-60', 'cursor-not-allowed');
-                if (pWrap) pWrap.classList.remove('hidden');
-                if (rMsg) rMsg.textContent = '';
-                const setProg = (pct, txt) => {
-                    if (pPct) pPct.textContent = `${Math.round(pct)}%`;
-                    if (pBar) pBar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
-                    if (pMsg) pMsg.textContent = txt;
-                };
-                try {
-                    setProg(15, 'Đang nạp file video vào máy local (127.0.0.1)…');
-                    let staged = null;
-                    try {
-                        const localResp = await fetch('http://127.0.0.1:19988/api/stage-upload-file', {
-                            method: 'POST',
-                            headers: { 'X-Filename': encodeURIComponent(selectedFile.name || 'video.mp4') },
-                            body: selectedFile,
-                        });
-                        staged = await localResp.json();
-                        if (!localResp.ok || !staged?.ok || !staged?.path) staged = null;
-                    } catch (_) {
-                        staged = null;
-                    }
-                    if (!staged) {
-                        const stageResp = await fetch('/api/tf/stage-upload-file', {
-                            method: 'POST',
-                            headers: { 'X-Filename': encodeURIComponent(selectedFile.name || 'video.mp4') },
-                            body: selectedFile,
-                        });
-                        staged = await stageResp.json();
-                        if (!stageResp.ok || !staged?.ok || !staged?.path) {
-                            throw new Error(staged?.error || 'Không nạp được file video.');
-                        }
-                    }
-                    const bypassOn = Boolean(bypassChk?.checked ?? true);
-                    setProg(18, `Đang kết nối PIA (${piaLabel})…`);
-                    const startRes = await apiCmd('utility_action', {
-                        kind: 'manual_mobile_upload',
-                        channel_id: channel.id,
-                        video_path: staged.path,
-                        caption: capEl?.value.trim() || '',
-                        visibility: visMode,
-                        cover_tsp: coverTsp,
-                        bypass_cdn: bypassOn,
-                    }, 30);
-                    const jobId = startRes?.job_id;
-                    let upRes = startRes;
-                    if (jobId) {
-                        const pollStart = Date.now();
-                        while (Date.now() - pollStart < 360000) {
-                            await new Promise((res) => setTimeout(res, 300));
-                            let st = null;
-                            try {
-                                const lr = await fetch(`http://127.0.0.1:19988/api/manual-upload-status?job_id=${encodeURIComponent(jobId)}`);
-                                if (lr.ok) st = await lr.json();
-                            } catch (_) {}
-                            if (!st) {
-                                try {
-                                    st = await apiCmd('utility_action', { kind: 'manual_mobile_upload_status', channel_id: channel.id, job_id: jobId }, 15);
-                                } catch (_) {}
-                            }
-                            if (!st) continue;
-                            if (typeof st.pct === 'number' || st.message) {
-                                setProg(Number(st.pct || 0), String(st.message || 'Đang upload…'));
-                            }
-                            if (st.vpn_ip && byId('tfManUpPiaLbl')) {
-                                byId('tfManUpPiaLbl').textContent = `${st.vpn_region || piaLabel} · IP: ${st.vpn_ip}`;
-                            }
-                            if (st.state === 'done') {
-                                upRes = st;
-                                break;
-                            }
-                            if (st.state === 'error') {
-                                throw new Error(st.error || 'Upload thất bại');
-                            }
-                        }
-                    }
-                    setProg(100, 'Đăng bài thành công!');
-                    const ipPart = upRes?.vpn_ip ? `IP: ${upRes.vpn_ip}` : 'IP: Trực tiếp';
-                    const bypPart = upRes?.cdn_bypassed ? 'Bypass CDN: Có' : 'Bypass CDN: Không';
-                    const doneHtml = `<div>✅ Đã đăng thành công! ID: <span class="font-mono text-white">${esc(upRes?.aweme_id || 'OK')}</span></div><div class="text-[10.5px] text-cyan-300 mt-0.5">${esc(ipPart)} · ${esc(bypPart)}</div>`;
-                    if (rMsg) {
-                        rMsg.className = 'text-[11px] font-extrabold text-emerald-300 leading-relaxed';
-                        rMsg.innerHTML = doneHtml;
-                    }
-                    toast(`Đăng video thành công lên ${handleText}!`, 'success');
-                    // Làm mới ngầm lưới video phía sau (không xóa trống bảng), sau đó reset bảng Đăng Video về màn kéo thả sạch để đăng tiếp!
-                    pvCacheStore.delete(channel.id);
-                    loadPage(false, { silent: true });
-                    setTimeout(() => {
-                        if (!byId('tfManUpDropZone')) return;
-                        cleanupUrl();
-                        selectedFile = null;
-                        coverTsp = 0;
-                        if (fileInp) fileInp.value = '';
-                        if (capEl) capEl.value = '';
-                        if (vidEl) vidEl.removeAttribute('src');
-                        if (editor) editor.classList.add('hidden');
-                        if (dropZone) dropZone.classList.remove('hidden');
-                        const lastDone = byId('tfManUpLastDone');
-                        if (lastDone) {
-                            lastDone.innerHTML = doneHtml;
-                            lastDone.classList.remove('hidden');
-                        }
-                    }, 900);
-                } catch (err) {
-                    setProg(0, 'Upload thất bại');
-                    if (rMsg) {
-                        rMsg.className = 'text-[11px] font-extrabold text-rose-400';
-                        rMsg.textContent = `❌ ${err.message}`;
-                    }
-                    toast(err.message, 'error');
-                } finally {
-                    uploading = false;
-                    postBtn.disabled = false;
-                    postBtn.classList.remove('opacity-60', 'cursor-not-allowed');
-                }
-            };
-        };
+        if (btnManualUp) btnManualUp.onclick = () => openChannelManualUploadModal(channel, {
+            onUploaded: () => {
+                pvCacheStore.delete(channel.id);
+                loadPage(false, { silent: true });
+            },
+        });
         if (hasStrikes) {
             const sb = byId('tfPvStrikeBadge');
             if (sb) sb.onclick = () => {
@@ -4422,611 +5044,20 @@
             };
         }
         const btnProfileInfo = byId('tfPvBtnProfileInfo');
-        if (btnProfileInfo) btnProfileInfo.onclick = () => {
-            const sc = buildStatsCells(channel);
-            const liveSt = channel.stats || {};
-            const stState = {
-                tab: 'overview',
-                days: 7,
-                ovMetric: 'post_views',
-                vwMetric: 'total_viewers',
-                flMetric: 'total_followers',
-                vwDemo: 'gender',
-                flDemo: 'gender',
-                data: null,
-                loading: false,
-            };
-            window._tfStudioCache = window._tfStudioCache || {};
-
-            const fmtCompact = (n) => {
-                const v = Number(n || 0);
-                const abs = Math.abs(v);
-                if (abs >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
-                if (abs >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
-                return fmtNum(v);
-            };
-            const fmtDeltaBadge = (m) => {
-                if (!m || m.pct === null || m.pct === undefined) {
-                    return `<div class="text-[10px] text-slate-400 mt-0.5">Kỳ này</div>`;
-                }
-                const up = m.delta >= 0;
-                const sign = up ? '+' : '';
-                const cls = up ? 'text-sky-400' : 'text-rose-400';
-                const icon = up ? '⬆' : '⬇';
-                return `<div class="text-[10px] font-bold ${cls} mt-0.5 truncate">${icon} ${sign}${fmtCompact(m.delta)} (${sign}${m.pct}%)</div>`;
-            };
-            const relTimeVi = (ts) => {
-                if (!ts) return '';
-                const sec = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts));
-                if (sec < 3600) return `${Math.max(1, Math.floor(sec / 60))} phút trước`;
-                if (sec < 86400) return `${Math.floor(sec / 3600)} giờ trước`;
-                const d = Math.floor(sec / 86400);
-                if (d < 7) return `${d} ngày trước`;
-                if (d < 30) return `${Math.floor(d / 7)} tuần trước`;
-                if (d < 365) return `${Math.floor(d / 30)} tháng trước`;
-                return `${Math.floor(d / 365)} năm trước`;
-            };
-            const renderLineChart = (series, accent = '#38bdf8', chartId = 'tfStudioChart') => {
-                const pts = Array.isArray(series) ? series : [];
-                if (!pts.length) {
-                    return `<div class="h-36 rounded-xl bg-[#0b1222] border border-slate-700/60 flex items-center justify-center text-xs text-slate-500">Chưa có dữ liệu biểu đồ cho mốc này</div>`;
-                }
-                const W = 450, H = 132, padL = 10, padR = 44, padT = 12, padB = 22;
-                const plotW = W - padL - padR;
-                const plotH = H - padT - padB;
-                const vals = pts.map((p) => Number(p.value || 0));
-                const maxV = Math.max(1, ...vals);
-                const minV = Math.min(0, ...vals);
-                const span = Math.max(1, maxV - minV);
-                const coords = pts.map((p, i) => {
-                    const x = padL + (pts.length === 1 ? plotW / 2 : (i / (pts.length - 1)) * plotW);
-                    const y = padT + plotH - ((Number(p.value || 0) - minV) / span) * plotH;
-                    return { x, y, ...p };
-                });
-                const lineD = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
-                const areaD = `${lineD} L${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
-                const yTicks = [1, 0.66, 0.33, 0].map((f) => {
-                    const val = minV + span * f;
-                    const y = padT + plotH * (1 - f);
-                    return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(148,163,184,0.16)" stroke-dasharray="3 3"/>
-                            <text x="${W - padR + 5}" y="${(y + 3).toFixed(1)}" fill="#94a3b8" font-size="9" font-family="monospace">${esc(fmtCompact(Math.round(val)))}</text>`;
-                }).join('');
-                const showDots = coords.length <= 31;
-                const dots = coords.map((c, idx) => `
-                    ${showDots ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.8" fill="#0d1426" stroke="${accent}" stroke-width="1.8" class="pointer-events-none"/>` : ''}
-                    <rect x="${(c.x - Math.max(4, plotW / Math.max(1, coords.length) / 2)).toFixed(1)}" y="${padT}" width="${Math.max(8, plotW / Math.max(1, coords.length)).toFixed(1)}" height="${plotH}" fill="transparent"
-                        data-st-pt="${idx}" data-st-lbl="${esc(c.label || c.date)}" data-st-val="${esc(fmtNum(c.value))}" data-st-cx="${c.x.toFixed(1)}" data-st-cy="${c.y.toFixed(1)}" class="cursor-crosshair"/>
-                `).join('');
-                const firstLbl = pts[0]?.label || pts[0]?.date || '';
-                const midLbl = pts.length > 4 ? (pts[Math.floor(pts.length / 2)]?.label || '') : '';
-                const lastLbl = pts[pts.length - 1]?.label || pts[pts.length - 1]?.date || '';
-                return `
-                    <div class="relative rounded-xl bg-[#0b1222] border border-slate-700/70 p-2 select-none" data-st-chart="${chartId}">
-                        <div class="hidden absolute z-20 pointer-events-none px-2 py-1 rounded-lg bg-slate-900/95 border border-sky-400/60 text-[10.5px] font-bold text-white shadow-lg whitespace-nowrap" data-st-tip></div>
-                        <svg viewBox="0 0 ${W} ${H}" class="w-full h-36 overflow-visible">
-                            <defs>
-                                <linearGradient id="${chartId}Grad" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stop-color="${accent}" stop-opacity="0.34"/>
-                                    <stop offset="100%" stop-color="${accent}" stop-opacity="0.02"/>
-                                </linearGradient>
-                            </defs>
-                            ${yTicks}
-                            <path d="${areaD}" fill="url(#${chartId}Grad)"/>
-                            <path d="${lineD}" fill="none" stroke="${accent}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
-                            <circle data-st-hi cx="-99" cy="-99" r="4.2" fill="${accent}" stroke="#ffffff" stroke-width="1.8" class="hidden pointer-events-none"/>
-                            ${dots}
-                            <text x="${padL}" y="${H - 4}" fill="#94a3b8" font-size="9">${esc(firstLbl)}</text>
-                            ${midLbl ? `<text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="#64748b" font-size="9">${esc(midLbl)}</text>` : ''}
-                            <text x="${W - padR}" y="${H - 4}" text-anchor="end" fill="#94a3b8" font-size="9">${esc(lastLbl)}</text>
-                        </svg>
-                    </div>`;
-            };
-            const wireChartHover = (root) => {
-                root.querySelectorAll('[data-st-chart]').forEach((wrap) => {
-                    const tip = wrap.querySelector('[data-st-tip]');
-                    const hi = wrap.querySelector('[data-st-hi]');
-                    wrap.querySelectorAll('[data-st-pt]').forEach((el) => {
-                        el.onmouseenter = (ev) => {
-                            if (tip) {
-                                tip.innerHTML = `<span class="text-slate-300">${el.dataset.stLbl}:</span> <span class="text-sky-300 font-mono">${el.dataset.stVal}</span>`;
-                                tip.classList.remove('hidden');
-                                const r = wrap.getBoundingClientRect();
-                                const left = Math.min(Math.max(8, ev.clientX - r.left - 45), r.width - 135);
-                                tip.style.left = `${left}px`;
-                                tip.style.top = '6px';
-                            }
-                            if (hi) {
-                                hi.setAttribute('cx', el.dataset.stCx);
-                                hi.setAttribute('cy', el.dataset.stCy);
-                                hi.classList.remove('hidden');
-                            }
-                        };
-                        el.onmouseleave = () => {
-                            if (tip) tip.classList.add('hidden');
-                            if (hi) hi.classList.add('hidden');
-                        };
-                    });
-                });
-            };
-            const renderDemographics = (sectionTitle, kindPrefix, activeKey, demoData) => {
-                const pills = [
-                    { k: 'gender', t: 'Giới tính' },
-                    { k: 'age', t: 'Tuổi' },
-                    { k: 'regions', t: 'Vị trí' },
-                ].map((p) => `<button type="button" data-st-demo="${kindPrefix}:${p.k}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg active:scale-95 transition-all duration-150 ${activeKey === p.k ? 'bg-sky-600 text-white border-sky-300/70 shadow-sm' : 'bg-slate-800 text-slate-300 border-slate-600/70 hover:bg-slate-700'}">${p.t}</button>`).join('');
-                const rows = Array.isArray(demoData?.[activeKey]) ? demoData[activeKey] : [];
-                const body = rows.length ? rows.map((r, i) => {
-                    const barColors = ['from-sky-500 to-cyan-400', 'from-rose-500 to-pink-400', 'from-violet-500 to-purple-400', 'from-emerald-500 to-teal-400', 'from-amber-500 to-orange-400'];
-                    const barCls = barColors[i % barColors.length];
-                    const lblHtml = activeKey === 'regions'
-                        ? `<span class="inline-flex items-center gap-1.5 font-bold text-slate-100">${regionFlagImg(r.code, 'w-4 h-3', '')}<span>${esc(r.code)}</span></span>`
-                        : `<span class="font-bold text-slate-100">${esc(r.label)}</span>`;
-                    return `<div class="space-y-1">
-                        <div class="flex items-center justify-between text-[11px]">${lblHtml}<span class="font-mono font-bold text-sky-300">${Number(r.pct || 0).toFixed(1)}%</span></div>
-                        <div class="h-2 rounded-full bg-slate-800 overflow-hidden"><div class="h-full rounded-full bg-gradient-to-r ${barCls}" style="width:${Math.min(100, Math.max(2, Number(r.pct || 0)))}%"></div></div>
-                    </div>`;
-                }).join('') : `<div class="text-center text-xs text-slate-500 py-4">Chưa đủ dữ liệu chuyên sâu (TikTok yêu cầu ≥ 100 follower/người xem)</div>`;
-                return `<div class="rounded-xl bg-[#0e1629] border border-slate-700/70 p-3 space-y-2.5">
-                    <div class="flex items-center justify-between gap-2 flex-wrap">
-                        <div class="text-xs font-extrabold text-white">${esc(sectionTitle)}</div>
-                        <div class="flex items-center gap-1.5">${pills}</div>
-                    </div>
-                    <div class="space-y-2">${body}</div>
-                </div>`;
-            };
-
-            const ov = openSubModal(
-                `<span class="inline-flex items-center gap-1.5">🎵 TikTok Studio · <span class="text-amber-300">${esc(handleText)}</span> ${acctCc && acctCc !== '—' ? regionFlagImg(acctCc, 'w-4 h-3', '') : ''}</span>`,
-                `<div class="space-y-2.5">
-                    <!-- 8 ô trên cùng (tự tải mới & đồng bộ ngược ra card) -->
-                    <div id="tfStudioTopCards" class="space-y-2.5"></div>
-                    <!-- 4 Tab TikTok Studio -->
-                    <div id="tfStudioTabs" class="flex items-center border-b border-slate-700/80 gap-1"></div>
-                    <!-- 4 Mốc thời gian + khoảng ngày + refresh -->
-                    <div class="flex items-center justify-between gap-2 flex-wrap">
-                        <div id="tfStudioDays" class="flex items-center gap-1.5"></div>
-                        <div class="flex items-center gap-1.5">
-                            <span id="tfStudioRange" class="text-[10.5px] text-white font-bold"></span>
-                            <button type="button" id="tfStudioRefresh" title="Tải lại dữ liệu mới từ TikTok Studio" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg active:scale-95 text-slate-200 text-[11px] flex items-center justify-center cursor-pointer transition-all duration-150">🔄</button>
-                        </div>
-                    </div>
-                    <!-- Nội dung Tab -->
-                    <div id="tfStudioBody" class="max-h-[56vh] overflow-y-auto pr-0.5 space-y-2.5"></div>
-                </div>`
-            );
-            const box = ov.firstElementChild;
-            if (box) { box.classList.remove('max-w-[340px]'); box.classList.add('max-w-[560px]'); }
-            ov.querySelectorAll('[title]').forEach((el) => el.removeAttribute('title'));
-            ov.querySelectorAll('button').forEach((b) => {
-                if (b.id === 'tfPvSubClose') return;
-                b.classList.add('border', 'hover:border-white', 'hover:brightness-125', 'hover:scale-105', 'hover:shadow-lg', 'active:scale-95', 'transition-all', 'duration-150');
-            });
-            const renderStudioTopCards = (freshCh, syncing = false) => {
-                const topWrap = byId('tfStudioTopCards');
-                if (!topWrap) return;
-                const scLive = buildStatsCells(freshCh);
-                const stLive = freshCh.stats || {};
-                const mcLive = freshCh.monetize || {};
-                const ccLive = String(mcLive.country || freshCh.country || acctCc || '').trim().toUpperCase();
-                const bktTxtLive = String(mcLive.bkt_status || '').trim();
-                const bktStLive = String(mcLive.bkt_state || '').trim() || (bktTxtLive ? 'warning' : 'unchecked');
-                const bktFirstLive = bktTxtLive.split('\n')[0].trim();
-                let bktPillLive = '';
-                if (bktStLive === 'ready') {
-                    bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-emerald-500 to-green-600 border border-emerald-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Bật kiếm tiền')}</span>`;
-                } else if (bktStLive === 'ready_to_apply') {
-                    bktPillLive = scLive.statusCellHtml;
-                } else if (bktStLive === 'apply_pending') {
-                    bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 border border-sky-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Chờ duyệt BKT')}</span>`;
-                } else if (bktStLive === 'error') {
-                    bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Tắt kiếm tiền')}</span>`;
+        if (btnProfileInfo) btnProfileInfo.onclick = () => openChannelTikTokStudioModal(channel, {
+            getItems: () => pState.items,
+            getCoverCache: () => pState.coverCache,
+            onOpenStrikeList: (freshCh, strikeVids) => {
+                if (strikeVids.length) {
+                    openPvVideoListModal(`Danh sách Video bị gậy (${strikeVids.length}) · <span class="text-amber-300">${esc(handleText)}</span>`, strikeVids, true);
                 } else {
-                    bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Chưa bật kiếm tiền')}</span>`;
+                    renderAppealModal(freshCh.id).catch((e) => toast(e.message, 'error'));
                 }
-                const violTxtLive = String(mcLive.violation_text || '').trim();
-                const hasViolFlagLive = Boolean(mcLive.has_violation);
-                const violMatchLive = violTxtLive.match(/\d+/);
-                const violCntLive = Math.max(Number(stLive.violations || 0), violMatchLive ? Number(violMatchLive[0]) : 0);
-                const hasStrikesLive = violCntLive > 0 || (hasViolFlagLive && violTxtLive && !/^0\b|không|^—$/i.test(violTxtLive));
-                const fypListSt = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished)));
-                const strikeHtmlSt = hasStrikesLive
-                    ? `<button type="button" id="tfStudioStrikeBtn" class="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 text-white text-[9.5px] font-extrabold leading-tight cursor-pointer transition-all duration-150 whitespace-nowrap">⚠ ${esc(violCntLive > 0 ? `${violCntLive} gậy` : violTxtLive)}</button>`
-                    : `<span class="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-emerald-600 to-teal-600 border border-emerald-300/60 text-white text-[9.5px] font-bold leading-tight whitespace-nowrap">✓ 0 gậy</span>`;
-                const fypHtmlSt = fypListSt.length
-                    ? `<button type="button" id="tfStudioFypBtn" class="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-orange-500/40 active:scale-95 text-white text-[9.5px] font-extrabold leading-tight cursor-pointer transition-all duration-150 whitespace-nowrap">${fypListSt.length} mất FYP</button>`
-                    : '';
-                const spinDot = syncing ? '<i class="fa-solid fa-spinner fa-spin text-[9px] text-sky-300 ml-1"></i>' : '';
-                topWrap.innerHTML = `
-                    <div class="grid grid-cols-4 gap-1.5 text-center items-stretch">
-                        <div class="rounded-xl bg-[#0d1426]/85 border border-emerald-500/35 px-2 py-2 flex flex-col justify-center gap-1">
-                            <div class="text-[11px] text-emerald-300 font-extrabold leading-none truncate">Phần thưởng${spinDot}</div>
-                            <div class="text-[15px] font-black font-mono leading-tight ${scLive.earnedCls}">${esc(scLive.earnedText)}</div>
-                        </div>
-                        <div class="rounded-xl bg-[#0d1426]/85 border border-amber-500/35 px-2 py-2 flex flex-col justify-center gap-1">
-                            <div class="text-[11px] text-amber-300 font-extrabold leading-none truncate">Số dư${spinDot}</div>
-                            <div class="text-[15px] font-black font-mono leading-tight ${scLive.balCls}">${esc(scLive.balText)}</div>
-                        </div>
-                        <div class="rounded-xl bg-[#0d1426]/85 border border-cyan-500/35 px-1.5 py-1.5 flex flex-col items-center justify-center gap-0.5">
-                            <span class="text-[9.5px] font-extrabold text-cyan-300 leading-none">XMDT${spinDot}</span>
-                            <div class="text-[10px] leading-tight flex items-center justify-center">${scLive.xmdtHtml}</div>
-                        </div>
-                        <div class="rounded-xl bg-[#0d1426]/85 border border-sky-500/35 px-1.5 py-1.5 flex flex-col items-center justify-center gap-0.5">
-                            <span class="text-[9.5px] font-extrabold text-sky-300 leading-none">Paypal${spinDot}</span>
-                            <div class="text-[10px] leading-tight flex items-center justify-center">${scLive.paypalHtml}</div>
-                        </div>
-                    </div>
-                    <div class="grid grid-cols-4 gap-1.5 text-center items-stretch">
-                        <div class="rounded-xl bg-[#0d1426]/85 border border-emerald-500/35 px-1.5 py-1.5 flex flex-col items-center justify-center gap-1">
-                            <div class="text-[9.5px] font-extrabold text-emerald-300 leading-none">Set Payout</div>
-                            <div id="tfStudioMinPayoutVal" class="text-[11.5px] font-black font-mono text-white leading-none">${esc(_fmtMinPayout(_getMinPayoutVal(freshCh.id) || 10, ccLive))}</div>
-                            <button type="button" id="tfStudioBtnSetPayout" class="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 border border-emerald-300/60 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-emerald-500/40 active:scale-95 text-white text-[9.5px] font-extrabold leading-tight cursor-pointer transition-all duration-150">Đặt mức</button>
-                        </div>
-                        <div class="rounded-xl bg-[#0d1426]/85 border border-violet-500/35 px-1.5 py-2 flex flex-col items-center justify-center gap-1.5">
-                            <div class="text-[11px] font-extrabold text-violet-300 leading-none truncate max-w-full">Creator Rewards${spinDot}</div>
-                            <div class="text-[11px] leading-tight flex items-center justify-center">${bktPillLive}</div>
-                        </div>
-                        <div class="rounded-xl bg-[#0d1426]/85 border border-blue-500/35 px-1.5 py-2 flex flex-col items-center justify-center gap-1.5">
-                            <div class="text-[11px] font-extrabold text-blue-300 leading-none">Payout</div>
-                            <button type="button" id="tfStudioBtnPayoutHist" class="px-3 py-1 rounded-md bg-blue-600 hover:bg-blue-500 border border-sky-300/60 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-blue-500/40 active:scale-95 text-white text-[10.5px] font-extrabold leading-tight cursor-pointer transition-all duration-150">Lịch sử GD</button>
-                        </div>
-                        <div class="rounded-xl bg-[#0d1426]/85 border border-rose-500/35 px-1.5 py-1.5 flex flex-col items-center justify-center gap-1">
-                            <div class="text-[9.5px] font-extrabold text-rose-300 leading-none">Vi phạm${spinDot}</div>
-                            <div id="tfStudioViolWrap" class="flex items-center justify-center gap-1 flex-wrap">${strikeHtmlSt}${fypHtmlSt}</div>
-                        </div>
-                    </div>`;
-                topWrap.querySelectorAll('[title]').forEach((el) => el.removeAttribute('title'));
-                topWrap.querySelectorAll('button').forEach((b) => {
-                    b.classList.add('border', 'hover:border-white', 'hover:brightness-125', 'hover:scale-105', 'hover:shadow-lg', 'active:scale-95', 'transition-all', 'duration-150');
-                });
-                wireStatsActionButtons(topWrap);
-                const btnStSetPay = byId('tfStudioBtnSetPayout');
-                if (btnStSetPay) btnStSetPay.onclick = () => openSetPayoutDialog(true);
-                const btnStPayHist = byId('tfStudioBtnPayoutHist');
-                if (btnStPayHist) btnStPayHist.onclick = () => renderTransactionsModal(freshCh.id).catch((e) => toast(e.message, 'error'));
-                const stSb = byId('tfStudioStrikeBtn');
-                if (stSb) stSb.onclick = () => {
-                    const strikeVids = pState.items.filter((v) => isActiveStrikeVideo(v));
-                    if (strikeVids.length) {
-                        openPvVideoListModal(`Danh sách Video bị gậy (${strikeVids.length}) · <span class="text-amber-300">${esc(handleText)}</span>`, strikeVids, true);
-                    } else {
-                        renderAppealModal(freshCh.id).catch((e) => toast(e.message, 'error'));
-                    }
-                };
-                const stFb = byId('tfStudioFypBtn');
-                if (stFb) stFb.onclick = () => {
-                    openPvVideoListModal(`Danh sách Video mất FYP (${fypListSt.length}) · <span class="text-amber-300">${esc(handleText)}</span>`, fypListSt, true);
-                };
-            };
-            renderStudioTopCards(channel, false);
-            window._tfStudioTopCache = window._tfStudioTopCache || {};
-            const refreshStudioTopCards = async (force = false) => {
-                const topCached = window._tfStudioTopCache[channel.id];
-                if (!force && topCached && (Date.now() - topCached.ts) < 60000) return;
-                renderStudioTopCards(channel, true);
-                try {
-                    const [chkRes, txRes] = await Promise.all([
-                        apiCmd('direct_check', { mode: 'all', channel_ids: [channel.id], sync: true, silent: true }, 55).catch(() => null),
-                        apiCmd('utility_action', { kind: 'transactions', channel_id: channel.id }, 25).catch(() => null),
-                    ]);
-                    if (txRes?.data) {
-                        const mpVal = Number(txRes.data.min_payout_val);
-                        if (Number.isFinite(mpVal) && mpVal > 0) _saveMinPayoutVal(channel.id, mpVal);
-                        else if (txRes.data.min_payout) {
-                            const mParsed = Number(String(txRes.data.min_payout).replace(/[^\d.]/g, ''));
-                            if (Number.isFinite(mParsed) && mParsed > 0) _saveMinPayoutVal(channel.id, mParsed);
-                        }
-                    }
-                    const liveList = latestState?.snapshot?.channels || [];
-                    const liveCh = liveList.find((x) => x.id === channel.id) || channel;
-                    if (chkRes?.stats) {
-                        channel.stats = Object.assign({}, channel.stats || {}, chkRes.stats);
-                        if (liveCh !== channel) liveCh.stats = Object.assign({}, liveCh.stats || {}, chkRes.stats);
-                    }
-                    if (chkRes?.monetize) {
-                        channel.monetize = Object.assign({}, channel.monetize || {}, chkRes.monetize);
-                        if (liveCh !== channel) liveCh.monetize = Object.assign({}, liveCh.monetize || {}, chkRes.monetize);
-                    }
-                    if (chkRes?.stats || chkRes?.monetize || txRes?.data) {
-                        window._tfStudioTopCache[channel.id] = { ts: Date.now() };
-                    }
-                    renderStudioTopCards(channel, false);
-                    const mobBal = document.querySelector(`[data-tf-mob-balance="${channel.id}"] span`);
-                    if (mobBal) {
-                        const rawMobBal = String(channel.monetize?.balance_text || channel.stats?.balance_text || (channel.stats?.balance != null ? `$${Number(channel.stats.balance).toFixed(2)}` : '')).trim();
-                        mobBal.textContent = (!rawMobBal || ['—', '-', '–', 'Số dư'].includes(rawMobBal)) ? '$0.00' : rawMobBal;
-                    }
-                    const mobFl = document.querySelector(`[data-tf-mob-followers="${channel.id}"]`);
-                    if (mobFl && channel.stats?.scanned) mobFl.textContent = fmtMobNum(channel.stats.followers);
-                    const mobLk = document.querySelector(`[data-tf-mob-likes="${channel.id}"]`);
-                    if (mobLk && channel.stats?.scanned) mobLk.textContent = fmtMobNum(channel.stats.total_likes);
-                    if (chkRes?.stats?.income_30d_usd != null) {
-                        const mobInc = document.querySelector(`[data-tf-mob-income="${channel.id}"]`);
-                        if (mobInc) mobInc.textContent = `$${Number(chkRes.stats.income_30d_usd).toFixed(2)}`;
-                    }
-                    refreshState(false);
-                } catch (_) {
-                    renderStudioTopCards(channel, false);
-                }
-            };
-
-            const renderStudio = () => {
-                const tabsEl = byId('tfStudioTabs');
-                const daysEl = byId('tfStudioDays');
-                const rangeEl = byId('tfStudioRange');
-                const bodyEl = byId('tfStudioBody');
-                if (!tabsEl || !daysEl || !bodyEl) return;
-
-                const tabDefs = [
-                    { k: 'overview', t: 'Tổng quan' },
-                    { k: 'content', t: 'Nội dung' },
-                    { k: 'viewers', t: 'Người xem' },
-                    { k: 'followers', t: 'Followers' },
-                ];
-                tabsEl.innerHTML = tabDefs.map((tb) => {
-                    const active = stState.tab === tb.k;
-                    return `<button type="button" data-st-tab="${tb.k}" class="flex-1 py-2 text-xs font-extrabold cursor-pointer transition border-b-2 ${active ? 'border-sky-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'}">${tb.t}</button>`;
-                }).join('');
-                tabsEl.querySelectorAll('[data-st-tab]').forEach((b) => {
-                    b.onclick = () => { stState.tab = b.dataset.stTab; renderStudio(); };
-                });
-
-                daysEl.innerHTML = [7, 28, 60, 365].map((d) => {
-                    const active = stState.days === d;
-                    return `<button type="button" data-st-day="${d}" class="px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer border hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg active:scale-95 transition-all duration-150 ${active ? 'bg-white text-slate-950 border-white shadow-sm' : 'bg-slate-800 text-slate-300 border-slate-600/70 hover:bg-slate-700'}">${d} ngày</button>`;
-                }).join('');
-                daysEl.querySelectorAll('[data-st-day]').forEach((b) => {
-                    b.onclick = () => {
-                        const nd = Number(b.dataset.stDay);
-                        if (nd !== stState.days) {
-                            stState.days = nd;
-                            loadStudioData(false);
-                        }
-                    };
-                });
-
-                if (stState.loading) {
-                    if (rangeEl) rangeEl.textContent = 'Đang tải...';
-                    bodyEl.innerHTML = `<div class="py-12 text-center text-xs text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-1.5 text-sky-400"></i>Đang lấy số liệu TikTok Studio (${stState.days} ngày)...</div>`;
-                    return;
-                }
-                if (!stState.data) {
-                    if (rangeEl) rangeEl.textContent = 'Lỗi tải dữ liệu';
-                    bodyEl.innerHTML = `<div class="py-10 text-center space-y-2">
-                        <div class="text-xs text-rose-400 font-bold">${esc(stState.error || 'Không tải được số liệu từ TikTok Studio.')}</div>
-                        <button type="button" id="tfStudioRetryBtn" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer">Thử tải lại</button>
-                    </div>`;
-                    const rBtn = byId('tfStudioRetryBtn');
-                    if (rBtn) rBtn.onclick = () => loadStudioData(true);
-                    return;
-                }
-
-                const d = stState.data;
-                if (rangeEl) rangeEl.textContent = d.date_range || '';
-
-                if (stState.tab === 'overview') {
-                    bodyEl.classList.add('max-h-[56vh]', 'overflow-y-auto');
-                    const ovD = d.overview || {};
-                    const cards = [
-                        { k: 'post_views', title: 'Lượt xem bài đăng', val: fmtCompact(ovD.post_views?.total), m: ovD.post_views, accent: '#38bdf8' },
-                        {
-                            k: 'profile_views',
-                            title: ovD.profile_views?.has_data ? 'Lượt xem hồ sơ' : 'Tổng View kênh',
-                            val: ovD.profile_views?.has_data ? fmtCompact(ovD.profile_views?.total) : fmtCompact(liveSt.total_views),
-                            m: ovD.profile_views?.has_data ? ovD.profile_views : null,
-                            accent: '#818cf8',
-                        },
-                        { k: 'likes', title: 'Thích', val: fmtCompact(ovD.likes?.total), m: ovD.likes, accent: '#fb7185' },
-                        { k: 'comments', title: 'Bình luận', val: fmtCompact(ovD.comments?.total), m: ovD.comments, accent: '#34d399' },
-                        { k: 'shares', title: 'Chia sẻ', val: fmtCompact(ovD.shares?.total), m: ovD.shares, accent: '#c084fc' },
-                        { k: 'rewards', title: 'Phần thưởng ước tính', val: sc.earnedText, m: null, accent: '#fbbf24', noChart: true },
-                    ];
-                    const activeCard = cards.find((c) => c.k === stState.ovMetric && !c.noChart) || cards[0];
-                    const cardsHtml = cards.map((c) => {
-                        const sel = activeCard.k === c.k;
-                        return `<div data-st-ov="${c.k}" class="rounded-xl p-2.5 text-left border transition ${c.noChart ? 'cursor-default' : 'cursor-pointer'} ${sel ? 'bg-[#13203b] border-sky-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
-                            <div class="text-[10.5px] font-bold text-slate-300 truncate">${esc(c.title)}</div>
-                            <div class="text-base font-black font-mono text-white mt-0.5">${esc(c.val)}</div>
-                            ${c.m ? fmtDeltaBadge(c.m) : `<div class="text-[10px] text-slate-400 mt-0.5">${c.k === 'rewards' ? 'Creator Rewards' : 'Toàn thời gian'}</div>`}
-                        </div>`;
-                    }).join('');
-                    const chartSeries = activeCard.m?.series || ovD.post_views?.series || [];
-                    bodyEl.innerHTML = `
-                        <div class="grid grid-cols-2 gap-2">${cardsHtml}</div>
-                        <div class="text-[11px] font-bold text-slate-300 px-0.5">📈 Biểu đồ: <span class="text-sky-300">${esc(activeCard.title)}</span></div>
-                        ${renderLineChart(chartSeries, activeCard.accent, 'tfStOvChart')}
-                    `;
-                    bodyEl.querySelectorAll('[data-st-ov]').forEach((el) => {
-                        el.onclick = () => {
-                            if (el.dataset.stOv === 'rewards') return;
-                            stState.ovMetric = el.dataset.stOv;
-                            renderStudio();
-                        };
-                    });
-                    wireChartHover(bodyEl);
-                } else if (stState.tab === 'content') {
-                    const cSort = stState.contentSort || 'views';
-                    const localVids = Array.isArray(pState.items) ? pState.items : [];
-                    const apiTop = Array.isArray(d.top_posts) ? d.top_posts : [];
-                    const mergedMap = new Map();
-                    localVids.forEach((v) => {
-                        const vid = String(v.aweme_id || v.id || '');
-                        if (vid) mergedMap.set(vid, { ...v, id: vid });
-                    });
-                    apiTop.forEach((p) => {
-                        const vid = String(p.id || p.aweme_id || '');
-                        if (!vid) return;
-                        const prev = mergedMap.get(vid) || {};
-                        mergedMap.set(vid, { ...prev, ...p, id: vid, aweme_id: vid });
-                    });
-                    const posts = Array.from(mergedMap.values()).sort((a, b) => {
-                        if (cSort === 'likes') return Number(b.digg_count ?? b.likes ?? 0) - Number(a.digg_count ?? a.likes ?? 0);
-                        if (cSort === 'recent') return Number(b.create_time ?? 0) - Number(a.create_time ?? 0);
-                        return Number(b.play_count ?? b.views ?? 0) - Number(a.play_count ?? a.views ?? 0);
-                    });
-                    const sortTabs = [
-                        {
-                            k: 'views', l: 'Nhiều lượt xem nhất',
-                            on: 'bg-gradient-to-r from-sky-500 to-blue-600 text-white border-white ring-1 ring-white/70 shadow-md shadow-sky-500/30',
-                            off: 'bg-gradient-to-r from-sky-700/85 to-blue-700/85 text-sky-50 border-sky-400/55 opacity-80 hover:opacity-100 hover:border-white',
-                        },
-                        {
-                            k: 'likes', l: 'Nhiều lượt thích nhất',
-                            on: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white border-white ring-1 ring-white/70 shadow-md shadow-rose-500/30',
-                            off: 'bg-gradient-to-r from-rose-700/85 to-pink-700/85 text-rose-50 border-rose-400/55 opacity-80 hover:opacity-100 hover:border-white',
-                        },
-                        {
-                            k: 'recent', l: 'Mới đăng nhất',
-                            on: 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-white ring-1 ring-white/70 shadow-md shadow-emerald-500/30',
-                            off: 'bg-gradient-to-r from-emerald-700/85 to-teal-700/85 text-emerald-50 border-emerald-400/55 opacity-80 hover:opacity-100 hover:border-white',
-                        },
-                    ];
-                    bodyEl.classList.remove('max-h-[56vh]', 'overflow-y-auto');
-                    bodyEl.innerHTML = `
-                        <div class="space-y-1.5 px-0.5">
-                            <div class="text-xs font-extrabold text-white">🔥 Bài đăng hàng đầu của bạn (${posts.length})</div>
-                            <div class="flex items-center gap-1.5 flex-wrap">
-                                ${sortTabs.map((t) => `<button type="button" data-st-csort="${t.k}" class="px-2.5 py-1 rounded-full text-[10.5px] font-extrabold cursor-pointer border hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg active:scale-95 transition-all duration-150 ${cSort === t.k ? t.on : t.off}">${t.l}</button>`).join('')}
-                            </div>
-                        </div>
-                        ${posts.length ? `<div id="tfStContentList" class="overflow-y-auto custom-scrollbar pr-0.5 space-y-1.5">${posts.map((p, idx) => {
-                            const vid = String(p.aweme_id || p.id || '');
-                            const cachedCov = pState.coverCache.get(vid) || '';
-                            const rawCov = cachedCov || p.cover || p.cover_url || '';
-                            const covSrc = rawCov ? (rawCov.startsWith('data:') || rawCov.startsWith('/api/proxy/') ? rawCov : `/api/proxy/image?url=${encodeURIComponent(rawCov)}`) : '';
-                            const plays = Number(p.play_count ?? p.views ?? 0);
-                            const likes = Number(p.digg_count ?? p.likes ?? 0);
-                            const cmts = Number(p.comment_count ?? p.comments ?? 0);
-                            const title = (p.desc || p.title || '').trim() || `Video #${vid || idx + 1}`;
-                            return `<div data-st-post-id="${esc(vid)}" class="flex items-center gap-2.5 p-2 rounded-xl bg-[#0e1629] border border-slate-700/70 hover:border-sky-400/60 cursor-pointer transition">
-                                <div class="w-5 text-center text-xs font-black ${idx < 3 ? 'text-amber-400' : 'text-slate-400'} shrink-0">${idx + 1}</div>
-                                <div class="w-11 h-14 rounded-lg overflow-hidden bg-slate-900 border border-slate-700/70 shrink-0">
-                                    ${covSrc ? `<img src="${esc(covSrc)}" class="w-full h-full object-cover" loading="lazy">` : `<div class="w-full h-full flex items-center justify-center text-slate-600 text-xs">🎬</div>`}
-                                </div>
-                                <div class="min-w-0 flex-1">
-                                    <div class="text-xs font-bold text-white truncate">${esc(title)}</div>
-                                    <div class="text-[11px] font-extrabold text-sky-300 mt-0.5">${fmtCompact(plays)} lượt xem <span class="text-slate-400 font-normal">· ❤ ${fmtCompact(likes)} · 💬 ${fmtCompact(cmts)}</span></div>
-                                    <div class="text-[10px] text-slate-400 mt-0.5">${esc(relTimeVi(p.create_time))}</div>
-                                </div>
-                                <button type="button" data-st-post-ana="${esc(vid)}" class="px-2 py-1 rounded-md bg-gradient-to-r from-sky-600 to-indigo-600 border border-transparent hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-sky-500/40 active:scale-95 text-white text-[10px] font-extrabold shrink-0 cursor-pointer transition-all duration-150">Phân tích</button>
-                            </div>`;
-                        }).join('')}</div>` : `<div class="py-10 text-center text-xs text-slate-500">Chưa có bài đăng nào</div>`}
-                    `;
-                    const cListEl = byId('tfStContentList');
-                    if (cListEl) {
-                        requestAnimationFrame(() => {
-                            const cards = Array.from(cListEl.children);
-                            if (cards.length > 5) {
-                                const topY = cListEl.getBoundingClientRect().top;
-                                const fifthBot = Math.ceil(cards[4].getBoundingClientRect().bottom - topY);
-                                if (fifthBot > 100) cListEl.style.maxHeight = `${fifthBot + 2}px`;
-                            }
-                        });
-                    }
-                    bodyEl.querySelectorAll('[data-st-csort]').forEach((b) => {
-                        b.onclick = () => { stState.contentSort = b.dataset.stCsort; renderStudio(); };
-                    });
-                    bodyEl.querySelectorAll('[data-st-post-id]').forEach((row) => {
-                        row.onclick = () => {
-                            const vid = row.dataset.stPostId;
-                            const vObj = mergedMap.get(vid);
-                            if (vObj) openVideoAnalyticsModal(channel.id, vObj).catch((err) => toast(err.message, 'error'));
-                        };
-                    });
-                } else if (stState.tab === 'viewers') {
-                    bodyEl.classList.add('max-h-[56vh]', 'overflow-y-auto');
-                    const vw = d.viewers || {};
-                    const totV = vw.total_viewers || {};
-                    const engV = vw.engaged_viewers || {};
-                    const selTot = stState.vwMetric !== 'engaged_viewers';
-                    bodyEl.innerHTML = `
-                        <div class="grid grid-cols-2 gap-2">
-                            <div data-st-vw="total_viewers" class="rounded-xl p-2.5 border cursor-pointer transition ${selTot ? 'bg-[#13203b] border-sky-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
-                                <div class="text-[10.5px] font-bold text-slate-300">Tổng số người xem</div>
-                                <div class="text-base font-black font-mono text-white mt-0.5">${fmtCompact(totV.total)}</div>
-                                ${fmtDeltaBadge(totV)}
-                            </div>
-                            <div data-st-vw="engaged_viewers" class="rounded-xl p-2.5 border cursor-pointer transition ${!selTot ? 'bg-[#13203b] border-cyan-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
-                                <div class="text-[10.5px] font-bold text-slate-300">Người xem tương tác</div>
-                                <div class="text-base font-black font-mono text-white mt-0.5">${engV.has_data ? fmtCompact(engV.total) : '—'}</div>
-                                ${engV.has_data ? fmtDeltaBadge(engV) : '<div class="text-[10px] text-slate-500 mt-0.5">Chưa có dữ liệu</div>'}
-                            </div>
-                        </div>
-                        ${renderLineChart(selTot ? totV.series : engV.series, selTot ? '#38bdf8' : '#22d3ee', 'tfStVwChart')}
-                        ${renderDemographics('Thông tin chuyên sâu về người xem', 'vw', stState.vwDemo, vw)}
-                    `;
-                    bodyEl.querySelectorAll('[data-st-vw]').forEach((el) => {
-                        el.onclick = () => { stState.vwMetric = el.dataset.stVw; renderStudio(); };
-                    });
-                    bodyEl.querySelectorAll('[data-st-demo]').forEach((el) => {
-                        el.onclick = () => { stState.vwDemo = el.dataset.stDemo.split(':')[1]; renderStudio(); };
-                    });
-                    wireChartHover(bodyEl);
-                } else if (stState.tab === 'followers') {
-                    bodyEl.classList.add('max-h-[56vh]', 'overflow-y-auto');
-                    const fl = d.followers || {};
-                    const netF = fl.net_followers || {};
-                    const selTot = stState.flMetric !== 'net_followers';
-                    bodyEl.innerHTML = `
-                        <div class="grid grid-cols-2 gap-2">
-                            <div data-st-fl="total_followers" class="rounded-xl p-2.5 border cursor-pointer transition ${selTot ? 'bg-[#13203b] border-sky-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
-                                <div class="text-[10.5px] font-bold text-slate-300">Tổng số follower</div>
-                                <div class="text-base font-black font-mono text-white mt-0.5">${fmtNum(fl.total_followers)}</div>
-                                <div class="text-[10px] text-slate-400 mt-0.5">Từ trước tới nay</div>
-                            </div>
-                            <div data-st-fl="net_followers" class="rounded-xl p-2.5 border cursor-pointer transition ${!selTot ? 'bg-[#13203b] border-emerald-400 shadow-sm' : 'bg-[#0e1629] border-slate-700/70 hover:border-slate-500'}">
-                                <div class="text-[10.5px] font-bold text-slate-300">Số follower ròng</div>
-                                <div class="text-base font-black font-mono text-white mt-0.5">${fmtNum(netF.total)}</div>
-                                ${fmtDeltaBadge(netF)}
-                            </div>
-                        </div>
-                        ${renderLineChart(selTot ? fl.total_series : netF.series, selTot ? '#38bdf8' : '#34d399', 'tfStFlChart')}
-                        ${renderDemographics('Thông tin chuyên sâu về follower', 'fl', stState.flDemo, fl)}
-                    `;
-                    bodyEl.querySelectorAll('[data-st-fl]').forEach((el) => {
-                        el.onclick = () => { stState.flMetric = el.dataset.stFl; renderStudio(); };
-                    });
-                    bodyEl.querySelectorAll('[data-st-demo]').forEach((el) => {
-                        el.onclick = () => { stState.flDemo = el.dataset.stDemo.split(':')[1]; renderStudio(); };
-                    });
-                    wireChartHover(bodyEl);
-                }
-            };
-
-            const loadStudioData = async (force = false) => {
-                const ckKey = `${channel.id}:${stState.days}`;
-                const cached = window._tfStudioCache[ckKey];
-                if (!force && cached && (Date.now() - cached.ts) < 180000) {
-                    stState.data = cached.data;
-                    stState.loading = false;
-                    renderStudio();
-                    return;
-                }
-                stState.loading = true;
-                stState.error = '';
-                renderStudio();
-                try {
-                    const res = await apiCmd('utility_action', {
-                        kind: 'studio_analytics',
-                        channel_id: channel.id,
-                        days: stState.days,
-                        include_posts: true,
-                    }, 25);
-                    window._tfStudioCache[ckKey] = { ts: Date.now(), data: res };
-                    stState.data = res;
-                } catch (err) {
-                    stState.data = null;
-                    stState.error = err?.message || 'Lỗi kết nối TikTok Studio';
-                    toast(`Lỗi tải TikTok Studio: ${stState.error}`, 'error');
-                } finally {
-                    stState.loading = false;
-                    renderStudio();
-                }
-            };
-            const refBtn = byId('tfStudioRefresh');
-            if (refBtn) refBtn.onclick = () => { loadStudioData(true); refreshStudioTopCards(true); };
-            loadStudioData(false);
-            refreshStudioTopCards(false);
-        };
+            },
+            onOpenFypList: (freshCh, fypListSt) => {
+                openPvVideoListModal(`Danh sách Video mất FYP (${fypListSt.length}) · <span class="text-amber-300">${esc(handleText)}</span>`, fypListSt, true);
+            },
+        });
         const closeVisMenus = () => gridEl?.querySelectorAll('[data-tf-pv-vismenu]').forEach((m) => m.classList.add('hidden'));
         const onDocOutsideVis = (e) => {
             if (!byId('tfPvGrid') || pState.closed) {
@@ -6578,6 +6609,17 @@
                                     <div data-tf-mob-hidden-ov="${esc(ch.id)}" style="display:${hov.active ? 'flex' : 'none'};" class="absolute inset-0 z-20 items-center justify-center p-2 pointer-events-none">${hov.html}</div>`;
                                 })()}
                             </div>
+                            <div data-tf-mob-bottom-actions="${esc(ch.id)}" class="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-1 pt-0.5 shrink-0">
+                                <button type="button" data-tf-mob-notices="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="Thông báo hệ thống" class="h-[24px] min-w-0 px-1 rounded-lg bg-gradient-to-r from-[#23406d] to-[#1e355b] enabled:hover:brightness-125 enabled:hover:border-sky-300 disabled:opacity-45 border border-sky-400/50 text-[8.5px] font-extrabold text-white flex items-center justify-center gap-1 transition cursor-pointer disabled:cursor-not-allowed">
+                                    <i class="fa-solid fa-bell text-amber-300 text-[8.5px] shrink-0"></i><span class="truncate">Thông báo</span>
+                                </button>
+                                <button type="button" data-tf-mob-manual-upload="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="Đăng video thủ công" class="relative h-[24px] w-[30px] rounded-lg flex items-center justify-center cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed enabled:hover:scale-105 active:scale-95 transition-all duration-150 shrink-0" style="background:linear-gradient(90deg,#25f4ee 0%,#25f4ee 48%,#fe2c55 52%,#fe2c55 100%);padding:0 2.5px;box-shadow:0 2px 8px rgba(254,44,85,0.35);">
+                                    <span class="w-full h-full rounded-[6px] bg-white text-slate-950 font-black text-[14px] leading-none flex items-center justify-center">+</span>
+                                </button>
+                                <button type="button" data-tf-mob-studio="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="TikTok Studio" class="h-[24px] min-w-0 px-1 rounded-lg bg-gradient-to-r from-[#273c6f] to-[#1d2d57] enabled:hover:brightness-125 enabled:hover:border-indigo-300 disabled:opacity-45 border border-indigo-400/50 text-[8.5px] font-extrabold text-white flex items-center justify-center gap-1 transition cursor-pointer disabled:cursor-not-allowed">
+                                    <i class="fa-brands fa-tiktok text-cyan-300 text-[8.5px] shrink-0"></i><span class="truncate">TikTok Studio</span>
+                                </button>
+                            </div>
                         </div>`}
 
                         <!-- Bottom bar: Folder upload + PIA / Proxy -->
@@ -7119,6 +7161,60 @@
                             crpCnt,
                         );
                         openChannelStrikeScannerModal(chObj, expectedViol);
+                        return;
+                    }
+                    const noticesBtn = e.target.closest('[data-tf-mob-notices]');
+                    if (noticesBtn) {
+                        e.stopPropagation();
+                        if (noticesBtn.disabled) return;
+                        const cid = noticesBtn.getAttribute('data-tf-mob-notices');
+                        if (cid) renderSystemNoticesModal(cid).catch((err) => toast(err.message, 'error'));
+                        return;
+                    }
+                    const manUpBtn = e.target.closest('[data-tf-mob-manual-upload]');
+                    if (manUpBtn) {
+                        e.stopPropagation();
+                        if (manUpBtn.disabled) return;
+                        const cid = manUpBtn.getAttribute('data-tf-mob-manual-upload');
+                        const chObj = (latestState?.snapshot?.channels || []).find((c) => c.id === cid);
+                        if (chObj) {
+                            openChannelManualUploadModal(chObj, {
+                                onUploaded: () => {
+                                    window._tfPvChannelCache?.delete(cid);
+                                    if (typeof window._tfReloadMobileCard === 'function') {
+                                        window._tfReloadMobileCard(cid, { silent: true });
+                                    }
+                                },
+                            });
+                        }
+                        return;
+                    }
+                    const studioBtn = e.target.closest('[data-tf-mob-studio]');
+                    if (studioBtn) {
+                        e.stopPropagation();
+                        if (studioBtn.disabled) return;
+                        const cid = studioBtn.getAttribute('data-tf-mob-studio');
+                        const chObj = (latestState?.snapshot?.channels || []).find((c) => c.id === cid);
+                        if (chObj) {
+                            openChannelTikTokStudioModal(chObj, {
+                                getItems: () => getCachedItems(cid),
+                                getCoverCache: () => {
+                                    const fe = (window._tfPvChannelCache || new Map()).get(cid);
+                                    const me = (window._tfPvMiniCache || new Map()).get(cid);
+                                    return fe?.coverCache || me?.coverCache || new Map();
+                                },
+                                onOpenStrikeList: (freshCh, strikeVids, violCntLive) => {
+                                    openChannelStrikeScannerModal(freshCh, Math.max(violCntLive, strikeVids.length));
+                                },
+                                onOpenFypList: (freshCh, fypListSt) => {
+                                    if (fypListSt.length) openQuickList(freshCh.id, `Video mất FYP (${fypListSt.length})`, fypListSt);
+                                },
+                            });
+                        }
+                        return;
+                    }
+                    if (e.target.closest('[data-tf-mob-bottom-actions]')) {
+                        e.stopPropagation();
                         return;
                     }
                 });
