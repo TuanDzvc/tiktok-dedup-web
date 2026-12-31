@@ -3474,7 +3474,7 @@
                 <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                     <div class="min-w-0">
                         <div class="text-[13.5px] font-black text-white truncate flex items-center gap-1.5"><span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white text-[10.5px] shadow-sm shadow-rose-500/40 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span><span class="truncate">Danh sách Video bị gậy · <span class="text-rose-300">${esc(handleText)}</span></span></div>
-                        <div id="tfStrikeScanStatus" class="text-[10.5px] text-slate-300 mt-0.5 flex items-center gap-1.5 flex-wrap"></div>
+                        <div id="tfStrikeScanStatus" class="text-[10.5px] leading-none text-slate-300 mt-1 flex items-center gap-1.5 flex-wrap"></div>
                     </div>
                     <button type="button" id="tfStrikeScanClose" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold flex items-center justify-center cursor-pointer shrink-0">×</button>
                 </div>
@@ -3536,7 +3536,7 @@
             const d = new Date(lastScannedAt);
             const hh = String(d.getHours()).padStart(2, '0');
             const mm = String(d.getMinutes()).padStart(2, '0');
-            return ` · <span class="text-sky-300 font-semibold">Đã lưu lúc ${hh}:${mm}</span>`;
+            return `<span class="text-slate-500">·</span><span class="text-sky-300 font-semibold">Đã lưu lúc ${hh}:${mm}</span>`;
         };
 
         const renderModal = (errMsg = '') => {
@@ -3555,9 +3555,9 @@
                 } else if (errMsg) {
                     stEl.innerHTML = `<span class="text-rose-300">⚠ Lỗi quét: ${esc(errMsg)} (tìm thấy ${tgtLbl})</span>`;
                 } else if (targetCount > 0 && found.length >= targetCount) {
-                    stEl.innerHTML = `<span class="text-emerald-300 font-bold">✅ Tìm thấy ${found.length}/${targetCount} video bị gậy còn hạn.</span>${savedSuffix}`;
+                    stEl.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-400 text-[11px] shrink-0"></i><span class="text-emerald-300 font-bold">Tìm thấy ${found.length}/${targetCount} video bị gậy còn hạn.</span>${savedSuffix}`;
                 } else if (!scanHasMore && reachedMonthCutoff) {
-                    stEl.innerHTML = `<span class="text-emerald-300 font-bold">✅ Tìm thấy ${found.length}${targetCount > 0 ? '/' + targetCount : ''} video bị gậy còn hạn.</span>${savedSuffix}`;
+                    stEl.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-400 text-[11px] shrink-0"></i><span class="text-emerald-300 font-bold">Tìm thấy ${found.length}${targetCount > 0 ? '/' + targetCount : ''} video bị gậy còn hạn.</span>${savedSuffix}`;
                 } else if (!scanHasMore) {
                     stEl.innerHTML = `<span class="text-slate-300">Đã quét hết <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy còn hạn.</span>${savedSuffix}`;
                 } else {
