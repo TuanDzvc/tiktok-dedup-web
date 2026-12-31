@@ -3108,7 +3108,7 @@
         const visLabel = (vis) => (Number(vis) === 2 ? 'Chỉ mình tôi' : (Number(vis) === 3 ? 'Bạn bè' : 'Công khai'));
         const acctCc = String(channel.monetize?.country || channel.country || '').trim().toUpperCase();
         const acctFlagHtml = (acctCc && acctCc !== '—')
-            ? `<span class="inline-flex items-center ml-0.5 shrink-0">${regionFlagImg(acctCc, 'w-4 h-3', '')}</span>`
+            ? `<span class="inline-flex items-center ml-1.5 shrink-0">${regionFlagImg(acctCc, 'w-4 h-3', '')}</span>`
             : '';
         const privRaw = String(channel.monetize?.privacy || channel.privacy || '').toLowerCase();
         const mcViolText = String(channel.monetize?.violation_text || '').trim();
@@ -5609,7 +5609,7 @@
                 const limit = Number(ch.daily_upload_limit || 3);
                 const doneToday = upToday >= limit;
                 const cc = String(ch.monetize?.country || '').trim().toUpperCase();
-                const flagHtml = (cc && cc !== '—') ? regionFlagImg(cc, 'w-3 h-2 ml-0.5 inline-block', '') : '';
+                const flagHtml = (cc && cc !== '—') ? regionFlagImg(cc, 'w-3 h-2 ml-1.5 inline-block', '') : '';
                 const privRawCard = String(ch.monetize?.privacy || ch.privacy || '').toLowerCase();
                 const isAcctPrivCard = privRawCard.includes('riêng tư') || privRawCard.includes('private');
                 const acctPrivIconHtml = `<span data-tf-mob-priv="${esc(ch.id)}" title="${isAcctPrivCard ? 'Tài khoản Riêng tư' : 'Tài khoản Công khai'}" class="inline-flex items-center mr-1 shrink-0">${mobVisSvg(isAcctPrivCard ? 2 : 1)}</span>`;
