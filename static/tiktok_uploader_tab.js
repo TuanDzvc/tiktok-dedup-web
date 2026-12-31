@@ -57,15 +57,22 @@
     const uploadCheckboxes = {
         delete_after_upload: ['tfChkDeleteAfter', 'tfMonChkDeleteAfter'],
         cleanup_cache_after_finish: ['tfChkOptimizeCache', 'tfMonChkAutoCache'],
-        upload_via_mobile_api: ['tfChkMobileApiUpload'],
         visible_browser: ['tfChkVisibleBrowser'],
     };
 
+    function webApiUploadEnabled(snap = latestState?.snapshot) {
+        if (uploadSettingEdits.has('upload_via_web_api')) return Boolean(uploadSettingEdits.get('upload_via_web_api').value);
+        return Boolean(snap?.run_settings?.upload_via_web_api);
+    }
     function mobileApiUploadEnabled(snap = latestState?.snapshot) {
+        if (webApiUploadEnabled(snap)) return false;
         if (uploadSettingEdits.has('upload_via_mobile_api')) return Boolean(uploadSettingEdits.get('upload_via_mobile_api').value);
-        const el = byId('tfChkMobileApiUpload');
-        if (el) return Boolean(el.checked);
         return Boolean(snap?.run_settings?.upload_via_mobile_api);
+    }
+    function currentUploadMode(snap = latestState?.snapshot) {
+        if (webApiUploadEnabled(snap)) return 'web';
+        if (mobileApiUploadEnabled(snap)) return 'mobile';
+        return 'browser';
     }
     function visibleBrowserEnabled(snap = latestState?.snapshot) {
         if (uploadSettingEdits.has('visible_browser')) return Boolean(uploadSettingEdits.get('visible_browser').value);
@@ -892,10 +899,10 @@
                                             <input type="checkbox" id="tfChkOptimizeCache" class="accent-blue-500" />
                                             <span>Tối ưu cache</span>
                                         </label>
-                                        <label title="Upload qua Mobile API" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#10221d] border border-emerald-500/50 text-[11px] font-bold text-emerald-300 cursor-pointer whitespace-nowrap">
-                                            <input type="checkbox" id="tfChkMobileApiUpload" class="accent-emerald-500" />
-                                            <span>⚡ Upload qua Mobile API</span>
-                                        </label>
+                                        <button type="button" id="tfSelUploadModeBtn" data-mode="browser" title="Chọn chế độ Upload" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-600/70 text-[11px] font-bold text-slate-200 hover:brightness-110 transition cursor-pointer whitespace-nowrap">
+                                            <span id="tfSelUploadModeText">🖥 Upload: Trình duyệt</span>
+                                            <i class="fa-solid fa-chevron-down text-[9px] opacity-80"></i>
+                                        </button>
                                         <label title="Hiện trình duyệt khi login/upload" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-sky-500/45 text-[11px] font-semibold text-sky-200 cursor-pointer whitespace-nowrap">
                                             <input type="checkbox" id="tfChkVisibleBrowser" class="accent-sky-400" />
                                             <span>Hiện trình duyệt khi login/upload</span>
@@ -2187,7 +2194,7 @@
 
     async function apiCmd(action, payload = {}, waitSec = undefined, agentId = undefined, signal = undefined) {
         if (action === 'start_channels' || action === 'start_group_upload') {
-            payload = { ...payload, overrides: { open_folder_upload_monitor: folderMonitorEnabled(), upload_via_mobile_api: mobileApiUploadEnabled(), ...payload.overrides } };
+            payload = { ...payload, overrides: { open_folder_upload_monitor: folderMonitorEnabled(), upload_via_web_api: webApiUploadEnabled(), upload_via_mobile_api: mobileApiUploadEnabled(), ...payload.overrides } };
         }
         const body = { action, payload };
         if (waitSec !== undefined) body.wait_sec = waitSec;
@@ -3437,7 +3444,7 @@
                         <input type="file" id="tfManUpFileInput" accept="video/*" class="hidden" />
                         <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-sky-500/20 to-rose-500/20 border border-white/15 flex items-center justify-center text-2xl">🎬</div>
                         <div class="text-xs font-extrabold text-white">Kéo thả video vào đây hoặc bấm để chọn file</div>
-                        <div class="text-[10.5px] text-slate-400">Hỗ trợ MP4 / MOV · Đẩy thẳng qua Mobile API</div>
+                        <div class="text-[10.5px] text-slate-400">Hỗ trợ MP4 / MOV · Đẩy thẳng qua ${currentUploadMode() === 'web' ? 'Web API (PC)' : 'Mobile API'}</div>
                     </div>
                     <div id="tfManUpLastDone" class="hidden rounded-xl bg-emerald-950/50 border border-emerald-500/40 px-3 py-2 text-[11px] font-bold text-emerald-300 leading-relaxed"></div>
 
@@ -5707,7 +5714,7 @@
                         <div class="flex-1 min-h-0 px-2 py-1.5 flex flex-col justify-between gap-1.5 text-left" style="background:linear-gradient(180deg,#12182b 0%,#0d1324 100%);">
                             <div class="flex items-center justify-between gap-1 border-b border-white/10 pb-1 shrink-0">
                                 <span class="text-[9.5px] font-black text-cyan-300 truncate">⬆️ Đăng Video (${mui.idx || 1}/${mui.total || 1})</span>
-                                <span class="text-[8px] font-mono text-amber-300 truncate max-w-[105px]">${esc(mui.proxy_label || 'Mobile API')}</span>
+                                <span class="text-[8px] font-mono text-amber-300 truncate max-w-[105px]">${esc(mui.proxy_label || (currentUploadMode() === 'web' ? 'Web API' : 'Mobile API'))}</span>
                             </div>
                             <!-- Preview thumb + progress -->
                             <div class="relative flex-1 min-h-[120px] rounded-xl overflow-hidden bg-black border border-cyan-400/40 flex items-center justify-center">
@@ -10559,11 +10566,61 @@
         }
     }, 1000);
 
+    function syncUploadModeButton(snap = latestState?.snapshot) {
+        const btn = byId('tfSelUploadModeBtn');
+        const txt = byId('tfSelUploadModeText');
+        if (!btn || !txt) return;
+        const mode = currentUploadMode(snap);
+        btn.setAttribute('data-mode', mode);
+        const busy = Boolean(uploadSettingEdits.get('upload_via_web_api')?.saving || uploadSettingEdits.get('upload_via_mobile_api')?.saving);
+        btn.disabled = busy;
+        if (mode === 'web') {
+            txt.textContent = '🌐 Upload: Web API';
+            btn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0f241f] border border-emerald-500/60 text-[11px] font-bold text-emerald-300 hover:brightness-110 transition cursor-pointer whitespace-nowrap';
+        } else if (mode === 'mobile') {
+            txt.textContent = '⚡ Upload: Mobile API';
+            btn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#241c10] border border-amber-500/60 text-[11px] font-bold text-amber-300 hover:brightness-110 transition cursor-pointer whitespace-nowrap';
+        } else {
+            txt.textContent = '🖥 Upload: Trình duyệt';
+            btn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-600/70 text-[11px] font-bold text-slate-200 hover:brightness-110 transition cursor-pointer whitespace-nowrap';
+        }
+    }
+
+    async function saveUploadMode(mode) {
+        const patch = {
+            upload_via_web_api: mode === 'web',
+            upload_via_mobile_api: mode === 'mobile',
+            open_folder_upload_monitor: false,
+        };
+        for (const [k, v] of Object.entries(patch)) {
+            uploadSettingEdits.set(k, { value: v, saving: true });
+        }
+        syncUploadModeButton();
+        try {
+            const result = await apiCmd('update_run_settings', patch);
+            for (const [k, v] of Object.entries(patch)) {
+                const ed = uploadSettingEdits.get(k);
+                if (ed) {
+                    ed.rev = result?.rev;
+                    ed.expires = Date.now() + 15000;
+                    ed.saving = false;
+                }
+                if (k === 'open_folder_upload_monitor') localStorage.setItem('tf_open_folder_upload_monitor:' + workspaceOwner, String(v));
+                if (latestState?.snapshot?.run_settings) latestState.snapshot.run_settings[k] = v;
+            }
+        } catch (error) {
+            for (const k of Object.keys(patch)) uploadSettingEdits.delete(k);
+            toast(error.message, 'error');
+        } finally {
+            syncUploadModeButton();
+        }
+    }
+
     function syncUploadCheckboxes(snap = latestState?.snapshot) {
         const settings = snap?.run_settings || {};
         for (const [key, ids] of Object.entries(uploadCheckboxes)) {
             const edit = uploadSettingEdits.get(key);
-            const defaultVal = (key === 'upload_via_mobile_api' || key === 'visible_browser') ? false : true;
+            const defaultVal = (key === 'visible_browser') ? false : true;
             const value = key === 'open_folder_upload_monitor' ? folderMonitorEnabled(snap) : edit?.value ?? Boolean(settings[key] ?? defaultVal);
             for (const id of ids) {
                 const input = byId(id);
@@ -10573,6 +10630,7 @@
                 }
             }
         }
+        syncUploadModeButton(snap);
     }
 
     async function saveUploadCheckbox(key, value) {
@@ -10607,6 +10665,26 @@
     for (const [key, [id]] of Object.entries(uploadCheckboxes)) {
         byId(id)?.addEventListener('change', (event) => saveUploadCheckbox(key, event.target.checked));
     }
+    byId('tfSelUploadModeBtn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const btn = e.currentTarget;
+        const curMode = currentUploadMode();
+        const opts = [
+            { id: 'web', label: '🌐 Web API (chuẩn Web PC)' },
+            { id: 'mobile', label: '⚡ Mobile API (Android)' },
+            { id: 'browser', label: '🖥 Trình duyệt (Orbita)' },
+        ];
+        const html = opts.map((o) => `<button type="button" data-tf-pick-umode="${o.id}" class="tf-util-item ${o.id === curMode ? 'active' : ''}"><span>${o.label}</span></button>`).join('');
+        openCustomDropdown(btn, html, { align: 'left', minWidth: 205 });
+        byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-pick-umode]').forEach((opt) => {
+            opt.onclick = (ev) => {
+                ev.stopPropagation();
+                const val = opt.getAttribute('data-tf-pick-umode') || 'browser';
+                closeFloatingMenus();
+                saveUploadMode(val);
+            };
+        });
+    });
     byId('tfSelParallelBtn')?.addEventListener('click', (e) => {
         e.stopPropagation();
         const btn = e.currentTarget;
