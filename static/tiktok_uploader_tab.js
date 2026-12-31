@@ -3293,6 +3293,61 @@
         if (document.activeElement && main.contains(document.activeElement)) document.activeElement.blur();
     }
 
+    const STRIKE_SCAN_CACHE_KEY = 'tf_strike_scan_cache_v1';
+    const STRIKE_SCAN_COOLDOWN_MS = 30 * 60 * 1000;
+
+    function readStrikeScanCache(cid) {
+        if (!cid) return null;
+        try {
+            const raw = localStorage.getItem(STRIKE_SCAN_CACHE_KEY);
+            if (!raw) return null;
+            const map = JSON.parse(raw);
+            return (map && typeof map === 'object' && map[cid]) ? map[cid] : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function writeStrikeScanCache(cid, entry) {
+        if (!cid || !entry) return;
+        try {
+            let map = {};
+            try {
+                const parsed = JSON.parse(localStorage.getItem(STRIKE_SCAN_CACHE_KEY) || '{}');
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) map = parsed;
+            } catch (_) {}
+            const compactStrikes = (Array.isArray(entry.strikes) ? entry.strikes : []).map((v) => ({
+                aweme_id: String(v.aweme_id || v.id || ''),
+                desc: String(v.desc || v.title || ''),
+                cover_url: String(v.cover_url || v.cover || ''),
+                create_time: Number(v.create_time || 0),
+                play_count: Number(v.play_count || v.views || 0),
+                is_crp_punished: Boolean(v.is_crp_punished),
+                is_takedown: Boolean(v.is_takedown),
+                crp_reason_title: String(v.crp_reason_title || ''),
+                penalty_details: String(v.penalty_details || ''),
+                penalty_id: String(v.penalty_id ?? '0'),
+                issuer: String(v.issuer || ''),
+                appeal_status: Number(v.appeal_status ?? 0),
+                should_show_appeal_image: v.should_show_appeal_image,
+                share_url: String(v.share_url || ''),
+            })).filter((x) => x.aweme_id);
+            map[cid] = {
+                strikes: compactStrikes,
+                scannedCount: Number(entry.scannedCount || 0),
+                cursor: Number(entry.cursor || 0),
+                hasMore: Boolean(entry.hasMore),
+                scannedAt: Number(entry.scannedAt || Date.now()),
+            };
+            const keys = Object.keys(map);
+            if (keys.length > 80) {
+                keys.sort((a, b) => Number(map[a]?.scannedAt || 0) - Number(map[b]?.scannedAt || 0));
+                for (let i = 0; i < keys.length - 80; i++) delete map[keys[i]];
+            }
+            localStorage.setItem(STRIKE_SCAN_CACHE_KEY, JSON.stringify(map));
+        } catch (_) {}
+    }
+
     function openChannelStrikeScannerModal(channelOrId, expectedStrikes = 0, opts = {}) {
         const snap = latestState?.snapshot || {};
         const channel = (typeof channelOrId === 'string')
@@ -3334,20 +3389,34 @@
         const cachedMini = miniStore.get(cid);
         const covCache = opts.pState?.coverCache || cachedFull?.coverCache || cachedMini?.coverCache || new Map();
 
+        const savedCache = readStrikeScanCache(cid);
         const initItems = (Array.isArray(opts.pState?.items) && opts.pState.items.length)
             ? opts.pState.items
             : (Array.isArray(cachedFull?.items) && cachedFull.items.length
                 ? cachedFull.items
                 : (Array.isArray(cachedMini?.items) ? cachedMini.items : []));
         const itemsMap = new Map();
+        // Seed saved strikes first (survives F5 even when older than top 21 videos)
+        if (Array.isArray(savedCache?.strikes)) {
+            for (const st of savedCache.strikes) {
+                const k = String(st?.aweme_id || st?.id || '').trim();
+                if (k) itemsMap.set(k, { ...st, aweme_id: k });
+            }
+        }
         for (const it of initItems) {
             const k = String(it?.aweme_id || it?.id || '').trim();
-            if (k) itemsMap.set(k, { ...it, aweme_id: k });
+            if (k) itemsMap.set(k, { ...(itemsMap.get(k) || {}), ...it, aweme_id: k });
         }
-        let scanCursor = Number(opts.pState?.cursor ?? cachedFull?.cursor ?? 0) || 0;
-        let scanHasMore = (opts.pState?.hasMore !== undefined)
-            ? Boolean(opts.pState.hasMore)
-            : (cachedFull?.hasMore !== undefined ? Boolean(cachedFull.hasMore) : true);
+        const savedCur = Number(savedCache?.cursor || 0);
+        const liveCur = Number(opts.pState?.cursor ?? cachedFull?.cursor ?? 0) || 0;
+        let scanCursor = Math.max(liveCur, savedCur);
+        let scanHasMore = (savedCache && savedCache.scannedAt && savedCur >= liveCur)
+            ? Boolean(savedCache.hasMore)
+            : ((opts.pState?.hasMore !== undefined)
+                ? Boolean(opts.pState.hasMore)
+                : (cachedFull?.hasMore !== undefined ? Boolean(cachedFull.hasMore) : true));
+        let lastScannedAt = Number(savedCache?.scannedAt || 0);
+        let totalScanned = Math.max(itemsMap.size, Number(savedCache?.scannedCount || 0));
         let scanning = false;
         let stopped = false;
         let closed = false;
@@ -3388,14 +3457,23 @@
 
         const getStrikeList = () => Array.from(itemsMap.values()).filter(isStrikeVid);
 
-        const persistSynced = () => {
+        const persistSynced = (markScannedNow = false) => {
+            if (markScannedNow) lastScannedAt = Date.now();
             const mergedArr = Array.from(itemsMap.values());
+            totalScanned = Math.max(totalScanned, mergedArr.length);
             fullStore.set(cid, {
                 items: mergedArr,
                 cursor: scanCursor,
                 hasMore: scanHasMore,
                 coverCache: covCache,
                 fetchedAt: Date.now(),
+            });
+            writeStrikeScanCache(cid, {
+                strikes: getStrikeList(),
+                scannedCount: totalScanned,
+                cursor: scanCursor,
+                hasMore: scanHasMore,
+                scannedAt: lastScannedAt || Date.now(),
             });
             if (opts.pState) {
                 opts.pState.items = mergedArr;
@@ -3408,14 +3486,23 @@
             }
         };
 
+        const fmtSavedAgo = () => {
+            if (!lastScannedAt) return '';
+            const d = new Date(lastScannedAt);
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mm = String(d.getMinutes()).padStart(2, '0');
+            return ` · <span class="text-slate-400">Đã lưu lúc ${hh}:${mm}</span>`;
+        };
+
         const renderModal = (errMsg = '') => {
             if (closed) return;
             const stEl = byId('tfStrikeScanStatus');
             const listEl = byId('tfStrikeScanList');
             const footEl = byId('tfStrikeScanFooter');
             const found = getStrikeList();
-            const scannedCnt = itemsMap.size;
+            const scannedCnt = Math.max(itemsMap.size, totalScanned);
             const tgtLbl = targetCount > 0 ? `${found.length}/${targetCount}` : `${found.length}`;
+            const savedSuffix = fmtSavedAgo();
 
             if (stEl) {
                 if (scanning) {
@@ -3423,11 +3510,11 @@
                 } else if (errMsg) {
                     stEl.innerHTML = `<span class="text-rose-300">⚠ Lỗi quét: ${esc(errMsg)} (đã quét ${scannedCnt} video · tìm thấy ${tgtLbl})</span>`;
                 } else if (targetCount > 0 && found.length >= targetCount) {
-                    stEl.innerHTML = `<span class="text-emerald-300 font-bold">✅ Đã tìm thấy đủ ${found.length}/${targetCount} video bị gậy (trong ${scannedCnt} video đã quét).</span>`;
+                    stEl.innerHTML = `<span class="text-emerald-300 font-bold">✅ Đã tìm thấy đủ ${found.length}/${targetCount} video bị gậy (trong ${scannedCnt} video đã quét).</span>${savedSuffix}`;
                 } else if (!scanHasMore) {
-                    stEl.innerHTML = `<span class="text-slate-300">Đã quét hết <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy.</span>`;
+                    stEl.innerHTML = `<span class="text-slate-300">Đã quét hết <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy.</span>${savedSuffix}`;
                 } else {
-                    stEl.innerHTML = `<span class="text-slate-300">Đã quét <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy (vẫn còn video cũ hơn).</span>`;
+                    stEl.innerHTML = `<span class="text-slate-300">Đã quét <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy (vẫn còn video cũ hơn).</span>${savedSuffix}`;
                 }
             }
 
@@ -3508,7 +3595,12 @@
             scanning = true;
             stopped = false;
             const hasPending = Array.from(itemsMap.values()).some((x) => x.penalty_check === 'pending');
-            if (fromStart || itemsMap.size === 0 || hasPending) {
+            if (fromStart) {
+                itemsMap.clear();
+                totalScanned = 0;
+                scanCursor = 0;
+                scanHasMore = true;
+            } else if (itemsMap.size === 0 || (hasPending && !lastScannedAt)) {
                 scanCursor = 0;
                 scanHasMore = true;
             }
@@ -3535,12 +3627,13 @@
                         if (!k) continue;
                         itemsMap.set(k, { ...(itemsMap.get(k) || {}), ...it, aweme_id: k });
                     }
+                    totalScanned = Math.max(totalScanned + incoming.length, itemsMap.size);
                     scanHasMore = Boolean(page?.has_more);
                     const nextCur = Number(page?.next_cursor || 0);
                     if (nextCur > 0) scanCursor = nextCur;
-                    else scanCursor = itemsMap.size;
+                    else scanCursor = Math.max(scanCursor, totalScanned);
                     pages += 1;
-                    persistSynced();
+                    persistSynced(true);
                     renderModal();
                     const foundNow = getStrikeList();
                     if (targetCount > 0 && foundNow.length >= targetCount) break;
@@ -3550,13 +3643,16 @@
                 lastErr = String(err?.message || err || 'Lỗi không xác định');
             } finally {
                 scanning = false;
+                if (pages > 0) persistSynced(true);
                 renderModal(lastErr);
             }
         };
 
         renderModal();
         const initialFound = getStrikeList();
-        const needAutoScan = scanHasMore && ((targetCount > 0 && initialFound.length < targetCount) || initialFound.length === 0);
+        const cacheFresh = lastScannedAt > 0 && (Date.now() - lastScannedAt) < STRIKE_SCAN_COOLDOWN_MS;
+        const hasEnough = targetCount > 0 && initialFound.length >= targetCount;
+        const needAutoScan = !cacheFresh && !hasEnough && scanHasMore;
         if (needAutoScan) {
             runScan(false);
         }
