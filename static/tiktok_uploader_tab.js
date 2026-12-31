@@ -10572,6 +10572,8 @@
         }
     }, 1000);
 
+    const CHROME_ICON_SVG = '<svg viewBox="0 0 48 48" class="inline-block w-3.5 h-3.5 shrink-0 align-[-2px]" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#4285F4"/><path fill="#EA4335" d="M24 2a22 22 0 0 0-19.05 11l9.52 16.5A11 11 0 0 1 24 13h20.14A22 22 0 0 0 24 2z"/><path fill="#FBBC05" d="M44.14 13H24a11 11 0 0 1 9.53 16.5L24 46a22 22 0 0 0 20.14-33z"/><path fill="#34A853" d="M4.95 13A22 22 0 0 0 24 46l9.53-16.5A11 11 0 0 1 14.47 29.5z"/><circle cx="24" cy="24" r="10.5" fill="#fff"/><circle cx="24" cy="24" r="8" fill="#4285F4"/></svg>';
+
     function syncUploadModeButton(snap = latestState?.snapshot) {
         const btn = byId('tfSelUploadModeBtn');
         const txt = byId('tfSelUploadModeText');
@@ -10580,14 +10582,15 @@
         btn.setAttribute('data-mode', mode);
         const busy = Boolean(uploadSettingEdits.get('upload_via_web_api')?.saving || uploadSettingEdits.get('upload_via_mobile_api')?.saving);
         btn.disabled = busy;
+        txt.className = 'inline-flex items-center gap-1';
         if (mode === 'web') {
-            txt.textContent = '🌐 Upload: Web API';
+            txt.innerHTML = '<span>🌐 Upload: Web API</span>';
             btn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0f241f] border border-emerald-500/60 text-[11px] font-bold text-emerald-300 hover:brightness-110 transition cursor-pointer whitespace-nowrap';
         } else if (mode === 'mobile') {
-            txt.textContent = '⚡ Upload: Mobile API';
+            txt.innerHTML = '<span>📱 Upload: Mobile API</span>';
             btn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#241c10] border border-amber-500/60 text-[11px] font-bold text-amber-300 hover:brightness-110 transition cursor-pointer whitespace-nowrap';
         } else {
-            txt.textContent = '🖥 Upload: Trình duyệt';
+            txt.innerHTML = `${CHROME_ICON_SVG}<span>Upload: Trình duyệt</span>`;
             btn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-600/70 text-[11px] font-bold text-slate-200 hover:brightness-110 transition cursor-pointer whitespace-nowrap';
         }
     }
@@ -10676,11 +10679,11 @@
         const btn = e.currentTarget;
         const curMode = currentUploadMode();
         const opts = [
-            { id: 'web', label: '🌐 Web API (chuẩn Web PC)' },
-            { id: 'mobile', label: '⚡ Mobile API (Android)' },
-            { id: 'browser', label: '🖥 Trình duyệt (Orbita)' },
+            { id: 'web', label: '<span>🌐 Web API (chuẩn Web PC)</span>' },
+            { id: 'mobile', label: '<span>📱 Mobile API (Android)</span>' },
+            { id: 'browser', label: `${CHROME_ICON_SVG}<span>Trình duyệt (Orbita)</span>` },
         ];
-        const html = opts.map((o) => `<button type="button" data-tf-pick-umode="${o.id}" class="tf-util-item ${o.id === curMode ? 'active' : ''}"><span>${o.label}</span></button>`).join('');
+        const html = opts.map((o) => `<button type="button" data-tf-pick-umode="${o.id}" class="tf-util-item ${o.id === curMode ? 'active' : ''}"><span class="inline-flex items-center gap-1.5">${o.label}</span></button>`).join('');
         openCustomDropdown(btn, html, { align: 'center', minWidth: 205 });
         byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-pick-umode]').forEach((opt) => {
             opt.onclick = (ev) => {
