@@ -11545,21 +11545,29 @@
                 ? `<button type="button" data-tf-cp-pen="${esc(v.aweme_id)}" title="${esc(penBtnStyle.title)}" class="h-[22px] px-2 rounded border text-[10px] font-bold leading-none inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${penBtnStyle.cls}">${penBtnStyle.icon}<span>${penBtnStyle.label}</span></button>`
                 : `<span class="h-[22px] px-2 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800 text-[10px] font-bold leading-none inline-flex items-center justify-center gap-1 whitespace-nowrap"><i class="fa-solid fa-check text-[8px]"></i><span>Không</span></span>`);
 
-            const statusHtml = isPriv
-                ? `<span class="text-[11px] font-bold text-rose-400 inline-flex items-center justify-center gap-1"><i class="fa-solid fa-lock text-[10px] text-rose-400"></i><span>Riêng tư</span></span><span class="text-[9px] text-rose-400/80 font-medium">(Ẩn)</span>`
-                : (isFrd
-                    ? `<span class="text-[11px] font-bold text-amber-400 inline-flex items-center justify-center gap-1"><i class="fa-solid fa-user-group text-[10px] text-amber-400"></i><span>Bạn bè</span></span>`
-                    : `<span class="text-[11px] font-bold text-emerald-400 inline-flex items-center justify-center gap-1"><i class="fa-solid fa-globe text-[10px] text-emerald-400"></i><span>Công khai</span></span>`);
+            const isRowBusy = Boolean(cpState.mutation?.activeIds?.has(String(v.aweme_id)));
+            const isRowDeleting = isRowBusy && Boolean(cpState.mutation?.deleting);
+            const statusHtml = isRowBusy
+                ? `<span class="text-[11px] font-bold text-cyan-300 inline-flex items-center justify-center gap-1"><i class="fa-solid fa-spinner animate-spin text-[10px] text-cyan-400"></i><span>${isRowDeleting ? 'Đang xoá…' : 'Đang đổi…'}</span></span>`
+                : (isPriv
+                    ? `<span class="text-[11px] font-bold text-rose-400 inline-flex items-center justify-center gap-1"><i class="fa-solid fa-lock text-[10px] text-rose-400"></i><span>Riêng tư</span></span><span class="text-[9px] text-rose-400/80 font-medium">(Ẩn)</span>`
+                    : (isFrd
+                        ? `<span class="text-[11px] font-bold text-amber-400 inline-flex items-center justify-center gap-1"><i class="fa-solid fa-user-group text-[10px] text-amber-400"></i><span>Bạn bè</span></span>`
+                        : `<span class="text-[11px] font-bold text-emerald-400 inline-flex items-center justify-center gap-1"><i class="fa-solid fa-globe text-[10px] text-emerald-400"></i><span>Công khai</span></span>`));
 
-            const visBtnCls = isPriv
-                ? 'bg-rose-950/80 text-rose-300 border-rose-800 hover:bg-rose-900'
-                : (isFrd ? 'bg-amber-950/80 text-amber-300 border-amber-800 hover:bg-amber-900' : 'bg-sky-950/90 text-sky-200 border-sky-700 hover:bg-sky-900');
-            const visBtnInner = isPriv
-                ? '<i class="fa-solid fa-lock text-[8px]"></i> Riêng tư'
-                : (isFrd ? '<i class="fa-solid fa-user-group text-[8px]"></i> Bạn bè' : '<i class="fa-solid fa-earth-americas text-[8px]"></i> Công khai');
+            const visBtnCls = isRowBusy
+                ? 'bg-cyan-950/90 text-cyan-200 border-cyan-700/80 opacity-70 cursor-wait'
+                : (isPriv
+                    ? 'bg-rose-950/80 text-rose-300 border-rose-800 hover:bg-rose-900'
+                    : (isFrd ? 'bg-amber-950/80 text-amber-300 border-amber-800 hover:bg-amber-900' : 'bg-sky-950/90 text-sky-200 border-sky-700 hover:bg-sky-900'));
+            const visBtnInner = isRowBusy
+                ? `<i class="fa-solid fa-spinner animate-spin text-[8px]"></i> ${isRowDeleting ? 'Đang xoá…' : 'Đang đổi…'}`
+                : (isPriv
+                    ? '<i class="fa-solid fa-lock text-[8px]"></i> Riêng tư'
+                    : (isFrd ? '<i class="fa-solid fa-user-group text-[8px]"></i> Bạn bè' : '<i class="fa-solid fa-earth-americas text-[8px]"></i> Công khai'));
 
             return `
-                <tr class="tf-cp-video-row hover:bg-slate-900/60 transition ${isSelected ? 'bg-cyan-950/20' : ''}">
+                <tr data-tf-cp-row="${esc(v.aweme_id)}" class="tf-cp-video-row hover:bg-slate-900/60 transition ${isRowBusy ? 'bg-cyan-950/35' : (isSelected ? 'bg-cyan-950/20' : '')}">
                     <!-- Chọn -->
                     <td class="py-1 px-2 text-center border-r border-slate-800/80">
                         <input type="checkbox" class="tf-cp-chk rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-0 cursor-pointer" data-vid="${esc(v.aweme_id)}" ${checked} />
@@ -11685,9 +11693,9 @@
                     <td class="py-1 px-1.5 text-center">
                         <div class="tf-cp-row-actions flex flex-col w-24 mx-auto">
                             <div class="relative w-full">
-                                <button type="button" data-tf-cp-visbtn="${esc(v.aweme_id)}" class="w-full text-[10px] font-bold py-1 px-1.5 rounded transition flex items-center justify-center gap-1.5 border shadow-sm ${visBtnCls}" title="Bấm để chọn trạng thái hiển thị">
+                                <button type="button" data-tf-cp-visbtn="${esc(v.aweme_id)}"${isRowBusy ? ' disabled' : ''} class="w-full text-[10px] font-bold py-1 px-1.5 rounded transition flex items-center justify-center gap-1.5 border shadow-sm ${visBtnCls}" title="${isRowBusy ? 'Đang xử lý video này…' : 'Bấm để chọn trạng thái hiển thị'}">
                                     <span class="inline-flex items-center gap-1">${visBtnInner}</span>
-                                    <i class="fa-solid fa-chevron-down text-[8px] opacity-70"></i>
+                                    ${isRowBusy ? '' : '<i class="fa-solid fa-chevron-down text-[8px] opacity-70"></i>'}
                                 </button>
                                 <div data-tf-cp-vismenu="${esc(v.aweme_id)}" class="hidden absolute left-0 right-0 mt-1 w-full bg-[#080d1a] border border-slate-700/90 rounded-lg shadow-2xl p-1 z-30 space-y-0.5 text-center">
                                     <button type="button" data-tf-cp-setvis="${esc(v.aweme_id)}" data-vis="1"${Number(v.visibility) === 1 ? ' disabled title="Video đang ở trạng thái này"' : ''} class="w-full text-center px-1 py-1 rounded text-[10px] font-bold text-emerald-300 ${Number(v.visibility) === 1 ? 'opacity-40 cursor-not-allowed' : 'hover:bg-emerald-950/80'} flex items-center justify-center gap-1 transition"><i class="fa-solid fa-earth-americas text-[9px]"></i> <span>Công khai</span></button>
@@ -13205,30 +13213,58 @@
     async function runCheckPostRowAction(ids, visibility, deleteMode = 'trash') {
         if (cpState.mutation || cpState.loading) return toast('Đang xử lý bảng video, vui lòng chờ.', 'warn');
         const deleting = visibility === undefined;
-        const operation = { channelId: cpState.channelId, covers: cpState.coverLoads, deleted: new Set(), cursors: new Set(), fading: false };
+        const operation = {
+            channelId: cpState.channelId,
+            covers: cpState.coverLoads,
+            deleted: new Set(),
+            cursors: new Set(),
+            activeIds: new Set(),
+            deleting,
+            fading: false,
+        };
         cpState.mutation = operation;
         const limit = Math.max(20, cpState.items.length);
         const failures = [];
         let completed = 0;
         let refillError = '';
         let refillTask = null;
+        let lastPulsedId = '';
         let nextIndex = 0;
         const pending = new Map();
+        const pulseRow = (vid) => {
+            if (deleting || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            const row = byId('tfCpTbody')?.querySelector(`[data-tf-cp-row="${CSS.escape(vid)}"]`);
+            if (!row) return;
+            const glow = visibility === 1
+                ? 'rgba(16, 185, 129, 0.28)'
+                : (visibility === 2 ? 'rgba(244, 63, 94, 0.28)' : 'rgba(245, 158, 11, 0.28)');
+            row.animate(
+                [{ backgroundColor: glow }, { backgroundColor: 'transparent' }],
+                { duration: 500, easing: 'ease-out' }
+            );
+        };
         const startNext = () => {
             if (nextIndex >= ids.length || cpState.mutation !== operation) return;
             const id = ids[nextIndex++];
+            operation.activeIds.add(id);
             pending.set(id, sendCheckPostRowAction(operation, id, visibility, deleteMode));
         };
+        const concurrency = deleting ? Math.min(3, ids.length) : 1;
+        for (let slot = 0; slot < concurrency; slot++) startNext();
         renderCheckPostModal();
         try {
-            for (let slot = 0; slot < Math.min(3, ids.length); slot++) startNext();
             while (pending.size && cpState.mutation === operation) {
                 const { id, error } = await Promise.race(pending.values());
                 pending.delete(id);
+                operation.activeIds.delete(id);
                 if (cpState.mutation !== operation) break;
-                startNext();
+                if (deleting) startNext();
                 if (error) {
                     failures.push(error.message);
+                    if (!deleting) {
+                        startNext();
+                        if (pending.size) renderCheckPostModal();
+                    }
                     continue;
                 }
                 completed++;
@@ -13242,6 +13278,8 @@
                     }
                     if (cpState.mutation !== operation) break;
                     cpState.items = cpState.items.filter(item => String(item.aweme_id) !== id);
+                    cpState.selected.delete(id);
+                    renderCheckPostModal();
                 } else {
                     const item = cpState.items.find(x => String(x.aweme_id) === id);
                     const prevVis = item ? item.visibility : null;
@@ -13264,9 +13302,15 @@
                         if (cpState.mutation !== operation) break;
                     }
                     if (item) item.visibility = visibility;
+                    cpState.selected.delete(id);
+                    startNext();
+                    if (pending.size > 0) {
+                        renderCheckPostModal();
+                        if (!leavesTab) pulseRow(id);
+                    } else {
+                        if (!leavesTab) lastPulsedId = id;
+                    }
                 }
-                cpState.selected.delete(id);
-                renderCheckPostModal();
                 if (deleting && !refillTask && !refillError) {
                     refillTask = refillCheckPostRows(operation, limit)
                         .then(() => {
@@ -13280,6 +13324,7 @@
             if (cpState.mutation === operation) {
                 cpState.mutation = null;
                 renderCheckPostModal();
+                if (lastPulsedId) pulseRow(lastPulsedId);
             }
             if (operation.channelId && cpState.channelId === operation.channelId) {
                 syncChannelVideosToMobCard(operation.channelId, [...cpState.items, ...cpState.refillItems]);
