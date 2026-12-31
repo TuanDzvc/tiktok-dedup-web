@@ -5552,7 +5552,7 @@
                     ch.id, ch.username, ch.display_name, rt.status || '', openBrowserIds.has(ch.id) ? 1 : 0,
                     ch.proxy_id || '', ch.pia_region || '', channelRouteEdits.get(ch.id)?.region || '',
                     folderValueOf(ch), ch.pending_videos || 0, ch.uploaded_today || 0, ch.daily_upload_limit || 3,
-                    s.followers || 0, s.total_likes || 0, s.violations || 0, s.income_30d_usd ?? '', ch.monetize?.balance_text || s.balance_text || (s.balance ?? ''), ch.monetize?.bkt_state || '', ch.monetize?.privacy || ch.privacy || '', ch.youtube_watch_url || '', (activeYtWatchIds.has(ch.id) || ch.youtube_watch?.running ? 1 : 0), tc, muiSig, needsCardLogin(ch) ? 1 : 0,
+                    s.followers || 0, s.total_likes || 0, s.violations || 0, s.income_30d_usd ?? '', ch.monetize?.balance_text || s.balance_text || (s.balance ?? ''), ch.monetize?.bkt_state || '', ch.monetize?.privacy || ch.privacy || '', ch.youtube_watch_url || '', (activeYtWatchIds.has(ch.id) || ch.youtube_watch?.running ? 1 : 0), tc, muiSig, needsCardLogin(ch) ? 1 : 0, (String(rt.stage || '').trim() === 'Auto Login' || (Boolean(snap?.auto_login?.running) && String(snap?.auto_login?.active_channel_id || '') === String(ch.id))) ? 1 : 0,
                 ].join('~');
             }).join('|');
             const buildHiddenUploadOvState = (chObj, snapObj = snap) => {
@@ -5676,8 +5676,12 @@
                 const mcBktText = String(ch.monetize?.bkt_status || '').trim().split('\n')[0].trim();
                 const mcBktState = String(ch.monetize?.bkt_state || '').trim();
                 let bktBadge = '';
-                if (running) {
-                    const rLbl = { uploading: 'Đang up', queued: 'Chờ up', rendering: 'Render', queued_render: 'Chờ RD', stopping: 'Dừng' }[st] || 'Chạy';
+                const isLoggingInCard = String(rt.stage || '').trim() === 'Auto Login'
+                    || (Boolean(snap?.auto_login?.running) && String(snap?.auto_login?.active_channel_id || '') === String(ch.id));
+                if (isLoggingInCard || running) {
+                    const rLbl = isLoggingInCard
+                        ? 'Đang đăng nhập'
+                        : ({ uploading: 'Đang upload', queued: 'Chờ upload', rendering: 'Đang render', queued_render: 'Chờ render', stopping: 'Đang dừng' }[st] || 'Đang chạy');
                     bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-cyan-600/90 border border-cyan-300/70 text-white text-[8px] font-extrabold leading-none">${rLbl}</span>`;
                 } else if (mcBktState === 'ready') {
                     bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-emerald-500 to-green-600 border border-emerald-300/60 text-white text-[8px] font-extrabold leading-none">${esc(mcBktText || 'Bật kiếm tiền')}</span>`;
