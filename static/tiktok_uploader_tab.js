@@ -3293,7 +3293,7 @@
         if (document.activeElement && main.contains(document.activeElement)) document.activeElement.blur();
     }
 
-    const STRIKE_US_TZ = 'America/Los_Angeles';
+    const STRIKE_US_TZ = 'America/New_York';
     function getUsYmdParts(dateObj) {
         const fmt = new Intl.DateTimeFormat('en-CA', {
             timeZone: STRIKE_US_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
