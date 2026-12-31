@@ -8228,8 +8228,8 @@
                 <div class="text-xs font-extrabold text-cyan-300 mb-2">⚙️ Chi tiết cấu hình: <span class="text-amber-300">${esc(presetName)}</span></div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11.5px]">
                     <div class="space-y-1">
-                        <div><span class="text-white">Render / Chất lượng:</span> <span class="text-white font-semibold">${esc(d.render_mode || 'GPU Max (Hybrid)')} · ${esc(d.quality || '1080p FHD')}</span></div>
-                        <div><span class="text-white">Mẫu / FPS / Bitrate:</span> <span class="text-cyan-200">${esc(d.preset || 'Small Size')} · ${d.fps ?? 30} fps · ${d.bitrate ?? 6} Mbps</span></div>
+                        <div><span class="text-white">Render / Chất lượng:</span> <span class="text-white font-semibold">${esc(d.render_mode || 'GPU Max (Hybrid)')} · 1080p FHD</span></div>
+                        <div><span class="text-white">Mẫu / FPS / Bitrate:</span> <span class="text-cyan-200">${esc(d.preset || 'Smart Bitrate')} · ${d.fps ?? 30} fps · ${(d.preset || 'Smart Bitrate') === 'Smart Bitrate' ? `Auto (≤${d.bitrate ?? 8} Mbps)` : `${d.bitrate ?? 8} Mbps`}</span></div>
                         <div><span class="text-white">Tốc độ / Scale:</span> <span class="text-white">${d.speed ?? 1}x · ${d.scale_pct_val ?? 100}%${d.flip_h ? ' · Lật ngang' : ''}</span></div>
                         <div><span class="text-white">Chế độ lách:</span> <span class="text-amber-300 font-semibold">${esc(d.lach_mode || 'Không dùng')}</span>${d.overlay_name && d.overlay_name !== 'Không dùng' ? ` <span class="text-white">(${esc(d.overlay_name)})</span>` : ''}</div>
                     </div>
@@ -17011,6 +17011,7 @@
         const EFFECT_LABELS = { 'Xoay 3 độ': 'Xoay 1 độ' };
         const ALL_EFFECTS = Object.values(EFFECT_GROUPS).flat();
         const TEMPLATE_RATES = {
+            'Smart Bitrate': [30.0, 8.0],
             'Small Size': [30.0, 6.0],
             'Fast Encode': [30.0, 8.0],
             'Balanced': [30.0, 15.0],
@@ -17098,12 +17099,12 @@
                             <div class="rounded-xl border border-slate-700/80 bg-[#19202b] p-3 space-y-2">
                                 <div class="text-xs font-extrabold text-amber-300">Render và video</div>
                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <input type="hidden" id="qpQuality" value="1080p FHD" />
                                     <div class="space-y-1"><span class="text-slate-300 block">Render bằng</span>${qpDropdownHtml('qpRenderMode', 'GPU Max (Hybrid)', 'GPU Max (Hybrid)')}</div>
-                                    <div class="space-y-1"><span class="text-slate-300 block">Độ phân giải</span>${qpDropdownHtml('qpQuality', '1080p FHD', '1080p FHD')}</div>
-                                    <div class="space-y-1"><span class="text-slate-300 block">Mẫu render</span>${qpDropdownHtml('qpRenderPreset', 'Small Size', 'Small Size')}</div>
-                                    <div class="grid grid-cols-2 gap-2">
+                                    <div class="space-y-1"><span class="text-slate-300 block">Mẫu render</span>${qpDropdownHtml('qpRenderPreset', 'Smart Bitrate', 'Smart Bitrate')}</div>
+                                    <div class="grid grid-cols-2 gap-2 sm:col-span-2">
                                         <label class="space-y-1"><span class="text-slate-300">FPS</span><input id="qpFps" readonly value="30.0" class="w-full rounded-lg bg-slate-900/80 border border-slate-700 px-2.5 py-1.5 text-cyan-300 font-mono text-center" /></label>
-                                        <label class="space-y-1"><span class="text-slate-300">Bitrate (Mbps)</span><input id="qpBitrate" readonly value="6.0" class="w-full rounded-lg bg-slate-900/80 border border-slate-700 px-2.5 py-1.5 text-cyan-300 font-mono text-center" /></label>
+                                        <label class="space-y-1"><span class="text-slate-300">Bitrate (Mbps)</span><input id="qpBitrate" readonly value="Auto (≤8.0)" class="w-full rounded-lg bg-slate-900/80 border border-slate-700 px-2.5 py-1.5 text-cyan-300 font-mono text-center" /></label>
                                     </div>
                                     <label class="space-y-1"><span class="text-slate-300">Tốc độ</span><input id="qpSpeed" type="number" step="0.05" min="0.1" max="5" value="1" class="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-white" /></label>
                                     <label class="space-y-1"><span class="text-slate-300">Độ mờ (Opacity)</span><input id="qpOpacity" type="number" step="0.05" min="0" max="1" value="1" class="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-white" /></label>
@@ -17355,9 +17356,10 @@
 
         // Dynamic visibility syncs
         const syncTemplate = () => {
-            const [f, br] = TEMPLATE_RATES[byId('qpRenderPreset')?.value] || [30.0, 6.0];
+            const p = byId('qpRenderPreset')?.value || 'Smart Bitrate';
+            const [f, br] = TEMPLATE_RATES[p] || [30.0, 8.0];
             if (byId('qpFps')) byId('qpFps').value = f.toFixed(1);
-            if (byId('qpBitrate')) byId('qpBitrate').value = br.toFixed(1);
+            if (byId('qpBitrate')) byId('qpBitrate').value = p === 'Smart Bitrate' ? `Auto (≤${br.toFixed(1)})` : br.toFixed(1);
         };
         const syncLach = () => {
             const m = byId('qpLachMode')?.value || 'Không dùng';
@@ -17470,8 +17472,7 @@
         // Wire ALL 17 custom gradient dropdowns!
         wireQpSelect('qpExistingSel', [{ value: '', label: '➕ Tạo cấu hình mới' }].concat(presets.map((p) => ({ value: p.name, label: `⚙️ ${p.name}` }))), { minWidth: 260, onChange: handleExistingPresetChange });
         wireQpSelect('qpRenderMode', toOpts(['GPU Max (Hybrid)', 'GPU', 'CPU']), { minWidth: 180 });
-        wireQpSelect('qpQuality', toOpts(['1080p FHD', '720p HD', '1440p 2K', '2160p 4K']), { minWidth: 160 });
-        wireQpSelect('qpRenderPreset', toOpts(['Small Size', 'Fast Encode', 'Balanced', 'High Quality']), { minWidth: 160, onChange: syncTemplate });
+        wireQpSelect('qpRenderPreset', toOpts(['Smart Bitrate', 'Small Size', 'Fast Encode', 'Balanced', 'High Quality']), { minWidth: 160, onChange: syncTemplate });
         wireQpSelect('qpLachMode', toOpts(LACH_MODES), { minWidth: 210, onChange: syncLach });
         wireQpSelect('qpOverlay', toOpts(['Không dùng'].concat(overlays)), { minWidth: 180 });
         wireQpSelect('qpLachColor', [{ value: 'Không chọn', label: 'Không chọn' }].concat(ALL_EFFECTS.map((ef) => ({ value: ef, label: EFFECT_LABELS[ef] || ef }))), { minWidth: 190 });
@@ -17521,9 +17522,13 @@
             const set = (id, v) => { const el = byId(id); if (el) el.value = v; };
             const chk = (id, v) => { const el = byId(id); if (el) el.checked = Boolean(v); };
             setQpSelectVal('qpRenderMode', d.render_mode || 'GPU Max (Hybrid)');
-            setQpSelectVal('qpQuality', d.quality || '1080p FHD');
-            setQpSelectVal('qpRenderPreset', d.preset || 'Small Size');
+            if (byId('qpQuality')) byId('qpQuality').value = '1080p FHD';
+            const pVal = d.preset || 'Smart Bitrate';
+            setQpSelectVal('qpRenderPreset', pVal);
             syncTemplate();
+            if (pVal === 'Smart Bitrate' && d.bitrate && byId('qpBitrate')) {
+                byId('qpBitrate').value = `Auto (≤${Number(d.bitrate).toFixed(1)})`;
+            }
             set('qpSpeed', d.speed ?? 1);
             set('qpOpacity', d.opacity ?? 1);
             set('qpVolume', d.volume ?? 1);
@@ -17646,10 +17651,10 @@
                 camera_zoom_hold_max: Number(byId('qpCamZoomHoldMax')?.value || 2),
                 camera_zoom_hold_base: Number(byId('qpCamZoomHoldBase')?.value || 2),
                 render_mode: byId('qpRenderMode')?.value || 'GPU Max (Hybrid)',
-                quality: byId('qpQuality')?.value || '1080p FHD',
-                preset: byId('qpRenderPreset')?.value || 'Small Size',
+                quality: '1080p FHD',
+                preset: byId('qpRenderPreset')?.value || 'Smart Bitrate',
                 fps: Number(byId('qpFps')?.value || 30),
-                bitrate: Number(byId('qpBitrate')?.value || 6),
+                bitrate: parseFloat(String(byId('qpBitrate')?.value || '8').replace(/[^\d.]/g, '')) || 8,
                 speed: Number(byId('qpSpeed')?.value || 1),
                 opacity: Number(byId('qpOpacity')?.value || 1),
                 volume: Number(byId('qpVolume')?.value || 1),
