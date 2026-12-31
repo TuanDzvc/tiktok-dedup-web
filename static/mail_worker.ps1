@@ -181,7 +181,7 @@ function Evaluate($Session,[string]$Expression,[int]$TimeoutMs=10000) {
 }
 function Probe($Session,[int]$TimeoutMs=10000) {
     $expr=@'
-JSON.stringify((()=>{const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'};const inputs=[...document.querySelectorAll("input")],buttons=[...document.querySelectorAll("button,input[type=submit],input[type=button],a,[role=button],[role=listitem],li")];const point=(e,group)=>{const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,group,index:(group==="input"?inputs:buttons).indexOf(e),nestedAction:group==="button"&&!!e.querySelector("button,a,[role=button]")}};return{url:location.href,body:(document.body?.innerText||'').slice(0,24000),inputs:inputs.filter(e=>visible(e)&&!['hidden','submit','button','checkbox'].includes(e.type)).map(e=>({...point(e,'input'),type:e.type,id:e.id,name:e.name,label:e.getAttribute('aria-label')||e.placeholder||'',auto:e.autocomplete,inputMode:e.inputMode,disabled:Boolean(e.disabled),max:e.maxLength})),buttons:buttons.filter(visible).map(e=>({...point(e,'button'),text:(e.innerText||e.value||e.getAttribute('aria-label')||'').trim(),id:e.id,disabled:Boolean(e.disabled)||e.getAttribute('aria-disabled')==='true'}))}})())
+JSON.stringify((()=>{const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'&&parseFloat(s.opacity||'1')>0&&!e.closest('[aria-hidden="true"]')};const inputs=[...document.querySelectorAll("input")],buttons=[...document.querySelectorAll("button,input[type=submit],input[type=button],a,[role=button],[role=listitem],li")];const point=(e,group)=>{const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,group,index:(group==="input"?inputs:buttons).indexOf(e),nestedAction:group==="button"&&!!e.querySelector("button,a,[role=button]")}};return{url:location.href,body:(document.body?.innerText||'').slice(0,24000),inputs:inputs.filter(e=>visible(e)&&!['hidden','submit','button','checkbox','radio'].includes(e.type)).map(e=>({...point(e,'input'),type:e.type,id:e.id,name:e.name,label:(e.getAttribute('aria-label')||e.placeholder||'').trim(),placeholder:(e.placeholder||'').trim(),auto:e.autocomplete,inputMode:e.inputMode,disabled:Boolean(e.disabled),max:e.maxLength})),buttons:buttons.filter(visible).map(e=>({...point(e,'button'),text:(e.innerText||e.value||e.getAttribute('aria-label')||'').trim(),id:e.id,disabled:Boolean(e.disabled)||e.getAttribute('aria-disabled')==='true'}))}})())
 '@
     return Evaluate $Session $expr $TimeoutMs
 }
@@ -318,10 +318,22 @@ function Code-Inputs($Probe) {
     if($namedDigits.Count -eq 6){return $namedDigits}
     $digits=@($Probe.inputs|Where-Object {$_.max -eq 1 -and $_.type -in @('text','tel','number','')})
     if($digits.Count -eq 6){return $digits}
-    $identified=@($Probe.inputs|Where-Object {$_.type -ne 'email' -and $_.id -notmatch 'proof-confirmation|i0116|iProofEmail' -and ($_.name -match 'otc|ott|code' -or $_.id -match 'otc|ott|code' -or $_.auto -eq 'one-time-code' -or $_.label -match 'verification code|security code|enter.*code|^code$|m\u00e3 x\u00e1c minh|m\u00e3 b\u1ea3o m\u1eadt' -or $_.max -in @(6,7))}|Select-Object -First 1)
+    $bodyText=[string]$Probe.body
+    $isCodeScreen=($bodyText -match 'enter (?:your |the )?(?:security |verification )?code|security code|code we (?:just )?sent|nh\u1eadp m\u00e3') -and ($bodyText -notmatch 'verify that this is your email|enter it below|complete the hidden part')
+    $identified=@($Probe.inputs|Where-Object {-not $_.disabled -and $_.type -ne 'email' -and $_.id -notmatch 'proof-confirmation|i0116|iProofEmail' -and ($_.name -match 'otc|ott|code' -or $_.id -match 'otc|ott|code' -or $_.auto -eq 'one-time-code' -or $_.label -match 'verification code|security code|enter.*code|\bcode\b|m\u00e3 x\u00e1c minh|m\u00e3 b\u1ea3o m\u1eadt' -or $_.placeholder -match 'verification code|security code|enter.*code|\bcode\b|m\u00e3' -or $_.max -in @(6,7,8))}|Select-Object -First 1)
     if($identified.Count){return $identified}
-    $textInputs=@($Probe.inputs|Where-Object {$_.type -in @('text','tel','number','') -and $_.id -notmatch 'proof-confirmation|i0116|iProofEmail'})
-    if($textInputs.Count -eq 1 -and [string]$Probe.body -match 'enter (?:your |the )?(?:security |verification )?code|security code|code we (?:just )?sent|nh\u1eadp m\u00e3'){return $textInputs}
+    $textInputs=@($Probe.inputs|Where-Object {$_.type -in @('text','tel','number','') -and -not $_.disabled -and $_.id -notmatch 'proof-confirmation|i0116|iProofEmail'})
+    if($isCodeScreen){
+        if($textInputs.Count -ge 1){
+            $labeledText=@($textInputs|Where-Object {$_.placeholder -match 'code|m\u00e3' -or $_.label -match 'code|m\u00e3'}|Select-Object -First 1)
+            if($labeledText.Count){return $labeledText}
+            return @($textInputs[0])
+        }
+        $anyEnabled=@($Probe.inputs|Where-Object {$_.type -ne 'password' -and -not $_.disabled})
+        $anyLabeled=@($anyEnabled|Where-Object {$_.placeholder -match '\bcode\b|m\u00e3' -or $_.label -match '\bcode\b|m\u00e3'}|Select-Object -First 1)
+        if($anyLabeled.Count){return $anyLabeled}
+        if($anyEnabled.Count -eq 1){return @($anyEnabled[0])}
+    }
     return @()
 
 }
@@ -702,7 +714,29 @@ function Submit-RecoveryCode($Session,$Probe,[string]$Code) {
     $boxes=@(Code-Inputs $Probe)
     if($boxes.Count -gt 1 -and $boxes.Count -eq $Code.Length -and $boxes[0].max -eq $Code.Length){Fill-CodeInput $Session $boxes[0] $Code}
     elseif($boxes.Count -gt 1 -and $boxes.Count -eq $Code.Length){for($di=0;$di -lt $Code.Length;$di++){Fill-CodeInput $Session $boxes[$di] ([string]$Code[$di])}}
-    elseif($boxes.Count -eq 1){Fill $Session $boxes[0] $Code}
+    elseif($boxes.Count -eq 1){
+        Fill $Session $boxes[0] $Code
+        if($Session){
+            $expected=$Code|ConvertTo-Json -Compress
+            $ref=@{group=[string]$boxes[0].group;index=[int]$boxes[0].index;id=[string]$boxes[0].id;type=[string]$boxes[0].type;name=[string]$boxes[0].name}|ConvertTo-Json -Compress
+            $hasValue=$false
+            try{
+                $hasValue=(Evaluate $Session ('JSON.stringify((()=>{const ref='+$ref+';const e=(ref.group==="input"?document.querySelectorAll("input")[ref.index]:null)||(ref.id?document.getElementById(ref.id):null);return !!e&&String(e.value||"").trim()==='+$expected+'})())') 3000) -eq $true
+            }catch{
+                if($_.Exception -is [OperationCanceledException] -or $_.Exception -is [UnauthorizedAccessException]){throw}
+            }
+            if(-not $hasValue){
+                try{
+                    $hasValue=(Evaluate $Session ('JSON.stringify((()=>{const ref='+$ref+';const e=(ref.group==="input"?document.querySelectorAll("input")[ref.index]:null)||(ref.id?document.getElementById(ref.id):null);if(!e||e.disabled||e.readOnly)return false;e.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});e.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,'+$expected+');e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));e.dispatchEvent(new KeyboardEvent("keyup",{bubbles:true}));return String(e.value||"").trim()==='+$expected+'})())') 3000) -eq $true
+                }catch{
+                    if($_.Exception -is [OperationCanceledException] -or $_.Exception -is [UnauthorizedAccessException]){throw}
+                }
+            }
+            $hasDrainEarly=[bool](Get-Command Drain-OAuthCallback -ErrorAction SilentlyContinue)
+            if($hasDrainEarly){Drain-OAuthCallback $Session}
+            if(-not $hasValue -and -not $script:oauthCallbackUrl){return $false}
+        }
+    }
     else{return $false}
     Start-Sleep -Milliseconds 250
     $hasDrain=[bool](Get-Command Drain-OAuthCallback -ErrorAction SilentlyContinue)
@@ -741,7 +775,7 @@ function Fill-CodeInput($Session,$Element,[string]$Value) {
 }
 function Show-RecoveryInbox($Session) {
     $null=Evaluate $Session ('JSON.stringify((()=>{
-        if(location.origin!=="https://fviainboxes.com")return false;
+        if(location.origin!=="https://fviainboxes.com"&&location.origin!=="https://www.fviainboxes.com")return false;
         const title=[...document.querySelectorAll("h1,h2,h3,h4,[role=heading]")].find(e=>
             e.getClientRects().length&&/^(?:inbox|messages|email list)$/i.test(e.textContent.trim()));
         if(title){
@@ -823,7 +857,7 @@ function Recovery-Api($Session,[string]$Path,$Query) {
     if($Path -notin @('/messages','/message')){throw 'Unexpected recovery endpoint'}
     $pairs=($Query.GetEnumerator()|ForEach-Object {[Uri]::EscapeDataString($_.Key)+'='+[Uri]::EscapeDataString([string]$_.Value)}) -join '&'
     $resource=($Path+'?'+$pairs)|ConvertTo-Json -Compress
-    $reply=Evaluate $Session ('(async()=>{if(location.origin!=="https://fviainboxes.com")throw Error("Unexpected recovery origin");const r=await fetch('+$resource+',{cache:"no-store",credentials:"same-origin"});if(!r.ok)throw Error("Recovery request failed: "+r.status);const payload=await r.json();const stamp=Date.parse(r.headers.get("date")||"");return JSON.stringify({__tfMailPayload:payload,serverEpoch:Number.isFinite(stamp)?Math.floor(stamp/1000):null})})()')
+    $reply=Evaluate $Session ('(async()=>{if(location.origin!=="https://fviainboxes.com"&&location.origin!=="https://www.fviainboxes.com")throw Error("Unexpected recovery origin");const r=await fetch('+$resource+',{cache:"no-store",credentials:"same-origin"});if(!r.ok)throw Error("Recovery request failed: "+r.status);const payload=await r.json();const stamp=Date.parse(r.headers.get("date")||"");return JSON.stringify({__tfMailPayload:payload,serverEpoch:Number.isFinite(stamp)?Math.floor(stamp/1000):null})})()')
     if($reply -and $reply.PSObject.Properties.Name -contains '__tfMailPayload'){
         if($null -ne $reply.serverEpoch){$script:recoveryClocks[[string]$Session.GetHashCode()]=@{server=[DateTimeOffset]::FromUnixTimeSeconds([long]$reply.serverEpoch).UtcDateTime;sampled=[DateTime]::UtcNow}}
         return $reply.__tfMailPayload
@@ -1407,7 +1441,8 @@ try {
         }
         $sendCode=Button $p '(send.*code|email.*code|get.*code|g.i m.)'
         $proofConfirmInput=@($p.inputs|Where-Object {$_.type -in @('email','text') -and $_.id -notmatch 'otc|ott|code' -and $_.name -notmatch 'otc|ott|code'}|Select-Object -First 1)[0]
-        $isProofConfirmPrompt=($identityProof -or ($recoveryPrompt -and ($body -match 'verify that this is your email|enter it below|confirm your email|complete the hidden part|to verify that this is your|nh\u1eadp \u0111\u1ecba ch\u1ec9 email'))) -and -not $codeInput -and -not $passwordInput
+        $isCodeScreenBody=($body -match 'enter (?:your |the )?(?:security |verification )?code|code we (?:just )?sent|nh\u1eadp m\u00e3 b\u1ea3o m\u1eadt|nh\u1eadp m\u00e3 x\u00e1c minh') -and ($body -notmatch 'verify that this is your email|enter it below|complete the hidden part')
+        $isProofConfirmPrompt=($identityProof -or ($recoveryPrompt -and ($body -match 'verify that this is your email|enter it below|confirm your email|complete the hidden part|to verify that this is your|nh\u1eadp \u0111\u1ecba ch\u1ec9 email'))) -and -not $codeInput -and -not $passwordInput -and -not $isCodeScreenBody
         $proofSubmitBtn=if($sendCode){$sendCode}elseif($isProofConfirmPrompt){Button $p '^(next|send code|get code|continue|verify|ti.p theo|ti.p t.c|g.i m.|x.c minh)$'}else{$null}
         $recoveryDestText=[string]$p.body
         if($recovery -and ($isProofConfirmPrompt -or $sendCode) -and -not $codeInput){
@@ -1583,6 +1618,14 @@ try {
                 }
             }
             $lastRecovery=[DateTime]::UtcNow;continue
+        }
+        if($codeInput -and $recoverySession -and -not $submitted.code){
+            Start-Sleep -Milliseconds 500;continue
+        }
+        if($isCodeScreenBody -and -not $codeInput -and -not $submitted.code){
+            $inSummary=(@($p.inputs|ForEach-Object {"$($_.type):$($_.id):$($_.name)"}) -join ',')
+            Stage ([regex]::Unescape('\u0110ang \u1edf m\u00e0n h\u00ecnh nh\u1eadp m\u00e3 nh\u01b0ng ch\u01b0a th\u1ea5y \u00f4 m\u00e3 (')+@($p.inputs).Count+': '+$inSummary+')')
+            Start-Sleep -Milliseconds 600;continue
         }
         if($body -match 'stay signed in'){
             $stayYes=Button $p '^(yes|c.|stay signed in)$'
