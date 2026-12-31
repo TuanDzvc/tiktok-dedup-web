@@ -1396,6 +1396,35 @@
         }
     });
 
+    window.tikflowSyncMailRows = async function (items, sourceLabel = 'Upload TikTok') {
+        if (!activeMailScope && currentMailScope()) window.syncOutlookMailTabVisibility();
+        if (!isMailAllowed() || !Array.isArray(items) || !items.length) return { synced: 0 };
+        const lines = [];
+        for (const it of items) {
+            const email = String(it?.email || '').trim();
+            if (!email || !email.includes('@')) continue;
+            const parts = [email, String(it.password || '').trim()];
+            const tok = String(it.oauth2_token || '').trim();
+            const cid = String(it.client_id || '').trim();
+            const rec = String(it.recovery_email || '').trim();
+            if (tok) parts.push(tok);
+            if (cid) parts.push(cid);
+            if (rec) parts.push(rec);
+            lines.push(parts.join('|'));
+        }
+        if (!lines.length) return { synced: 0 };
+        const snap = await omApi('rows', {
+            action: 'import',
+            raw_text: lines.join('\n'),
+            dedup_all_folders: true,
+            sync_source: sourceLabel,
+        });
+        if (snap && Array.isArray(snap.rows)) {
+            applySnapshot(snap, false);
+        }
+        return { synced: lines.length };
+    };
+
     // Initial sync after DOM/auth ready
     setTimeout(() => window.syncOutlookMailTabVisibility(), 120);
 })();

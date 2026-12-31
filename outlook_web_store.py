@@ -388,17 +388,28 @@ class OutlookWebService:
                 parsed = parse_bulk_mail_lines(str(payload.get("raw_text") or ""))
                 if not parsed:
                     return {"success": False, "error": "Chưa có địa chỉ mail hợp lệ nào để nạp."}
+                dedup_all_folders = bool(payload.get("dedup_all_folders"))
+                sync_source = str(payload.get("sync_source") or "").strip()
                 previous_settings = self._state.get("settings")
+                previous_folders = copy.deepcopy(self._state.get("folders") or {}) if dedup_all_folders else None
                 previous_rows = copy.deepcopy(rows)
                 settings_payload = payload.get("settings")
                 if isinstance(settings_payload, dict):
                     self._state["settings"] = self._updated_settings(settings_payload)
                     proxies = self._parsed_proxies(self._state["settings"].get("proxies_text") or "")
-                by_email = {str(r.get("email") or "").casefold(): r for r in rows}
+                if dedup_all_folders:
+                    by_email: dict[str, dict[str, Any]] = {}
+                    for f_rows in self._state.setdefault("folders", {}).values():
+                        for r in f_rows:
+                            em_key = str(r.get("email") or "").casefold()
+                            if em_key and em_key not in by_email:
+                                by_email[em_key] = r
+                else:
+                    by_email = {str(r.get("email") or "").casefold(): r for r in rows}
                 multi_import = len(parsed) > 1
                 added, updated = 0, 0
                 for item in parsed:
-                    if multi_import:
+                    if multi_import or dedup_all_folders:
                         item["checked"] = False
                     key = item["email"].casefold()
                     if key in by_email:
@@ -426,10 +437,16 @@ class OutlookWebService:
                 try:
                     self._save_unlocked()
                 except Exception:
-                    rows[:] = previous_rows
+                    if dedup_all_folders and previous_folders is not None:
+                        self._state["folders"] = previous_folders
+                    else:
+                        rows[:] = previous_rows
                     self._state["settings"] = previous_settings
                     raise
-                self._add_log(f"Đã nạp {added} mail mới (cập nhật {updated} mail trùng) vào '{cur}'.", "summary")
+                if sync_source:
+                    self._add_log(f"Đã đồng bộ {added} mail mới (cập nhật {updated} mail) từ {sync_source} vào '{cur}'.", "summary")
+                else:
+                    self._add_log(f"Đã nạp {added} mail mới (cập nhật {updated} mail trùng) vào '{cur}'.", "summary")
 
             elif action == "edit":
                 if self._running:

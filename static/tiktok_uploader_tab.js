@@ -2436,6 +2436,7 @@
             window.markStudioBootReady?.('activeTab');
         }
         if (snap && typeof syncFullChannelJobsUi === 'function') syncFullChannelJobsUi(snap);
+        if (snap && typeof drainPendingMailSync === 'function') void drainPendingMailSync(snap);
         const agentPicker = byId('tfAgentPicker');
         if (agentPicker) {
             const agents = st?.agents || [];
@@ -15460,6 +15461,28 @@
             });
         });
     });
+    let mailSyncDrainBusy = false;
+    let mailSyncLastAttemptAt = 0;
+
+    async function drainPendingMailSync(snap) {
+        if (Number(snap?.pending_mail_sync_count || 0) <= 0) return;
+        if (typeof window.tikflowSyncMailRows !== 'function') return;
+        const now = Date.now();
+        if (mailSyncDrainBusy || (now - mailSyncLastAttemptAt) < 8000) return;
+        mailSyncDrainBusy = true;
+        mailSyncLastAttemptAt = now;
+        try {
+            const res = await apiCmd('peek_pending_mail_sync', {});
+            const rows = Array.isArray(res?.rows) ? res.rows : [];
+            if (!rows.length) return;
+            await window.tikflowSyncMailRows(rows, 'Auto Login TikTok');
+            await apiCmd('ack_pending_mail_sync', { ids: rows.map((x) => x.id).filter(Boolean) });
+        } catch (_) {
+        } finally {
+            mailSyncDrainBusy = false;
+        }
+    }
+
     byId('tfBulkImportForm')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const txt = byId('tfBulkTextarea')?.value.trim() || '';
@@ -15475,11 +15498,18 @@
                 daily_upload_limit: Math.max(1, Math.min(100, Number(byId('tfBulkLimit')?.value || 3) || 3)),
                 title_mode: byId('tfBulkTitleMode')?.value || 'smart',
             }, 30));
+            let syncedMailCount = 0;
+            if (Array.isArray(r?.mail_sync_rows) && r.mail_sync_rows.length && typeof window.tikflowSyncMailRows === 'function') {
+                try {
+                    const syncRes = await window.tikflowSyncMailRows(r.mail_sync_rows, 'Nhập hàng loạt TikTok');
+                    syncedMailCount = Number(syncRes?.synced || 0);
+                } catch (_) {}
+            }
             if (r.added > 0 && groupId && scope === groupStateScope(latestState)) selectUploaderGroup(groupId);
             byId('tfBulkTextarea').value = '';
             if (byId('tfBulkValidCount')) byId('tfBulkValidCount').textContent = '0 tài khoản hợp lệ';
             byId('tfModalAccount').classList.add('hidden');
-            toast(`Đã thêm ${r.added} tài khoản vào bảng!`, 'success');
+            toast(syncedMailCount > 0 ? `Đã thêm ${r.added} tài khoản (đồng bộ ${syncedMailCount} mail sang Quản Lý Mail)!` : `Đã thêm ${r.added} tài khoản vào bảng!`, 'success');
             refreshState(false);
         } catch (err) { toast(err.message, 'error'); }
     });
