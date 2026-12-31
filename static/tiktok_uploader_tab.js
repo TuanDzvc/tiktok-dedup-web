@@ -479,7 +479,7 @@
                 #tfDashMobileGrid .tf-mob-actions > button,
                 #tfMobYtCfgModal .tf-mob-yt-acts > button,
                 #tfTopPiaBtn, #tfTopLoginBtn, #tfTopRunGroupBtn,
-                #tfDashGroupBtn, #tfAccountTools > button, #tfSelParallelBtn,
+                #tfDashGroupBtn, #tfDashStatusFilterBtn, #tfAccountTools > button, #tfSelParallelBtn,
                 #tfPageDashboard button:is([data-tf-act="manage_groups"], [data-tf-act="assign_group"], [data-tf-act="assign_folder"], [data-tf-act="manage_proxy"]),
                 #tfFolderUploadOptions > label,
                 #tfDedupAddGroup, #tfDedupRunAll, #tfDedupShowLogs, #tfDedupRemoveAll,
@@ -859,6 +859,7 @@
                                             <span id="tfDashGroupText">Tất cả</span>
                                             <i class="fa-solid fa-chevron-down text-[9px] text-sky-200"></i>
                                         </button>
+                                        <button type="button" id="tfDashStatusFilterBtn" title="Lọc kênh theo trạng thái / quyền riêng tư" class="hidden inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] font-semibold transition cursor-pointer whitespace-nowrap select-none"></button>
                                         <button type="button" data-tf-act="manage_groups" class="tf-btn !px-2 !py-1 !text-[11.5px]" style="background:linear-gradient(135deg,#7c3aed,#5b21b6);">🗂 Quản lý nhóm</button>
                                         <button type="button" data-tf-act="assign_group" class="tf-btn !px-2 !py-1 !text-[11.5px]" style="background:linear-gradient(135deg,#0d9488,#0f766e);">👥 Gán nhóm</button>
                                         <button type="button" data-tf-act="assign_folder" class="tf-btn !px-2 !py-1 !text-[11.5px]" style="background:linear-gradient(135deg,#059669,#0d9488);">📂 Gán folder</button>
@@ -924,8 +925,6 @@
                                         </div>
                                      </div></div>
                                 </div>
-                                <!-- Row 3: Dynamic Status & Privacy Filter Pills -->
-                                <div id="tfDashStatusFilterBar" class="hidden flex flex-wrap items-center gap-1.5 pt-0.5 select-none"></div>
                             </div>
 
                             <!-- EXACT 14-Column Dashboard Table (exact 10 rows = 32px head + 10*52px = 552px) -->
@@ -2273,32 +2272,32 @@
 
     const CHANNEL_STATUS_FILTERS = [
         {
-            key: 'bkt', group: 'bkt', label: 'BKT', icon: 'fa-solid fa-dollar-sign',
+            key: 'bkt', group: 'bkt', label: 'BKT', icon: 'fa-solid fa-dollar-sign', iconCls: 'text-emerald-300',
             activeCls: 'bg-emerald-500/30 border-emerald-400 text-emerald-100 shadow-sm shadow-emerald-500/20',
             idleCls: 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60 hover:border-emerald-400/70',
         },
         {
-            key: 'disabled_bkt', group: 'bkt', label: 'Tắt kiếm tiền', icon: 'fa-solid fa-ban',
+            key: 'disabled_bkt', group: 'bkt', label: 'Tắt kiếm tiền', icon: 'fa-solid fa-ban', iconCls: 'text-rose-300',
             activeCls: 'bg-rose-500/30 border-rose-400 text-rose-100 shadow-sm shadow-rose-500/20',
             idleCls: 'bg-rose-950/50 border-rose-500/40 text-rose-300 hover:bg-rose-900/60 hover:border-rose-400/70',
         },
         {
-            key: 'not_bkt', group: 'bkt', label: 'Chưa bật', icon: 'fa-regular fa-clock',
+            key: 'not_bkt', group: 'bkt', label: 'Chưa bật', icon: 'fa-regular fa-clock', iconCls: 'text-amber-300',
             activeCls: 'bg-amber-500/30 border-amber-400 text-amber-100 shadow-sm shadow-amber-500/20',
             idleCls: 'bg-amber-950/50 border-amber-500/40 text-amber-300 hover:bg-amber-900/60 hover:border-amber-400/70',
         },
         {
-            key: 'not_login', group: 'bkt', label: 'Chưa login', icon: 'fa-solid fa-right-to-bracket',
+            key: 'not_login', group: 'bkt', label: 'Chưa login', icon: 'fa-solid fa-right-to-bracket', iconCls: 'text-slate-300',
             activeCls: 'bg-slate-500/35 border-slate-300 text-white shadow-sm',
             idleCls: 'bg-slate-800/70 border-slate-600/70 text-slate-300 hover:bg-slate-700/80 hover:border-slate-400/70',
         },
         {
-            key: 'public', group: 'privacy', label: 'Công khai', icon: 'fa-solid fa-globe',
+            key: 'public', group: 'privacy', label: 'Công khai', icon: 'fa-solid fa-globe', iconCls: 'text-sky-300',
             activeCls: 'bg-sky-500/30 border-sky-400 text-sky-100 shadow-sm shadow-sky-500/20',
             idleCls: 'bg-sky-950/50 border-sky-500/40 text-sky-300 hover:bg-sky-900/60 hover:border-sky-400/70',
         },
         {
-            key: 'private', group: 'privacy', label: 'Riêng tư', icon: 'fa-solid fa-lock',
+            key: 'private', group: 'privacy', label: 'Riêng tư', icon: 'fa-solid fa-lock', iconCls: 'text-purple-300',
             activeCls: 'bg-purple-500/30 border-purple-400 text-purple-100 shadow-sm shadow-purple-500/20',
             idleCls: 'bg-purple-950/50 border-purple-500/40 text-purple-300 hover:bg-purple-900/60 hover:border-purple-400/70',
         },
@@ -2329,15 +2328,14 @@
         return tags;
     }
 
-    function renderDashStatusFilterBar(snap) {
-        const bar = byId('tfDashStatusFilterBar');
-        if (!bar) return;
+    function renderDashStatusFilterButton(snap) {
+        const btn = byId('tfDashStatusFilterBtn');
+        if (!btn) return;
         const groupChs = channelsInGroup(snap);
         if (!groupChs.length) {
             selectedStatusFilter = 'all';
-            bar.classList.add('hidden');
-            bar.dataset.tfSfSig = '';
-            bar.innerHTML = '';
+            btn.classList.add('hidden');
+            btn.dataset.tfSfSig = '';
             return;
         }
         const counts = {};
@@ -2351,27 +2349,62 @@
         }
         const bktPills = CHANNEL_STATUS_FILTERS.filter((f) => f.group === 'bkt' && counts[f.key] > 0);
         const privPills = CHANNEL_STATUS_FILTERS.filter((f) => f.group === 'privacy' && counts[f.key] > 0);
+        if (!bktPills.length && !privPills.length) {
+            btn.classList.add('hidden');
+            btn.dataset.tfSfSig = '';
+            return;
+        }
         const sig = `${groupChs.length}|${selectedStatusFilter}|${bktPills.concat(privPills).map((f) => `${f.key}:${counts[f.key]}`).join(',')}`;
-        if (bar.dataset.tfSfSig === sig && !bar.classList.contains('hidden')) return;
-        bar.dataset.tfSfSig = sig;
-        bar.classList.remove('hidden');
+        if (btn.dataset.tfSfSig === sig && !btn.classList.contains('hidden')) return;
+        btn.dataset.tfSfSig = sig;
+        const baseCls = 'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] font-semibold transition cursor-pointer whitespace-nowrap select-none';
+        const activeMeta = selectedStatusFilter !== 'all'
+            ? CHANNEL_STATUS_FILTERS.find((f) => f.key === selectedStatusFilter)
+            : null;
+        if (activeMeta) {
+            btn.className = `${baseCls} ${activeMeta.activeCls}`;
+            btn.innerHTML = `<i class="${activeMeta.icon} text-[10px]"></i><span>${esc(activeMeta.label)} · ${counts[activeMeta.key]}</span><span data-tf-sf-clear="1" title="Bỏ lọc (về Tất cả)" class="ml-0.5 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-black/30 hover:bg-black/60 text-[9px] leading-none">×</span>`;
+        } else {
+            btn.className = `${baseCls} bg-[#1d233a] border-slate-500/70 text-slate-100 hover:border-sky-400/70`;
+            btn.innerHTML = `<i class="fa-solid fa-filter text-[10px] text-sky-300"></i><span>Lọc</span><i class="fa-solid fa-chevron-down text-[9px] text-slate-300"></i>`;
+        }
+    }
 
-        const pillBtn = (f) => {
-            const on = selectedStatusFilter === f.key;
-            return `<button type="button" data-tf-sf="${f.key}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-bold transition cursor-pointer whitespace-nowrap ${on ? f.activeCls : f.idleCls}"><i class="${f.icon} text-[9px]"></i><span>${esc(f.label)}</span><span class="opacity-80 font-mono text-[9.5px]">· ${counts[f.key]}</span></button>`;
+    function openDashStatusFilterMenu(btn) {
+        const snap = latestState?.snapshot || {};
+        const groupChs = channelsInGroup(snap);
+        if (!groupChs.length) return;
+        const counts = {};
+        for (const ch of groupChs) {
+            for (const tag of channelFilterTags(ch)) {
+                counts[tag] = (counts[tag] || 0) + 1;
+            }
+        }
+        const bktItems = CHANNEL_STATUS_FILTERS.filter((f) => f.group === 'bkt' && counts[f.key] > 0);
+        const privItems = CHANNEL_STATUS_FILTERS.filter((f) => f.group === 'privacy' && counts[f.key] > 0);
+        const itemHtml = (f) => {
+            const active = selectedStatusFilter === f.key;
+            return `<button type="button" data-tf-pick-sf="${f.key}" class="tf-util-item ${active ? 'active' : ''}"><i class="${f.icon} ${f.iconCls} w-4 text-center"></i><span>${esc(f.label)} · ${counts[f.key]}</span></button>`;
         };
-        const allOn = selectedStatusFilter === 'all';
-        const allBtn = `<button type="button" data-tf-sf="all" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-bold transition cursor-pointer whitespace-nowrap ${allOn ? 'bg-indigo-500/35 border-indigo-300 text-white shadow-sm' : 'bg-[#161522] border-slate-600/70 text-slate-300 hover:bg-slate-800 hover:border-slate-400'}"><span>Tất cả</span><span class="opacity-80 font-mono text-[9.5px]">· ${groupChs.length}</span></button>`;
-        const divider = (bktPills.length > 0 && privPills.length > 0) ? '<span class="h-3.5 w-px bg-slate-600/70 mx-0.5"></span>' : '';
-        bar.innerHTML = `<span class="text-[10.5px] font-bold text-slate-400 mr-0.5"><i class="fa-solid fa-filter text-[9px] mr-1"></i>Lọc:</span>${allBtn}${bktPills.map(pillBtn).join('')}${divider}${privPills.map(pillBtn).join('')}`;
-        bar.querySelectorAll('[data-tf-sf]').forEach((btn) => {
-            btn.onclick = () => {
-                const key = btn.getAttribute('data-tf-sf') || 'all';
-                selectedStatusFilter = (key === 'all' || selectedStatusFilter === key) ? 'all' : key;
+        const parts = [
+            `<button type="button" data-tf-pick-sf="all" class="tf-util-item ${selectedStatusFilter === 'all' ? 'active' : ''}"><i class="fa-solid fa-layer-group text-indigo-300 w-4 text-center"></i><span>Tất cả · ${groupChs.length}</span></button>`,
+            ...bktItems.map(itemHtml),
+        ];
+        if (bktItems.length && privItems.length) {
+            parts.push('<div class="my-1 border-t border-slate-700/80"></div>');
+        }
+        parts.push(...privItems.map(itemHtml));
+        openCustomDropdown(btn, parts.join(''), { align: 'center', minWidth: 170 });
+        byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-pick-sf]').forEach((opt) => {
+            opt.onclick = (ev) => {
+                ev.stopPropagation();
+                const key = opt.getAttribute('data-tf-pick-sf') || 'all';
+                selectedStatusFilter = key;
                 const keepIds = new Set(getScopedChannels(latestState?.snapshot).map((c) => c.id));
                 for (const cid of Array.from(selectedChannelIds)) {
                     if (!keepIds.has(cid)) selectedChannelIds.delete(cid);
                 }
+                closeFloatingMenus();
                 renderAll();
             };
         });
@@ -2713,7 +2746,7 @@
         }
 
         // 6 Summary Cards (calculated on scoped group just like desktop app!)
-        renderDashStatusFilterBar(snap);
+        renderDashStatusFilterButton(snap);
         const scoped = getScopedChannels(snap);
         const withProfile = scoped.filter((c) => c.ht_profile_id || c.email).length;
         const scanned = scoped.filter((c) => c.stats?.scanned).length;
@@ -10476,6 +10509,16 @@
     }
     ['tfDashGroupBtn', 'tfStatsGroupBtn', 'tfYtGroupBtn'].forEach((id) => {
         byId(id)?.addEventListener('click', (e) => { e.stopPropagation(); openGroupDropdownMenu(e.currentTarget); });
+    });
+    byId('tfDashStatusFilterBtn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (e.target.closest('[data-tf-sf-clear]')) {
+            selectedStatusFilter = 'all';
+            closeFloatingMenus();
+            renderAll();
+            return;
+        }
+        openDashStatusFilterMenu(e.currentTarget);
     });
     byId('tfDashSearch')?.addEventListener('input', (e) => { searchQuery = e.target.value || ''; renderAll(); });
 
