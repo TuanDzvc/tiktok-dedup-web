@@ -389,6 +389,27 @@
         return (omState.rows || []).filter((r) => matchesSearch(r, q));
     }
 
+    const OM_OK_TOKEN_STATUSES = new Set(['OK', 'Đã đổi KP', 'Đã đổi Pass', 'Đã đổi KP+Pass', 'Đã dừng']);
+    const OM_ALWAYS_OK_STATUSES = new Set(['Đã đổi KP', 'Đã đổi Pass', 'Đã đổi KP+Pass']);
+    const OM_NEUTRAL_STATUSES = new Set(['Chờ chạy', 'Chờ worker', 'Chờ đổi KP', 'Chờ đổi Pass', 'Chờ đổi KP+Pass', 'Chờ kiểm tra token', 'Đang chạy', '']);
+
+    function normalizeRowStatusText(r) {
+        const raw = String(r?.status || 'Chờ chạy');
+        if (r?.oauth2_token && raw === 'Đã dừng') return 'OK';
+        return raw;
+    }
+
+    function isRowOk(r) {
+        const st = normalizeRowStatusText(r);
+        return (Boolean(r?.oauth2_token) && OM_OK_TOKEN_STATUSES.has(st)) || OM_ALWAYS_OK_STATUSES.has(st);
+    }
+
+    function isRowErr(r) {
+        const st = normalizeRowStatusText(r);
+        const isRun = Boolean(r?.active_running) || st === 'Đang chạy' || st.startsWith('Đang ');
+        return !isRowOk(r) && !isRun && !OM_NEUTRAL_STATUSES.has(st);
+    }
+
     function syncActionButtons() {
         const running = Boolean(omState.job?.running);
         const vis = visibleRows();
@@ -396,7 +417,7 @@
         const hasChecked = checkedRows.length > 0;
         const hasCheckedWithToken = checkedRows.some((r) => Boolean(r.oauth2_token));
         const allChecked = vis.length > 0 && checkedRows.length === vis.length;
-        const hasFailed = (omState.rows || []).some((r) => !['OK', 'Đã đổi KP', 'Chờ chạy', 'Chờ đổi KP', 'Đang chạy', ''].includes(String(r.status || '')));
+        const hasFailed = (omState.rows || []).some((r) => isRowErr(r));
 
         if (byId('omBtnCheckAll')) byId('omBtnCheckAll').disabled = vis.length === 0 || allChecked;
         if (byId('omBtnUncheckAll')) byId('omBtnUncheckAll').disabled = !hasChecked;
@@ -592,10 +613,10 @@
 
         tbody.innerHTML = filtered.map((r, idx) => {
             const inboxLoading = loadingInboxIds.has(r.row_id);
-            const stText = inboxLoading ? 'Đang quét hộp thư…' : String(r.status || 'Chờ chạy');
-            const isOk = (Boolean(r.oauth2_token) && stText === 'OK') || stText === 'Đã đổi KP';
+            const stText = inboxLoading ? 'Đang quét hộp thư…' : normalizeRowStatusText(r);
+            const isOk = !inboxLoading && isRowOk(r);
             const isRun = Boolean(r.active_running) || stText === 'Đang chạy' || stText.startsWith('Đang ');
-            const isErr = !isOk && !isRun && !['Chờ chạy', 'Chờ worker', 'Chờ đổi KP'].includes(stText);
+            const isErr = !inboxLoading && !isOk && !isRun && !OM_NEUTRAL_STATUSES.has(stText);
             let rowBg = idx % 2 === 0 ? 'bg-[#13151a]' : 'bg-[#171a20]';
             let statusCls = 'text-slate-400 font-semibold';
             if (isRun) {
@@ -655,8 +676,8 @@
             pct = Math.round((job.done * 100) / job.total);
             byId('omSummaryLabel').textContent = `Đang chạy ${job.done}/${job.total} — OK: ${job.ok_count} | Lỗi: ${job.err_count}`;
         } else {
-            const okN = allRows.filter((r) => (r.oauth2_token && String(r.status || '') === 'OK') || String(r.status || '') === 'Đã đổi KP').length;
-            const errN = allRows.filter((r) => !['OK', 'Đã đổi KP', 'Chờ chạy', 'Chờ worker', 'Chờ đổi KP', 'Đang chạy', ''].includes(String(r.status || ''))).length;
+            const okN = allRows.filter((r) => isRowOk(r)).length;
+            const errN = allRows.filter((r) => isRowErr(r)).length;
             pct = allRows.length > 0 ? Math.round((okN * 100) / allRows.length) : 0;
             byId('omSummaryLabel').textContent = `Tổng: ${allRows.length} — OK: ${okN} | Lỗi: ${errN}`;
         }

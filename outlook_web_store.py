@@ -156,6 +156,8 @@ class OutlookWebService:
                             cur_st = str(r.get("status") or "")
                             if cur_st not in valid_statuses:
                                 r["status"] = "OK" if r.get("oauth2_token") else "Chờ chạy"
+                            elif cur_st == "Đã dừng" and str(r.get("oauth2_token") or "").strip():
+                                r["status"] = "OK"
                     return raw
             except Exception:
                 pass
@@ -285,6 +287,8 @@ class OutlookWebService:
             rows_out = []
             for r in folders_map.get(cur, []):
                 rc = dict(r)
+                if rc.get("oauth2_token") and str(rc.get("status") or "") == "Đã dừng":
+                    rc["status"] = "OK"
                 if rc.get("last_code") and str(rc.get("last_code_date") or "") != today_vn:
                     rc["last_code"] = ""
                     rc["last_code_info"] = ""
@@ -639,7 +643,7 @@ class OutlookWebService:
                     r_ref = self._find_row_unlocked(folder_name, rid)
                     if r_ref is not None:
                         r_ref["active_running"] = False
-                        r_ref["status"] = "Đã dừng"
+                        r_ref["status"] = "OK" if str(r_ref.get("oauth2_token") or "").strip() else "Đã dừng"
                     self._save_unlocked()
             except Exception as exc:
                 elapsed = int(time.monotonic() - t0)

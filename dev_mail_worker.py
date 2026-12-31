@@ -211,6 +211,13 @@ def _parse_proxy_list(raw_text: str) -> list[str]:
     return out
 
 
+def _stopped_row_status(job: dict) -> str:
+    if str(job.get('oauth2_token') or '').strip():
+        prev = str(job.get('prev_status') or '').strip()
+        return prev if prev in ('OK', 'Đã đổi KP', 'Đã đổi Pass', 'Đã đổi KP+Pass') else 'OK'
+    return 'Đã dừng'
+
+
 class LocalDevRecoveryRunner:
     """Runs Đổi mail khôi phục / Đổi mật khẩu locally on Windows PC dev using mail_worker.ps1 -JobPath."""
 
@@ -253,7 +260,7 @@ class LocalDevRecoveryRunner:
                     job_path.unlink(missing_ok=True)
                 if job['status'] == 'running':
                     job['status'] = 'cancelled' if self._cancelled else 'error'
-                    job['row_status'] = 'Đã dừng' if self._cancelled else 'Worker PC dev đã đóng trước khi trả kết quả'
+                    job['row_status'] = _stopped_row_status(job) if self._cancelled else 'Worker PC dev đã đóng trước khi trả kết quả'
                     if not self._cancelled:
                         self._err += 1
                     self._done += 1
@@ -414,6 +421,7 @@ class LocalDevRecoveryRunner:
                     'result_password': '',
                     'result_oauth2_token': '',
                     'oauth2_token': str(row.get('oauth2_token') or ''),
+                    'prev_status': str(row.get('status') or ''),
                     'client_id': str(row.get('client_id') or CLIENT_ID),
                     'proxy': proxy,
                     'timeout': timeout,
@@ -549,7 +557,7 @@ class LocalDevRecoveryRunner:
                             details.append('Windows ' + str(body['native_error']))
                         reason = msg + (' (' + ', '.join(details) + ')' if details else '')
                     job['status'] = 'cancelled' if self._cancelled else 'error'
-                    job['row_status'] = 'Đã dừng' if self._cancelled else reason
+                    job['row_status'] = _stopped_row_status(job) if self._cancelled else reason
                     if not self._cancelled:
                         self._err += 1
                     self._done += 1
@@ -575,7 +583,7 @@ class LocalDevRecoveryRunner:
             for job in self._jobs.values():
                 if job['status'] in ('queued', 'running'):
                     job['status'] = 'cancelled'
-                    job['row_status'] = 'Đã dừng'
+                    job['row_status'] = _stopped_row_status(job)
                     self._done += 1
                 proc = job.get('proc')
                 if proc is not None and proc.poll() is None:

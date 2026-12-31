@@ -145,7 +145,11 @@ class ClientMailWorker:
         row=self.service._find_row_unlocked(job.get('folder',''),job.get('row_id',''))
         if row is not None:
             row['active_running']=False
-            row['status']=status_text
+            if status_text == 'Đã dừng' and str(row.get('oauth2_token') or '').strip():
+                prev = str(job.get('prev_status') or '').strip()
+                row['status'] = prev if prev in ('OK', 'Đã đổi KP', 'Đã đổi Pass', 'Đã đổi KP+Pass') else 'OK'
+            else:
+                row['status'] = status_text
 
     def revoke(self, wid):
         with self.service._lock:
@@ -251,7 +255,7 @@ class ClientMailWorker:
                 jid=secrets.token_hex(16)
                 job_entry={'id':jid,'batch_id':batch,'worker_id':wid,'folder':folder,'row_id':row['row_id'],
                     'mode':mode if mode in _SECURITY_MODES or interactive else 'oauth',
-                    'status':'queued','created_at':self.clock(),'last_seen':self.clock(),'lease':secrets.token_urlsafe(24),
+                    'status':'queued','prev_status':str(row.get('status') or ''),'created_at':self.clock(),'last_seen':self.clock(),'lease':secrets.token_urlsafe(24),
                     'timeout':max(60,min(600,int(settings.get('timeout') or 240))),
                     'show_browser':interactive or bool(settings.get('show_browser',True))}
                 if mode in _SECURITY_MODES:
