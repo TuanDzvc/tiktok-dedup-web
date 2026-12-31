@@ -5487,7 +5487,7 @@
                     const cidTarget = ch.id;
                     const t1 = setTimeout(() => {
                         if (typeof window._tfReloadMobileCard === 'function') {
-                            window._tfReloadMobileCard(cidTarget, { silent: false, note: 'tự cập nhật sau upload' });
+                            window._tfReloadMobileCard(cidTarget, { silent: false });
                         }
                     }, 0);
                     const t2 = setTimeout(() => {
