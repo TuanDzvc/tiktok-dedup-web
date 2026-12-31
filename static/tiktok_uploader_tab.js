@@ -496,6 +496,7 @@
                 &:not(:disabled, :has(input:disabled)):active { transform:translateY(0); }
                 &:is(:disabled, :has(input:disabled)) { cursor:wait; }
             }
+            #tfFolderUploadOptions, #tfFolderUploadOptions * { user-select: none; -webkit-user-select: none; }
             #tfDashHiddenUploadLogScroll {
                 height:96px; line-height:16px; scroll-snap-type:y mandatory;
             }
@@ -896,26 +897,26 @@
                                         </div>
                                         <span id="tfDashSelectedInfo" class="hidden text-[11px] font-bold text-orange-300 whitespace-nowrap"></span>
                                     </div>
-                                     <div id="tfDashOptionsSlot" class="ml-auto min-w-0 shrink-0"><div id="tfFolderUploadOptions" class="flex flex-wrap xl:flex-nowrap items-center justify-end gap-1.5">
-                                        <label title="Xóa video sau khi đăng" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-700 text-[11px] font-medium text-slate-200 cursor-pointer whitespace-nowrap">
+                                     <div id="tfDashOptionsSlot" class="ml-auto min-w-0 shrink-0"><div id="tfFolderUploadOptions" class="flex flex-wrap xl:flex-nowrap items-center justify-end gap-1.5 select-none">
+                                        <label title="Xóa video sau khi đăng" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-700 text-[11px] font-medium text-slate-200 cursor-pointer whitespace-nowrap select-none">
                                             <input type="checkbox" id="tfChkDeleteAfter" class="accent-blue-500" />
                                             <span>Xóa video sau khi đăng</span>
                                         </label>
-                                        <label title="Tối ưu cache sau khi hoàn tất kênh" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-700 text-[11px] font-medium text-slate-200 cursor-pointer whitespace-nowrap">
+                                        <label title="Tối ưu cache sau khi hoàn tất kênh" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-700 text-[11px] font-medium text-slate-200 cursor-pointer whitespace-nowrap select-none">
                                             <input type="checkbox" id="tfChkOptimizeCache" class="accent-blue-500" />
                                             <span>Tối ưu cache</span>
                                         </label>
-                                        <button type="button" id="tfSelUploadModeBtn" data-mode="web" title="Chọn chế độ Upload" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0f241f] border border-emerald-500/60 text-[11px] font-bold text-emerald-300 hover:brightness-110 transition cursor-pointer whitespace-nowrap">
+                                        <button type="button" id="tfSelUploadModeBtn" data-mode="web" title="Chọn chế độ Upload" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0f241f] border border-emerald-500/60 text-[11px] font-bold text-emerald-300 hover:brightness-110 transition cursor-pointer whitespace-nowrap select-none">
                                             <span id="tfSelUploadModeText">🌐 Upload: Web API</span>
                                             <i class="fa-solid fa-chevron-down text-[9px] opacity-80"></i>
                                         </button>
-                                        <label title="Hiện trình duyệt khi login/upload" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-sky-500/45 text-[11px] font-semibold text-sky-200 cursor-pointer whitespace-nowrap">
+                                        <label title="Hiện trình duyệt khi login/upload" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-sky-500/45 text-[11px] font-semibold text-sky-200 cursor-pointer whitespace-nowrap select-none">
                                             <input type="checkbox" id="tfChkVisibleBrowser" class="accent-sky-400" />
                                             <span>Hiện trình duyệt khi login/upload</span>
                                         </label>
-                                        <div class="flex items-center gap-1">
+                                        <div class="flex items-center gap-1 select-none">
                                             <span title="Số luồng upload" class="text-[11px] font-semibold text-slate-200 whitespace-nowrap">Luồng:</span>
-                                            <button type="button" id="tfSelParallelBtn" data-val="4" class="inline-flex items-center justify-between gap-1.5 rounded-lg bg-gradient-to-r from-[#6366f1] to-[#ea580c] border border-indigo-300/70 px-2 py-0.5 text-[11px] font-semibold text-white hover:brightness-110 transition cursor-pointer min-w-[74px]">
+                                            <button type="button" id="tfSelParallelBtn" data-val="4" class="inline-flex items-center justify-between gap-1.5 rounded-lg bg-gradient-to-r from-[#6366f1] to-[#ea580c] border border-indigo-300/70 px-2 py-0.5 text-[11px] font-semibold text-white hover:brightness-110 transition cursor-pointer min-w-[74px] select-none">
                                                 <span id="tfSelParallelText">4 luồng</span>
                                                 <i class="fa-solid fa-chevron-down text-[10px] text-white/90"></i>
                                             </button>
@@ -1736,7 +1737,7 @@
 
             <!-- MODAL: QUẢN LÝ PROXY (1:1 DESKTOP APP — SCREENSHOT 11) -->
             <div id="tfModalProxy" class="hidden fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this)this.classList.add('hidden')">
-                <div class="w-full max-w-[980px] rounded-2xl border border-slate-600/70 bg-[#1a2236] p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl">
+                <div class="w-fit min-w-[min(96vw,980px)] max-w-[96vw] rounded-2xl border border-slate-600/70 bg-[#1a2236] p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl">
                     <div class="flex items-start justify-between gap-2">
                         <div>
                             <h3 class="text-xl font-black text-amber-300 leading-tight">Quản lý Proxy</h3>
@@ -1756,18 +1757,18 @@
                     </div>
                     <!-- 8-Column Purple-Header Proxy Table -->
                     <div class="rounded-xl border border-slate-600/70 bg-[#232d3b] overflow-hidden">
-                        <div class="overflow-x-auto max-h-[380px] min-h-[260px] overflow-y-auto custom-scrollbar">
-                            <table class="w-full border-collapse text-xs">
+                        <div class="overflow-x-auto max-h-[68vh] min-h-[260px] overflow-y-auto custom-scrollbar">
+                            <table class="w-full table-auto border-collapse text-xs">
                                 <thead class="sticky top-0 z-10 text-amber-200 font-extrabold text-[12px]" style="background:linear-gradient(90deg,#4d387b 0%,#443a77 50%,#4d387b 100%);">
                                     <tr>
-                                        <th class="py-2.5 px-3 text-center border-b border-r border-indigo-400/40">Loại</th>
-                                        <th class="py-2.5 px-3 text-center border-b border-r border-indigo-400/40">Tài khoản</th>
-                                        <th class="py-2.5 px-3 text-center border-b border-r border-indigo-400/40">Mật khẩu</th>
-                                        <th class="py-2.5 px-3 text-center border-b border-r border-indigo-400/40">IP</th>
-                                        <th class="py-2.5 px-3 text-center border-b border-r border-indigo-400/40">Quốc gia / Vùng</th>
-                                        <th class="py-2.5 px-3 text-center border-b border-r border-indigo-400/40">Ping</th>
-                                        <th class="py-2.5 px-3 text-center border-b border-r border-indigo-400/40">Trạng thái</th>
-                                        <th class="py-2.5 px-3 text-center border-b border-indigo-400/40">Số kênh dùng</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap border-b border-r border-indigo-400/40">Loại</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap border-b border-r border-indigo-400/40">Tài khoản</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap border-b border-r border-indigo-400/40">Mật khẩu</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap border-b border-r border-indigo-400/40">IP</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap border-b border-r border-indigo-400/40">Quốc gia / Vùng</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap border-b border-r border-indigo-400/40">Ping</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap border-b border-r border-indigo-400/40">Trạng thái</th>
+                                        <th class="py-2.5 px-3 text-center whitespace-nowrap border-b border-indigo-400/40">Số kênh dùng</th>
                                     </tr>
                                 </thead>
                                 <tbody id="tfProxyModalTbody" class="divide-y divide-slate-700/70"></tbody>
@@ -9735,14 +9736,14 @@
             const used = usage[p.id] || 0;
             return `
                 <tr data-tf-px-row="${esc(p.id)}" class="cursor-pointer transition ${sel ? 'bg-[#1e4a8a] text-white' : 'hover:bg-slate-800/70 text-slate-200'}">
-                    <td class="py-2 px-2.5 text-center border-r border-slate-700/60 font-extrabold text-sky-300">${esc(proto)}</td>
-                    <td class="py-2 px-2.5 text-center border-r border-slate-700/60 font-mono text-[11px]">${esc(p.username || '—')}</td>
-                    <td class="py-2 px-2.5 text-center border-r border-slate-700/60 font-mono text-[11px]">${p.password ? '••••••' : '—'}</td>
-                    <td class="py-2 px-2.5 text-center border-r border-slate-700/60 font-mono text-[11px] font-bold text-amber-200">${esc(ipDisp)}${p.public_ip && p.public_ip !== p.host ? `<div class="text-[10px] text-cyan-300">Exit: ${esc(p.public_ip)}</div>` : ''}</td>
-                    <td class="py-2 px-2.5 text-center border-r border-slate-700/60"><span class="inline-flex items-center gap-1.5">${locFlag}<span>${esc(locTxt)}</span></span></td>
-                    <td class="py-2 px-2.5 text-center border-r border-slate-700/60 font-mono font-bold ${Number(p.ping_ms || 0) > 0 ? 'text-emerald-300' : 'text-slate-400'}">${esc(pingTxt)}</td>
-                    <td class="py-2 px-2.5 text-center border-r border-slate-700/60"><span class="px-2 py-0.5 rounded border text-[10.5px] font-bold ${stCls}">${esc(st)}</span></td>
-                    <td class="py-2 px-2.5 text-center font-extrabold ${used > 0 ? 'text-amber-300' : 'text-slate-400'}">${used}</td>
+                    <td class="py-2 px-2.5 text-center whitespace-nowrap border-r border-slate-700/60 font-extrabold text-sky-300">${esc(proto)}</td>
+                    <td class="py-2 px-2.5 text-center whitespace-nowrap border-r border-slate-700/60 font-mono text-[11px]">${esc(p.username || '—')}</td>
+                    <td class="py-2 px-2.5 text-center whitespace-nowrap border-r border-slate-700/60 font-mono text-[11px]">${p.password ? '••••••' : '—'}</td>
+                    <td class="py-2 px-2.5 text-center whitespace-nowrap border-r border-slate-700/60 font-mono text-[11px] font-bold text-amber-200">${esc(ipDisp)}${p.public_ip && p.public_ip !== p.host ? `<div class="text-[10px] text-cyan-300">Exit: ${esc(p.public_ip)}</div>` : ''}</td>
+                    <td class="py-2 px-2.5 text-center whitespace-nowrap border-r border-slate-700/60"><span class="inline-flex items-center gap-1.5">${locFlag}<span>${esc(locTxt)}</span></span></td>
+                    <td class="py-2 px-2.5 text-center whitespace-nowrap border-r border-slate-700/60 font-mono font-bold ${Number(p.ping_ms || 0) > 0 ? 'text-emerald-300' : 'text-slate-400'}">${esc(pingTxt)}</td>
+                    <td class="py-2 px-2.5 text-center whitespace-nowrap border-r border-slate-700/60"><span class="px-2 py-0.5 rounded border text-[10.5px] font-bold ${stCls}">${esc(st)}</span></td>
+                    <td class="py-2 px-2.5 text-center whitespace-nowrap font-extrabold ${used > 0 ? 'text-amber-300' : 'text-slate-400'}">${used}</td>
                 </tr>
             `;
         }).join('');
