@@ -45,6 +45,7 @@
     let dedupGroupId = '';
     let searchQuery = '';
     let selectedStatusFilter = 'all';
+    let selectedStatusFilterGroupKey = null;
     let selectedChannelIds = new Set();
     let dashboardLogChannelId = '';
     let latestState = null;
@@ -2328,12 +2329,41 @@
         return tags;
     }
 
+    function statusFilterPrefKey(scope, groupId) {
+        return `${scope || 'default'}:${groupId || 'all'}`;
+    }
+
+    function normalizeStatusFilterKey(raw) {
+        const clean = String(raw || '').trim();
+        if (!clean || clean === 'all') return 'all';
+        return CHANNEL_STATUS_FILTERS.some((f) => f.key === clean) ? clean : 'all';
+    }
+
+    function loadSavedStatusFilter(scope, groupId) {
+        return normalizeStatusFilterKey(uploaderGroupPreference('status-filter', statusFilterPrefKey(scope, groupId)));
+    }
+
+    function setSelectedStatusFilter(key, persist = true) {
+        const clean = normalizeStatusFilterKey(key);
+        selectedStatusFilter = clean;
+        if (persist) {
+            const scope = groupStateScope(latestState);
+            const sfKey = statusFilterPrefKey(scope, selectedGroupId);
+            selectedStatusFilterGroupKey = sfKey;
+            uploaderGroupPreference('status-filter', sfKey, clean);
+        }
+    }
+
+    function effectiveStatusFilterFor(groupChs) {
+        if (selectedStatusFilter === 'all') return 'all';
+        return groupChs.some((c) => channelFilterTags(c).has(selectedStatusFilter)) ? selectedStatusFilter : 'all';
+    }
+
     function renderDashStatusFilterButton(snap) {
         const btn = byId('tfDashStatusFilterBtn');
         if (!btn) return;
         const groupChs = channelsInGroup(snap);
         if (!groupChs.length) {
-            selectedStatusFilter = 'all';
             btn.classList.add('hidden');
             btn.dataset.tfSfSig = '';
             return;
@@ -2344,9 +2374,7 @@
                 counts[tag] = (counts[tag] || 0) + 1;
             }
         }
-        if (selectedStatusFilter !== 'all' && !(counts[selectedStatusFilter] > 0)) {
-            selectedStatusFilter = 'all';
-        }
+        const activeKey = effectiveStatusFilterFor(groupChs);
         const bktPills = CHANNEL_STATUS_FILTERS.filter((f) => f.group === 'bkt' && counts[f.key] > 0);
         const privPills = CHANNEL_STATUS_FILTERS.filter((f) => f.group === 'privacy' && counts[f.key] > 0);
         if (!bktPills.length && !privPills.length) {
@@ -2354,12 +2382,12 @@
             btn.dataset.tfSfSig = '';
             return;
         }
-        const sig = `${groupChs.length}|${selectedStatusFilter}|${bktPills.concat(privPills).map((f) => `${f.key}:${counts[f.key]}`).join(',')}`;
+        const sig = `${groupChs.length}|${activeKey}|${bktPills.concat(privPills).map((f) => `${f.key}:${counts[f.key]}`).join(',')}`;
         if (btn.dataset.tfSfSig === sig && !btn.classList.contains('hidden')) return;
         btn.dataset.tfSfSig = sig;
         const baseCls = 'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] font-semibold transition cursor-pointer whitespace-nowrap select-none';
-        const activeMeta = selectedStatusFilter !== 'all'
-            ? CHANNEL_STATUS_FILTERS.find((f) => f.key === selectedStatusFilter)
+        const activeMeta = activeKey !== 'all'
+            ? CHANNEL_STATUS_FILTERS.find((f) => f.key === activeKey)
             : null;
         if (activeMeta) {
             btn.className = `${baseCls} ${activeMeta.activeCls}`;
@@ -2380,14 +2408,15 @@
                 counts[tag] = (counts[tag] || 0) + 1;
             }
         }
+        const activeKey = effectiveStatusFilterFor(groupChs);
         const bktItems = CHANNEL_STATUS_FILTERS.filter((f) => f.group === 'bkt' && counts[f.key] > 0);
         const privItems = CHANNEL_STATUS_FILTERS.filter((f) => f.group === 'privacy' && counts[f.key] > 0);
         const itemHtml = (f) => {
-            const active = selectedStatusFilter === f.key;
+            const active = activeKey === f.key;
             return `<button type="button" data-tf-pick-sf="${f.key}" class="tf-util-item ${active ? 'active' : ''}"><i class="${f.icon} ${f.iconCls} w-4 text-center"></i><span>${esc(f.label)} · ${counts[f.key]}</span></button>`;
         };
         const parts = [
-            `<button type="button" data-tf-pick-sf="all" class="tf-util-item ${selectedStatusFilter === 'all' ? 'active' : ''}"><i class="fa-solid fa-layer-group text-indigo-300 w-4 text-center"></i><span>Tất cả · ${groupChs.length}</span></button>`,
+            `<button type="button" data-tf-pick-sf="all" class="tf-util-item ${activeKey === 'all' ? 'active' : ''}"><i class="fa-solid fa-layer-group text-indigo-300 w-4 text-center"></i><span>Tất cả · ${groupChs.length}</span></button>`,
             ...privItems.map(itemHtml),
         ];
         if (privItems.length && bktItems.length) {
@@ -2399,7 +2428,7 @@
             opt.onclick = (ev) => {
                 ev.stopPropagation();
                 const key = opt.getAttribute('data-tf-pick-sf') || 'all';
-                selectedStatusFilter = key;
+                setSelectedStatusFilter(key, true);
                 const keepIds = new Set(getScopedChannels(latestState?.snapshot).map((c) => c.id));
                 for (const cid of Array.from(selectedChannelIds)) {
                     if (!keepIds.has(cid)) selectedChannelIds.delete(cid);
@@ -2413,15 +2442,10 @@
     function getScopedChannels(snap) {
         const q = searchQuery.trim().toLowerCase();
         const groupChs = channelsInGroup(snap);
-        let base = groupChs;
-        if (selectedStatusFilter !== 'all') {
-            const matched = groupChs.filter((c) => channelFilterTags(c).has(selectedStatusFilter));
-            if (matched.length > 0) {
-                base = matched;
-            } else {
-                selectedStatusFilter = 'all';
-            }
-        }
+        const activeKey = effectiveStatusFilterFor(groupChs);
+        const base = activeKey !== 'all'
+            ? groupChs.filter((c) => channelFilterTags(c).has(activeKey))
+            : groupChs;
         return base.filter((c) => {
             if (!q) return true;
             return (c.username || '').toLowerCase().includes(q)
@@ -2675,6 +2699,11 @@
             selectedGroupId = channelsInGroup(snap, ungroupedFilter).length ? ungroupedFilter : 'all';
             uploaderGroupPreference('selected-group', groupScope, selectedGroupId);
             selectedChannelIds.clear();
+        }
+        const sfGroupKey = statusFilterPrefKey(groupScope, selectedGroupId);
+        if (sfGroupKey !== selectedStatusFilterGroupKey) {
+            selectedStatusFilterGroupKey = sfGroupKey;
+            selectedStatusFilter = loadSavedStatusFilter(groupScope, selectedGroupId);
         }
 
         const m = snap.machine || {};
@@ -10473,13 +10502,14 @@
             return refreshState(false);
         }
         const picked = selectedChannelIds.size ? targetChannelIdsForAction(false) : [];
-        const hasStatusFilter = selectedStatusFilter !== 'all';
+        const activeSf = effectiveStatusFilterFor(channelsInGroup(latestState?.snapshot));
+        const hasStatusFilter = activeSf !== 'all';
         const ids = picked.length
             ? picked
             : (hasStatusFilter ? getScopedChannels(latestState?.snapshot) : channelsInGroup(latestState?.snapshot)).map(ch => ch.id);
         if (!ids.length) return toast('Nhóm hiện tại chưa có kênh nào để chạy!', 'warn');
         const groupLabel = (byId('tfDashGroupText')?.textContent || 'Tất cả').trim();
-        const activeFilterMeta = hasStatusFilter ? CHANNEL_STATUS_FILTERS.find((f) => f.key === selectedStatusFilter) : null;
+        const activeFilterMeta = hasStatusFilter ? CHANNEL_STATUS_FILTERS.find((f) => f.key === activeSf) : null;
         const scopeDesc = picked.length
             ? `<b class="text-amber-300">${ids.length} kênh đã chọn</b>`
             : activeFilterMeta
@@ -10517,9 +10547,11 @@
     });
 
     function selectUploaderGroup(groupId) {
+        const scope = groupStateScope(latestState);
         selectedGroupId = groupId;
-        selectedStatusFilter = 'all';
-        uploaderGroupPreference('selected-group', groupStateScope(latestState), groupId);
+        selectedStatusFilterGroupKey = statusFilterPrefKey(scope, groupId);
+        selectedStatusFilter = loadSavedStatusFilter(scope, groupId);
+        uploaderGroupPreference('selected-group', scope, groupId);
         selectedChannelIds.clear();
         if (typeof updateAutoReloadUi === 'function') updateAutoReloadUi();
     }
@@ -10554,7 +10586,7 @@
     byId('tfDashStatusFilterBtn')?.addEventListener('click', (e) => {
         e.stopPropagation();
         if (e.target.closest('[data-tf-sf-clear]')) {
-            selectedStatusFilter = 'all';
+            setSelectedStatusFilter('all', true);
             closeFloatingMenus();
             renderAll();
             return;
@@ -18301,6 +18333,8 @@
         channelRouteEdits.clear();
         selectedGroupId = '';
         selectedGroupScope = null;
+        selectedStatusFilter = 'all';
+        selectedStatusFilterGroupKey = null;
         dedupGroupId = '';
         dashboardLogChannelId = '';
         activePresetName = '';
