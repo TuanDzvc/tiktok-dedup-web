@@ -9673,6 +9673,45 @@
     let grpModalDraft = [];
     let grpModalSelectedId = '';
     const pendingGroupDeletions = new Map();
+    const pendingGroupUpdates = new Map();
+
+    function applyConfirmedGroupUpdates(state, acknowledge = false) {
+        const snap = state?.snapshot;
+        const scope = groupStateScope(state);
+        const updates = pendingGroupUpdates.get(scope);
+        if (!updates?.size || !Array.isArray(snap?.groups)) return state;
+        const now = Date.now();
+        const serverMap = new Map(snap.groups.map((g) => [g.id, g]));
+        const overrides = new Map();
+        for (const [gid, entry] of updates) {
+            const sg = serverMap.get(gid);
+            const g = entry?.group;
+            const matched = Boolean(
+                sg && g
+                && String(sg.name || '') === String(g.name || '')
+                && String(sg.country_region || '') === String(g.country_region || '')
+                && String(sg.default_pia_region || '') === String(g.default_pia_region || '')
+            );
+            if ((acknowledge && state.online !== false && matched) || !g || now > Number(entry?.expiresAt || 0)) {
+                updates.delete(gid);
+            } else {
+                overrides.set(gid, g);
+            }
+        }
+        if (!updates.size) pendingGroupUpdates.delete(scope);
+        if (!overrides.size) return state;
+        const nextGroups = snap.groups.map((g) => (overrides.has(g.id) ? { ...g, ...overrides.get(g.id) } : g));
+        for (const [gid, g] of overrides) {
+            if (!serverMap.has(gid)) nextGroups.push({ ...g });
+        }
+        return {
+            ...state,
+            snapshot: {
+                ...snap,
+                groups: nextGroups,
+            },
+        };
+    }
 
     function groupStateScope(state) {
         return JSON.stringify([currentVipUser?.username, state?.agent_id || state?.snapshot?.machine?.agent_id]);
@@ -9861,15 +9900,40 @@
                     default_pia_region,
                 }));
                 closeDesktopModal();
-                const group = result?.group;
+                const savedGroup = result?.group || (existing ? {
+                    ...existing,
+                    name,
+                    country_region,
+                    default_pia_region,
+                } : null);
                 const snapshot = latestState?.snapshot;
-                if (onSaved && group?.id && snapshot) {
-                    snapshot.groups = [...(snapshot.groups || []).filter((item) => item.id !== group.id), group];
-                    onSaved(group);
+                if (savedGroup?.id) {
+                    const scope = groupStateScope(latestState);
+                    if (!pendingGroupUpdates.has(scope)) pendingGroupUpdates.set(scope, new Map());
+                    pendingGroupUpdates.get(scope).set(savedGroup.id, { group: { ...savedGroup }, expiresAt: Date.now() + 15000 });
+                    if (snapshot && Array.isArray(snapshot.groups)) {
+                        const idxSnap = snapshot.groups.findIndex((item) => item.id === savedGroup.id);
+                        if (idxSnap >= 0) {
+                            snapshot.groups = snapshot.groups.map((item, i) => (i === idxSnap ? { ...item, ...savedGroup } : item));
+                        } else {
+                            snapshot.groups = [...snapshot.groups, { ...savedGroup }];
+                        }
+                    }
+                    const idxDraft = grpModalDraft.findIndex((item) => item.id === savedGroup.id);
+                    if (idxDraft >= 0) {
+                        grpModalDraft[idxDraft] = { ...grpModalDraft[idxDraft], ...savedGroup };
+                    } else {
+                        grpModalDraft.push({ ...savedGroup });
+                    }
+                    grpModalSelectedId = savedGroup.id;
+                    if (!byId('tfModalGroups')?.classList.contains('hidden')) {
+                        renderGroupsModalTable();
+                    }
+                    if (onSaved) onSaved(savedGroup);
+                    renderAll();
                 }
                 toast(existing ? `Đã cập nhật nhóm "${name}".` : `Đã thêm nhóm "${name}"!`, 'success');
-                await refreshState(false);
-                if (!byId('tfModalGroups')?.classList.contains('hidden')) openGroupsModal();
+                refreshState(false);
             } catch (e) { toast(e.message, 'error'); }
             finally { saveButton.disabled = false; }
         });
@@ -18245,7 +18309,7 @@
                 channelRouteEdits.clear();
                 channelFolderEdits.clear();
             }
-            latestState = applyConfirmedGroupDeletions(state, true);
+            latestState = applyConfirmedGroupUpdates(applyConfirmedGroupDeletions(state, true), true);
             const snapshot = latestState?.snapshot;
             if (optimisticStartingChannels.size && Array.isArray(snapshot?.channels)) {
                 const nowMs = Date.now();
