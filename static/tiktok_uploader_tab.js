@@ -490,7 +490,7 @@
                 #tfDashMobileGrid .tf-mob-actions > button,
                 #tfMobYtCfgModal .tf-mob-yt-acts > button,
                 #tfTopPiaBtn, #tfTopLoginBtn, #tfTopRunGroupBtn,
-                #tfDashGroupBtn, #tfDashStatusFilterBtn, #tfAccountTools > button, #tfSelParallelBtn,
+                #tfDashGroupBtn, #tfDashStatusFilterBtn, #tfAccountTools > button, #tfSelUploadModeBtn, #tfSelParallelBtn,
                 #tfPageDashboard button:is([data-tf-act="manage_groups"], [data-tf-act="assign_group"], [data-tf-act="assign_folder"], [data-tf-act="manage_proxy"]),
                 #tfFolderUploadOptions > label,
                 #tfDedupAddGroup, #tfDedupRunAll, #tfDedupShowLogs, #tfDedupRemoveAll,
@@ -919,7 +919,7 @@
                                             <input type="checkbox" id="tfChkOptimizeCache" class="accent-blue-500" />
                                             <span>Tối ưu cache</span>
                                         </label>
-                                        <button type="button" id="tfSelUploadModeBtn" data-mode="web" title="Chọn chế độ Upload" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0f241f] border border-emerald-500/60 text-[11px] font-bold text-emerald-300 hover:brightness-110 transition cursor-pointer whitespace-nowrap select-none">
+                                        <button type="button" id="tfSelUploadModeBtn" data-mode="web" title="Chọn chế độ Upload" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#059669] to-[#0d9488] border border-emerald-300/70 text-[11px] font-bold text-white shadow-sm shadow-emerald-500/25 transition cursor-pointer whitespace-nowrap select-none">
                                             <span id="tfSelUploadModeText">🌐 Upload: Web API</span>
                                             <i class="fa-solid fa-chevron-down text-[9px] opacity-80"></i>
                                         </button>
@@ -11028,13 +11028,13 @@
         txt.className = 'inline-flex items-center gap-1';
         if (mode === 'web') {
             txt.innerHTML = '<span>🌐 Upload: Web API</span>';
-            btn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0f241f] border border-emerald-500/60 text-[11px] font-bold text-emerald-300 hover:brightness-110 transition cursor-pointer whitespace-nowrap';
+            btn.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#059669] to-[#0d9488] border border-emerald-300/70 text-[11px] font-bold text-white shadow-sm shadow-emerald-500/25 transition cursor-pointer whitespace-nowrap select-none';
         } else if (mode === 'mobile') {
             txt.innerHTML = '<span>📱 Upload: Mobile API</span>';
-            btn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#241c10] border border-amber-500/60 text-[11px] font-bold text-amber-300 hover:brightness-110 transition cursor-pointer whitespace-nowrap';
+            btn.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#d97706] to-[#ea580c] border border-amber-300/75 text-[11px] font-bold text-white shadow-sm shadow-orange-500/25 transition cursor-pointer whitespace-nowrap select-none';
         } else {
             txt.innerHTML = `${CHROME_ICON_SVG}<span>Upload: Trình duyệt</span>`;
-            btn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-600/70 text-[11px] font-bold text-slate-200 hover:brightness-110 transition cursor-pointer whitespace-nowrap';
+            btn.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#2563eb] to-[#4f46e5] border border-sky-300/70 text-[11px] font-bold text-white shadow-sm shadow-indigo-500/25 transition cursor-pointer whitespace-nowrap select-none';
         }
     }
 
