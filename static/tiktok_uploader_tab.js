@@ -1923,6 +1923,9 @@
                         </div>
                     </div>
 
+                    <!-- Full-Channel Live Job Banner -->
+                    <div id="tfCpFullJobBanner" class="hidden px-4 py-2 border-b text-xs flex-shrink-0"></div>
+
                     <!-- Batch Action Bar (1:1 index.html L1940-1962) -->
                     <div id="tfCpBatchBar" class="hidden p-2.5 px-4 bg-cyan-950/90 border-b border-cyan-800/80 flex items-center justify-between gap-3 text-xs flex-shrink-0">
                         <div class="flex items-center gap-2 text-cyan-200 font-bold">
@@ -2069,6 +2072,7 @@
                     </div>
                 </div>
             </div>
+            <div id="tfGlobalFullJobBar" class="hidden fixed bottom-4 right-4 z-[132] max-w-sm w-[360px] space-y-2 pointer-events-auto"></div>
         `;
         mainEl.appendChild(sec);
 
@@ -2430,6 +2434,7 @@
         if (st) {
             window.markStudioBootReady?.('activeTab');
         }
+        if (snap && typeof syncFullChannelJobsUi === 'function') syncFullChannelJobsUi(snap);
         const agentPicker = byId('tfAgentPicker');
         if (agentPicker) {
             const agents = st?.agents || [];
@@ -2909,11 +2914,17 @@
             if (lowView && raw === null) return;
             if (lowView && (!/^\d+$/.test(raw.trim()) || !Number.isSafeInteger(Number(raw)))) throw new Error('Nhập số lượt xem hợp lệ.');
             if (!window.confirm(`${label} cho ${ownLabel}?`)) return;
-            const params = { channel_id: channelId, action_code: code };
+            const params = { channel_id: channelId, action_code: code, async_mode: true };
             if (lowView) params.max_views = Number(raw);
-            const result = await withOverlay('Đang cập nhật quyền riêng tư video…', ownLabel, () => apiCmd('post_full_channel', params, 180));
-            const changed = result.ok_ids?.length || 0;
-            toast(`Đã cập nhật ${changed}/${result.total || 0} video.`, result.failed?.length ? 'warn' : 'success');
+            const result = await apiCmd('post_full_channel', params, 25);
+            if (result?.job) {
+                latestState = latestState || {};
+                latestState.snapshot = latestState.snapshot || {};
+                latestState.snapshot.full_channel_jobs = Object.assign({}, latestState.snapshot.full_channel_jobs || {}, { [channelId]: result.job });
+                syncFullChannelJobsUi(latestState.snapshot);
+            }
+            toast(`⏳ Đã bắt đầu ${label} cho ${ownLabel}.`, 'info');
+            refreshState(false);
         };
         const accountPrivacy = async (isPrivate) => {
             const label = isPrivate ? 'Riêng tư' : 'Công khai';
@@ -10839,11 +10850,172 @@
     // ── Studio-Grade Check Post Modal Controller ────────────────────────
     const cpState = {
         channelId: '', user: {}, items: [], filter: 'all', search: '',
-        selected: new Set(), movedFromAll: new Set(), hasMore: false, nextCursor: 0, loading: false,
+        selected: new Set(), hasMore: false, nextCursor: 0, loading: false,
         coverLoads: null, loadError: '',
         selectCount: 0, selecting: false,
         refillItems: [], mutation: null, prefetch: null,
     };
+    const appliedFullJobIds = new Map();
+    const ANNOUNCED_FULL_JOBS_KEY = 'tikflow:announced_full_jobs';
+    const announcedFullJobIds = (() => {
+        try {
+            const arr = JSON.parse(sessionStorage.getItem(ANNOUNCED_FULL_JOBS_KEY) || '[]');
+            return new Set(Array.isArray(arr) ? arr.map(String) : []);
+        } catch (_) {
+            return new Set();
+        }
+    })();
+    function markFullJobAnnounced(jobId) {
+        if (!jobId) return;
+        announcedFullJobIds.add(String(jobId));
+        try {
+            const list = [...announcedFullJobIds].slice(-80);
+            sessionStorage.setItem(ANNOUNCED_FULL_JOBS_KEY, JSON.stringify(list));
+        } catch (_) {}
+    }
+    function renderFullJobBannerHtml(job, inModal) {
+        const st = String(job?.status || '');
+        const total = Math.max(0, Number(job?.total || 0));
+        const done = Math.max(0, Number(job?.done || 0));
+        const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+        const cid = String(job?.channel_id || '');
+        const uname = String(job?.username || cid);
+        if (st === 'scanning' || st === 'running') {
+            return `
+                <div class="rounded-xl border border-cyan-400/50 bg-[#0d1f36]/95 px-3 py-2 text-cyan-100 shadow-lg space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-3.5 h-3.5 rounded-full border-2 border-transparent border-t-cyan-300 border-r-cyan-300 animate-spin shrink-0"></span>
+                            <span class="font-extrabold text-[11.5px] truncate">${inModal ? esc(job.label || 'Đang chạy thao tác toàn kênh') : `${esc(uname)} · ${esc(job.label || 'Toàn kênh')}`}</span>
+                        </div>
+                        <span class="font-mono font-bold text-[11px] text-cyan-300 shrink-0">${st === 'scanning' ? `${total} video` : `${done}/${total} (${pct}%)`}</span>
+                    </div>
+                    <div class="text-[10.5px] text-slate-300 truncate">${esc(job.phase_text || '')}</div>
+                    <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div class="h-full rounded-full bg-gradient-to-r from-cyan-400 via-sky-400 to-emerald-400 transition-all duration-300" style="width:${st === 'scanning' ? 25 : pct}%"></div>
+                    </div>
+                    ${!inModal ? `<div class="flex justify-end"><button type="button" data-tf-fulljob-open="${esc(cid)}" class="text-[10px] font-bold text-cyan-300 hover:text-white underline cursor-pointer">Mở Check Post</button></div>` : ''}
+                </div>`;
+        }
+        if (st === 'done') {
+            return `
+                <div class="rounded-xl border border-emerald-400/55 bg-[#0c2720]/95 px-3 py-2 text-emerald-100 shadow-lg flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="font-extrabold text-[11.5px] truncate">✅ ${inModal ? '' : `${esc(uname)} · `}${esc(job.phase_text || `Hoàn tất ${job.label || ''}`)}</div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        ${inModal
+                            ? `<button type="button" data-tf-fulljob-reload="${esc(cid)}" class="px-2 py-0.5 rounded-md bg-emerald-600/80 hover:bg-emerald-500 text-white font-bold text-[10px] cursor-pointer">Tải lại</button>`
+                            : `<button type="button" data-tf-fulljob-open="${esc(cid)}" class="px-2 py-0.5 rounded-md bg-emerald-600/80 hover:bg-emerald-500 text-white font-bold text-[10px] cursor-pointer">Mở</button>`}
+                        <button type="button" data-tf-fulljob-dismiss="${esc(cid)}" title="Đóng thông báo" class="w-5 h-5 rounded-md bg-white/10 hover:bg-white/25 text-white font-bold text-xs flex items-center justify-center cursor-pointer">×</button>
+                    </div>
+                </div>`;
+        }
+        return `
+            <div class="rounded-xl border border-rose-400/60 bg-[#2d1219]/95 px-3 py-2 text-rose-100 shadow-lg flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="font-extrabold text-[11.5px] truncate">❌ ${inModal ? '' : `${esc(uname)} · `}${esc(job.label || 'Thao tác toàn kênh')}: ${esc(job.error || job.phase_text || 'Thất bại')}</div>
+                </div>
+                <button type="button" data-tf-fulljob-dismiss="${esc(cid)}" title="Đóng thông báo" class="w-5 h-5 rounded-md bg-white/10 hover:bg-white/25 text-white font-bold text-xs flex items-center justify-center shrink-0 cursor-pointer">×</button>
+            </div>`;
+    }
+    function wireFullJobBannerButtons(container) {
+        if (!container) return;
+        container.querySelectorAll('[data-tf-fulljob-dismiss]').forEach((b) => {
+            b.onclick = async () => {
+                const cid = b.getAttribute('data-tf-fulljob-dismiss');
+                if (latestState?.snapshot?.full_channel_jobs) delete latestState.snapshot.full_channel_jobs[cid];
+                syncFullChannelJobsUi(latestState?.snapshot);
+                try { await apiCmd('dismiss_full_channel_job', { channel_id: cid }, 15); } catch (_) {}
+            };
+        });
+        container.querySelectorAll('[data-tf-fulljob-reload]').forEach((b) => {
+            b.onclick = () => openCheckPostModal(b.getAttribute('data-tf-fulljob-reload'), false);
+        });
+        container.querySelectorAll('[data-tf-fulljob-open]').forEach((b) => {
+            b.onclick = () => openCheckPostModal(b.getAttribute('data-tf-fulljob-open'), false);
+        });
+    }
+    function syncFullChannelJobsUi(snap) {
+        const jobs = (snap && snap.full_channel_jobs && typeof snap.full_channel_jobs === 'object') ? snap.full_channel_jobs : {};
+        const jobList = Object.values(jobs).filter((j) => j && j.channel_id);
+        let cpDirty = false;
+        const cpModal = byId('tfModalCheckPost');
+        const cpOpen = Boolean(cpModal && !cpModal.classList.contains('hidden'));
+        for (const job of jobList) {
+            const jid = String(job.job_id || '');
+            const cid = String(job.channel_id || '');
+            const st = String(job.status || '');
+            if (jid && (st === 'done' || st === 'error') && !announcedFullJobIds.has(jid)) {
+                markFullJobAnnounced(jid);
+                if (st === 'done') toast(`✅ ${job.username || cid} · ${job.phase_text}`, job.failed > 0 ? 'warn' : 'success');
+                else toast(`❌ ${job.username || cid} · ${job.label}: ${job.error || job.phase_text}`, 'error');
+            }
+            if (cpOpen && cid === cpState.channelId && Array.isArray(job.ok_ids) && job.ok_ids.length) {
+                let seen = appliedFullJobIds.get(jid);
+                if (!seen) { seen = new Set(); appliedFullJobIds.set(jid, seen); }
+                const code = Number(job.action_code || 0);
+                const isDel = code === 4 || code === 5;
+                const newIds = [];
+                for (const rawId of job.ok_ids) {
+                    const vid = String(rawId);
+                    if (!seen.has(vid)) { seen.add(vid); newIds.push(vid); }
+                }
+                if (newIds.length) {
+                    const newSet = new Set(newIds);
+                    if (isDel) {
+                        const prevLen = cpState.items.length;
+                        cpState.items = cpState.items.filter((x) => !newSet.has(String(x.aweme_id)));
+                        cpState.refillItems = cpState.refillItems.filter((x) => !newSet.has(String(x.aweme_id)));
+                        if (cpState.items.length !== prevLen) cpDirty = true;
+                    } else if (code === 1 || code === 2 || code === 3) {
+                        for (const list of [cpState.items, cpState.refillItems]) {
+                            for (const it of list) {
+                                if (newSet.has(String(it.aweme_id)) && it.visibility !== code) {
+                                    it.visibility = code;
+                                    cpDirty = true;
+                                }
+                            }
+                        }
+                    }
+                    newSet.forEach((vid) => cpState.selected.delete(vid));
+                }
+            }
+        }
+        const cpBanner = byId('tfCpFullJobBanner');
+        const activeCpJob = cpState.channelId ? jobs[cpState.channelId] : null;
+        if (cpBanner) {
+            if (activeCpJob) {
+                cpBanner.innerHTML = renderFullJobBannerHtml(activeCpJob, true);
+                cpBanner.className = 'px-3 py-1.5 bg-slate-950/90 border-b border-slate-800 flex-shrink-0';
+                wireFullJobBannerButtons(cpBanner);
+            } else {
+                cpBanner.classList.add('hidden');
+                cpBanner.innerHTML = '';
+            }
+        }
+        const cpJobBusy = Boolean(activeCpJob && (activeCpJob.status === 'scanning' || activeCpJob.status === 'running'));
+        document.querySelectorAll('[data-tf-cp-full]').forEach((btn) => {
+            btn.disabled = cpJobBusy;
+            btn.classList.toggle('opacity-45', cpJobBusy);
+        });
+        const floatBar = byId('tfGlobalFullJobBar');
+        if (floatBar) {
+            const floatJobs = jobList.filter((j) => !(cpOpen && String(j.channel_id) === cpState.channelId));
+            if (floatJobs.length) {
+                floatBar.innerHTML = floatJobs.map((j) => renderFullJobBannerHtml(j, false)).join('');
+                floatBar.classList.remove('hidden');
+                wireFullJobBannerButtons(floatBar);
+            } else {
+                floatBar.classList.add('hidden');
+                floatBar.innerHTML = '';
+            }
+        }
+        if (cpDirty && !syncFullChannelJobsUi._rendering) {
+            syncFullChannelJobsUi._rendering = true;
+            try { renderCheckPostModal(); } finally { syncFullChannelJobsUi._rendering = false; }
+        }
+    }
     let cpLayoutFrame = 0;
     const displayedPostCovers = new Map();
 
@@ -11022,7 +11194,6 @@
     function cpFilteredItems() {
         const q = (cpState.search || '').trim().toLowerCase();
         return (cpState.items || []).filter((v) => {
-            if (cpState.filter === 'all' && cpState.movedFromAll.has(String(v.aweme_id))) return false;
             if (cpState.filter === 'public' && v.visibility !== 1) return false;
             if (cpState.filter === 'private' && v.visibility !== 2) return false;
             if (cpState.filter === 'friends' && v.visibility !== 3) return false;
@@ -11120,7 +11291,7 @@
         }
 
         // Counts
-        const cntAll = cpState.items.filter((x) => !cpState.movedFromAll.has(String(x.aweme_id))).length;
+        const cntAll = cpState.items.length;
         const cntPub = cpState.items.filter((x) => x.visibility === 1).length;
         const cntPriv = cpState.items.filter((x) => x.visibility === 2).length;
         const cntFri = cpState.items.filter((x) => x.visibility === 3).length;
@@ -11147,6 +11318,10 @@
         if (refreshBtn) refreshBtn.disabled = cpState.loading || Boolean(cpState.mutation);
         updateCpSelectionButton(rows);
         updateCpBatchBar();
+        if (latestState?.snapshot && !syncFullChannelJobsUi._rendering) {
+            syncFullChannelJobsUi._rendering = true;
+            try { syncFullChannelJobsUi(latestState.snapshot); } finally { syncFullChannelJobsUi._rendering = false; }
+        }
 
         const lmBtn = byId('tfCpLoadMoreBtn');
         if (lmBtn) {
@@ -12955,8 +13130,7 @@
                     const prevVis = item ? item.visibility : null;
                     const changed = Boolean(item && prevVis !== visibility);
                     const leavesTab = changed && (
-                        cpState.filter === 'all'
-                        || (cpState.filter === 'public' && visibility !== 1)
+                        (cpState.filter === 'public' && visibility !== 1)
                         || (cpState.filter === 'private' && visibility !== 2)
                         || (cpState.filter === 'friends' && visibility !== 3)
                     );
@@ -12971,7 +13145,6 @@
                             operation.fading = false;
                         }
                         if (cpState.mutation !== operation) break;
-                        if (cpState.filter === 'all') cpState.movedFromAll.add(id);
                     }
                     if (item) item.visibility = visibility;
                 }
@@ -13019,7 +13192,6 @@
             cpState.items = [];
             cpState.user = {};
             cpState.selected.clear();
-            cpState.movedFromAll.clear();
             cpState.filter = 'all';
             cpState.search = '';
             cpState.nextCursor = 0;
@@ -13286,9 +13458,10 @@
         };
     });
 
-    // Full-Channel Actions (runs across ALL videos on channel without selecting checkboxes!)
+    // Full-Channel Actions (background job with live progress + F5-safe report banner!)
     document.querySelectorAll('[data-tf-cp-full]').forEach((b) => {
         b.onclick = async () => {
+            if (b.disabled) return;
             if (cpState.mutation || cpState.loading) return toast('Đang xử lý bảng video, vui lòng chờ.', 'warn');
             byId('tfCpBulkMenu')?.classList.add('hidden');
             const code = Number(b.getAttribute('data-tf-cp-full'));
@@ -13301,65 +13474,18 @@
             };
             if (!confirm(`Xác nhận ${labels[code]} trên kênh ${cpState.user?.username || ''}?`)) return;
             const targetCid = cpState.channelId;
-            cpState.mutation = { channelId: targetCid, fullAction: true };
-            let r = null;
             try {
-                r = await withOverlay(`Đang chạy ${labels[code]}…`, cpState.user?.username || '', () => apiCmd('post_full_channel', { channel_id: targetCid, action_code: code }, 180));
+                const r = await apiCmd('post_full_channel', { channel_id: targetCid, action_code: code, async_mode: true }, 25);
+                if (r?.job) {
+                    latestState = latestState || {};
+                    latestState.snapshot = latestState.snapshot || {};
+                    latestState.snapshot.full_channel_jobs = Object.assign({}, latestState.snapshot.full_channel_jobs || {}, { [targetCid]: r.job });
+                    syncFullChannelJobsUi(latestState.snapshot);
+                }
+                toast(r?.already_running ? '⏳ Kênh này đang có thao tác toàn kênh đang chạy.' : `⏳ Đã bắt đầu ${labels[code]}…`, 'info');
+                refreshState(false);
             } catch (e) {
                 toast(e.message, 'error');
-            } finally {
-                if (cpState.mutation?.fullAction && cpState.mutation.channelId === targetCid) cpState.mutation = null;
-            }
-            if (r) {
-                const okIds = (r.ok_ids || []).map(String);
-                const okSet = new Set(okIds);
-                const isDel = code === 4 || code === 5;
-                if (okSet.size && cpState.channelId === targetCid) {
-                    const tbodyEl = byId('tfCpTbody');
-                    if (tbodyEl && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                        const fadingAnims = [];
-                        tbodyEl.querySelectorAll('[data-tf-cp-del]').forEach((btn) => {
-                            const vid = String(btn.getAttribute('data-tf-cp-del') || '');
-                            if (!okSet.has(vid)) return;
-                            const it = cpState.items.find((x) => String(x.aweme_id) === vid);
-                            const leaves = isDel || (
-                                Boolean(it && it.visibility !== code) && (
-                                    cpState.filter === 'all'
-                                    || (cpState.filter === 'public' && code !== 1)
-                                    || (cpState.filter === 'private' && code !== 2)
-                                    || (cpState.filter === 'friends' && code !== 3)
-                                )
-                            );
-                            if (!leaves) return;
-                            const tr = btn.closest('tr');
-                            if (tr) {
-                                fadingAnims.push(
-                                    tr.animate(
-                                        [{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: 'translateX(14px)' }],
-                                        { duration: 240, easing: 'ease-out', fill: 'forwards' }
-                                    ).finished.catch(() => {})
-                                );
-                            }
-                        });
-                        if (fadingAnims.length) await Promise.all(fadingAnims);
-                    }
-                    if (isDel) {
-                        cpState.items = cpState.items.filter((x) => !okSet.has(String(x.aweme_id)));
-                        cpState.refillItems = cpState.refillItems.filter((x) => !okSet.has(String(x.aweme_id)));
-                    } else {
-                        for (const list of [cpState.items, cpState.refillItems]) {
-                            for (const it of list) {
-                                const vid = String(it.aweme_id);
-                                if (!okSet.has(vid)) continue;
-                                if (it.visibility !== code && cpState.filter === 'all') cpState.movedFromAll.add(vid);
-                                it.visibility = code;
-                            }
-                        }
-                    }
-                    okSet.forEach((vid) => cpState.selected.delete(vid));
-                    renderCheckPostModal();
-                }
-                toast(`✅ Hoàn tất ${labels[code]}: ${okIds.length}/${r.total || 0} video!`, 'success');
             }
         };
     });
