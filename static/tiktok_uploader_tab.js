@@ -166,7 +166,7 @@
             warn: 'border-amber-500/70 bg-[#2e1f0a] text-amber-100',
             error: 'border-rose-500/70 bg-[#320d17] text-rose-100',
         };
-        el.className = `fixed bottom-5 left-1/2 -translate-x-1/2 z-[150] px-4 py-2.5 rounded-xl border text-xs font-extrabold shadow-2xl transition ${isHtml ? 'inline-flex items-center gap-1.5 flex-wrap' : ''} ${cls[kind] || cls.info}`;
+        el.className = `fixed bottom-5 left-1/2 -translate-x-1/2 z-[165] px-4 py-2.5 rounded-xl border text-xs font-extrabold shadow-2xl transition ${isHtml ? 'inline-flex items-center gap-1.5 flex-wrap' : ''} ${cls[kind] || cls.info}`;
         if (isHtml) el.innerHTML = msg;
         else el.textContent = msg;
         el.classList.remove('hidden');
@@ -2052,7 +2052,7 @@
             </div>
 
             <!-- MODAL: CUSTOM DESKTOP DIALOG HOST (1:1 MỌI BẢNG TỪ APP GỐC) -->
-            <div id="tfModalCheckResult" class="hidden fixed inset-0 z-[145] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this)this.classList.add('hidden')">
+            <div id="tfModalCheckResult" class="hidden fixed inset-0 z-[155] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this)this.classList.add('hidden')">
                 <div id="tfModalCheckDialogBox" class="w-full max-w-3xl">
                     <div id="tfCheckResultDefaultWrap" class="rounded-2xl border border-cyan-500/60 bg-[#101528] p-5 space-y-3 text-xs text-slate-200 shadow-2xl">
                         <div class="flex items-center justify-between border-b border-slate-700 pb-2.5">
@@ -8186,7 +8186,15 @@
             closeFloatingMenus();
             ov.remove();
         };
-        const onEsc = (e) => { if (e.key === 'Escape') closeModal(); };
+        const onEsc = (e) => {
+            if (e.key !== 'Escape') return;
+            const resModal = byId('tfModalCheckResult');
+            if (resModal && !resModal.classList.contains('hidden')) {
+                resModal.classList.add('hidden');
+                return;
+            }
+            closeModal();
+        };
         document.addEventListener('keydown', onEsc);
         ov.addEventListener('pointerdown', (ev) => { if (ev.target === ov) closeModal(); });
         document.body.appendChild(ov);
