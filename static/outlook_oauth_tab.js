@@ -1446,6 +1446,42 @@
         return { synced: lines.length };
     };
 
+    window.tikflowLookupMailOAuth = async function (emails) {
+        if (!activeMailScope && currentMailScope()) window.syncOutlookMailTabVisibility();
+        if (!isMailAllowed() || !Array.isArray(emails) || !emails.length) return {};
+        const clean = Array.from(new Set(
+            emails.map((e) => String(e || '').trim()).filter((e) => e && e.includes('@'))
+        ));
+        if (!clean.length) return {};
+        const wanted = new Set(clean.map((e) => e.toLowerCase()));
+        try {
+            const res = await omApi('rows', { action: 'lookup', emails: clean });
+            if (res && res.matches && typeof res.matches === 'object') {
+                return res.matches;
+            }
+        } catch (_) {}
+        const fallback = {};
+        const curRows = Array.isArray(omState?.rows) ? omState.rows : [];
+        const curFolder = String(omState?.current_folder || 'Default');
+        for (const r of curRows) {
+            const em = String(r?.email || '').trim();
+            const key = em.toLowerCase();
+            if (!key || !wanted.has(key)) continue;
+            const tok = String(r?.oauth2_token || '').trim();
+            if (fallback[key]?.oauth2_token && !tok) continue;
+            fallback[key] = {
+                email: em,
+                password: String(r?.password || '').trim(),
+                recovery_email: String(r?.recovery_email || '').trim(),
+                oauth2_token: tok,
+                client_id: String(r?.client_id || '').trim(),
+                folder: curFolder,
+                status: String(r?.status || '').trim(),
+            };
+        }
+        return fallback;
+    };
+
     // Initial sync after DOM/auth ready
     setTimeout(() => window.syncOutlookMailTabVisibility(), 120);
 })();

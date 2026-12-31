@@ -452,6 +452,36 @@ class OutlookWebService:
                 else:
                     self._add_log(f"Đã nạp {added} mail mới (cập nhật {updated} mail trùng) vào '{cur}'.", "summary")
 
+            elif action == "lookup":
+                raw_emails = payload.get("emails") or []
+                wanted = {
+                    str(e or "").strip().casefold()
+                    for e in raw_emails
+                    if str(e or "").strip() and "@" in str(e or "")
+                }
+                matches: dict[str, dict[str, Any]] = {}
+                if wanted:
+                    for folder_name, f_rows in (self._state.get("folders") or {}).items():
+                        for r in f_rows:
+                            em = str(r.get("email") or "").strip()
+                            key = em.casefold()
+                            if not key or key not in wanted:
+                                continue
+                            tok = str(r.get("oauth2_token") or "").strip()
+                            prev = matches.get(key)
+                            if prev is not None and str(prev.get("oauth2_token") or "").strip() and not tok:
+                                continue
+                            matches[key] = {
+                                "email": em,
+                                "password": str(r.get("password") or "").strip(),
+                                "recovery_email": str(r.get("recovery_email") or "").strip(),
+                                "oauth2_token": tok,
+                                "client_id": str(r.get("client_id") or "").strip(),
+                                "folder": str(folder_name),
+                                "status": str(r.get("status") or "").strip(),
+                            }
+                return {"success": True, "matches": matches}
+
             elif action == "edit":
                 if self._running:
                     return {"success": False, "error": "Hãy đợi lượt chạy kết thúc trước khi sửa."}

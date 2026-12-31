@@ -10128,7 +10128,7 @@
                 if (c.has_totp) tags.push('<span class="px-1.5 py-0.5 rounded bg-purple-950 text-purple-300">2FA</span>');
                 if (c.has_email_password) tags.push('<span class="px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300">Pass Mail</span>');
                 if (c.has_recovery_email) tags.push('<span class="px-1.5 py-0.5 rounded bg-teal-950 text-teal-300">Mail KP</span>');
-                if (!c.has_outlook_oauth && !c.has_totp && c.has_email_password) tags.push('<span class="px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-300">Tự lấy OAuth2</span>');
+                if (!c.has_outlook_oauth && !c.has_totp && c.has_email_password) tags.push('<span data-tf-al-auto-oauth class="px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-300">Tự lấy OAuth2</span>');
                 if (!tags.length) tags.push('<span class="px-1.5 py-0.5 rounded bg-amber-950 text-amber-300">Chưa có Pass/OAuth2</span>');
                 return `
                     <label class="px-3 py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-900">
@@ -10137,7 +10137,7 @@
                             <b class="text-amber-300 truncate">${esc(c.username)}</b>
                             <span class="text-slate-400 truncate">${esc(c.email || '')}</span>
                         </span>
-                        <span class="flex items-center gap-1 text-[10px] font-bold shrink-0">${tags.join('')}</span>
+                        <span data-tf-al-tags="${esc(c.id)}" class="flex items-center gap-1 text-[10px] font-bold shrink-0">${tags.join('')}</span>
                     </label>
                 `;
             }).join('');
@@ -10145,6 +10145,33 @@
         renderAutoLoginAccountCount();
         byId('tfModalAutoLogin').classList.remove('hidden');
         renderAutoLoginModalState();
+        if (typeof window.tikflowLookupMailOAuth === 'function') {
+            const needLookup = autoLoginTargetIds
+                .map((cid) => chMap[cid])
+                .filter((c) => c && c.email && !c.has_outlook_oauth && !c.has_totp);
+            if (needLookup.length) {
+                window.tikflowLookupMailOAuth(needLookup.map((c) => c.email)).then((matches) => {
+                    if (!matches || typeof matches !== 'object') return;
+                    const modalList = byId('tfAlChannelList');
+                    if (!modalList) return;
+                    for (const c of needLookup) {
+                        const m = matches[String(c.email || '').trim().toLowerCase()];
+                        if (!m || !m.oauth2_token) continue;
+                        const tagBox = modalList.querySelector(`[data-tf-al-tags="${CSS.escape(c.id)}"]`);
+                        if (!tagBox) continue;
+                        const autoBadge = tagBox.querySelector('[data-tf-al-auto-oauth]');
+                        if (autoBadge) autoBadge.remove();
+                        if (!tagBox.querySelector('[data-tf-al-qlmail-oauth]')) {
+                            const span = document.createElement('span');
+                            span.setAttribute('data-tf-al-qlmail-oauth', '1');
+                            span.className = 'px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300';
+                            span.textContent = 'OAuth2 sẵn (QL Mail)';
+                            tagBox.prepend(span);
+                        }
+                    }
+                }).catch(() => {});
+            }
+        }
     }
 
     byId('tfAlChannelList')?.addEventListener('change', renderAutoLoginAccountCount);
@@ -10168,12 +10195,50 @@
         autoLoginStarting = true;
         renderAutoLoginModalState();
         try {
-            const r = await apiCmd('auto_login', {
+            const snap = latestState?.snapshot || {};
+            const chMap = Object.fromEntries((snap.channels || []).map((c) => [c.id, c]));
+            const credentialsOverrides = {};
+            let matchedMailCount = 0;
+            if (typeof window.tikflowLookupMailOAuth === 'function') {
+                const needLookup = ids
+                    .map((cid) => chMap[cid])
+                    .filter((c) => c && c.email && !c.has_outlook_oauth && !c.has_totp);
+                if (needLookup.length) {
+                    try {
+                        const matches = await window.tikflowLookupMailOAuth(needLookup.map((c) => c.email));
+                        if (matches && typeof matches === 'object') {
+                            for (const c of needLookup) {
+                                const m = matches[String(c.email || '').trim().toLowerCase()];
+                                if (!m || !m.oauth2_token) continue;
+                                const ov = {
+                                    outlook_refresh_token: String(m.oauth2_token).trim(),
+                                    auth_kind: 'outlook_oauth',
+                                };
+                                if (m.client_id) ov.outlook_client_id = String(m.client_id).trim();
+                                if (m.recovery_email) ov.recovery_email = String(m.recovery_email).trim();
+                                if (m.password) ov.email_password = String(m.password).trim();
+                                credentialsOverrides[c.id] = ov;
+                                matchedMailCount += 1;
+                            }
+                        }
+                    } catch (_) {}
+                }
+            }
+            const cmdPayload = {
                 channel_ids: ids,
                 visible_browser: visibleBrowserEnabled(),
                 recovery_suffix: localStorage.getItem('tikflow_mail_recovery_preview_suffix') || '',
-            }, 30);
-            toast(`Đã khởi chạy Auto Login cho ${r.queued} tài khoản!`, 'success');
+            };
+            if (Object.keys(credentialsOverrides).length) {
+                cmdPayload.credentials_overrides = credentialsOverrides;
+            }
+            const r = await apiCmd('auto_login', cmdPayload, 30);
+            toast(
+                matchedMailCount > 0
+                    ? `Đã khởi chạy Auto Login cho ${r.queued} tài khoản (khớp sẵn OAuth2 cho ${matchedMailCount} mail từ Quản Lý Mail)!`
+                    : `Đã khởi chạy Auto Login cho ${r.queued} tài khoản!`,
+                'success',
+            );
             byId('tfModalAutoLogin').classList.add('hidden');
             refreshState(false);
         } catch (e) { toast(e.message, 'error'); }
@@ -15498,6 +15563,32 @@
                 daily_upload_limit: Math.max(1, Math.min(100, Number(byId('tfBulkLimit')?.value || 3) || 3)),
                 title_mode: byId('tfBulkTitleMode')?.value || 'smart',
             }, 30));
+            let matchedOAuthCount = 0;
+            if (Array.isArray(r?.imported_channels) && r.imported_channels.length && typeof window.tikflowLookupMailOAuth === 'function') {
+                const needOAuth = r.imported_channels.filter((x) => x && x.email && !x.has_oauth);
+                if (needOAuth.length) {
+                    try {
+                        const matches = await window.tikflowLookupMailOAuth(needOAuth.map((x) => x.email));
+                        const updates = [];
+                        for (const chInfo of needOAuth) {
+                            const m = matches?.[String(chInfo.email || '').trim().toLowerCase()];
+                            if (!m || !m.oauth2_token) continue;
+                            updates.push({
+                                channel_id: chInfo.id,
+                                email: chInfo.email,
+                                oauth2_token: m.oauth2_token,
+                                client_id: m.client_id || '',
+                                recovery_email: m.recovery_email || '',
+                                email_password: m.password || '',
+                            });
+                        }
+                        if (updates.length) {
+                            const syncUp = await apiCmd('apply_mail_oauth_sync', { updates }, 20);
+                            matchedOAuthCount = Number(syncUp?.updated || updates.length);
+                        }
+                    } catch (_) {}
+                }
+            }
             let syncedMailCount = 0;
             if (Array.isArray(r?.mail_sync_rows) && r.mail_sync_rows.length && typeof window.tikflowSyncMailRows === 'function') {
                 try {
@@ -15509,7 +15600,15 @@
             byId('tfBulkTextarea').value = '';
             if (byId('tfBulkValidCount')) byId('tfBulkValidCount').textContent = '0 tài khoản hợp lệ';
             byId('tfModalAccount').classList.add('hidden');
-            toast(syncedMailCount > 0 ? `Đã thêm ${r.added} tài khoản (đồng bộ ${syncedMailCount} mail sang Quản Lý Mail)!` : `Đã thêm ${r.added} tài khoản vào bảng!`, 'success');
+            const extraParts = [];
+            if (matchedOAuthCount > 0) extraParts.push(`lấy sẵn OAuth2 cho ${matchedOAuthCount} mail`);
+            if (syncedMailCount > 0) extraParts.push(`đồng bộ ${syncedMailCount} mail sang Quản Lý Mail`);
+            toast(
+                extraParts.length
+                    ? `Đã thêm ${r.added} tài khoản (${extraParts.join(', ')})!`
+                    : `Đã thêm ${r.added} tài khoản vào bảng!`,
+                'success',
+            );
             refreshState(false);
         } catch (err) { toast(err.message, 'error'); }
     });
