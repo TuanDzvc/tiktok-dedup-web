@@ -1898,7 +1898,7 @@
                                     <span>Thao Tác Toàn Kênh</span>
                                     <i class="fa-solid fa-chevron-down text-[9px] ml-0.5"></i>
                                 </button>
-                                <div id="tfCpBulkMenu" class="hidden absolute right-0 mt-1.5 w-64 bg-[#080d1a] border border-slate-700/90 rounded-2xl shadow-2xl p-2 z-50 space-y-1 text-left">
+                                <div id="tfCpBulkMenu" class="hidden absolute left-1/2 -translate-x-1/2 mt-1.5 w-64 bg-[#080d1a] border border-slate-700/90 rounded-2xl shadow-2xl p-2 z-50 space-y-1 text-left">
                                     <div class="px-2 py-1 text-[11px] font-extrabold text-cyan-400 uppercase tracking-wider flex items-center gap-1.5 border-b border-slate-800 pb-1.5 mb-1">
                                         <i class="fa-solid fa-wand-magic-sparkles text-xs"></i>
                                         <span>Chạy Full Toàn Kênh</span>
