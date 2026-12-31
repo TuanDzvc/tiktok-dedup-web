@@ -3269,14 +3269,16 @@
         const fmtShortDateParts = (ts) => {
             const s = Number(ts);
             if (!Number.isFinite(s) || s < 100000) return null;
-            const parts = new Intl.DateTimeFormat('en-GB', {
+            const fmt = new Intl.DateTimeFormat('en-GB', {
                 timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric',
                 hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-            }).formatToParts(new Date(s * 1000));
+            });
             const p = {};
-            for (const x of parts) p[x.type] = x.value;
+            for (const x of fmt.formatToParts(new Date(s * 1000))) p[x.type] = x.value;
+            const curYear = fmt.formatToParts(new Date()).find((x) => x.type === 'year')?.value || '';
             const hr = p.hour === '24' ? '00' : p.hour;
-            return { date: `${p.day}/${p.month}/${p.year}`, time: `${hr}:${p.minute}`, full: `${p.day}/${p.month}/${p.year} ${hr}:${p.minute}:${p.second}` };
+            const shortDate = p.year === curYear ? `${p.day}/${p.month}` : `${p.day}/${p.month}/${p.year.slice(-2)}`;
+            return { date: `${p.day}/${p.month}/${p.year}`, shortDate, time: `${hr}:${p.minute}`, full: `${p.day}/${p.month}/${p.year} ${hr}:${p.minute}:${p.second}` };
         };
         const fmtShortDate = (ts) => {
             const p = fmtShortDateParts(ts);
@@ -4647,7 +4649,7 @@
                     <div class="absolute inset-x-0 bottom-0 rounded-b-xl px-1.5 pt-4 pb-1 flex items-end justify-between gap-1" style="background:linear-gradient(180deg,transparent 0%,rgba(6,10,24,0.92) 72%);">
                         <div class="leading-tight min-w-0 pointer-events-none">
                             <div class="text-[10px] font-extrabold text-white truncate">${esc(fmtCompact(v.play_count || 0))} views</div>
-                            <div class="text-[8.5px] font-semibold font-mono tracking-tight whitespace-nowrap truncate">${dtCard ? `<span class="text-slate-300">${esc(dtCard.date)}</span> <span class="text-amber-300 font-bold">${esc(dtCard.time)}</span>` : '<span class="text-slate-400">—</span>'}</div>
+                            <div class="text-[9.5px] font-semibold font-mono whitespace-nowrap truncate">${dtCard ? `<span class="text-slate-300">${esc(dtCard.shortDate)}</span> <span class="text-amber-300 font-bold">${esc(dtCard.time)}</span>` : '<span class="text-slate-400">—</span>'}</div>
                         </div>
                         <button type="button" data-tf-pv-visbtn="${esc(vid)}" class="w-5 h-5 shrink-0 rounded-full hover:bg-white/15 flex items-center justify-center hover:scale-110 transition cursor-pointer">${visSvg(vis, 16)}</button>
                     </div>
