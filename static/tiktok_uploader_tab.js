@@ -3266,12 +3266,21 @@
             if (v >= 1e3) return `${(v / 1e3).toFixed(1).replace(/\.0$/, '')}K`;
             return String(Math.round(v));
         };
-        const fmtShortDate = (ts) => {
+        const fmtShortDateParts = (ts) => {
             const s = Number(ts);
-            if (!Number.isFinite(s) || s < 100000) return '—';
-            return new Intl.DateTimeFormat('en-GB', {
+            if (!Number.isFinite(s) || s < 100000) return null;
+            const parts = new Intl.DateTimeFormat('en-GB', {
                 timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric',
-            }).format(new Date(s * 1000));
+                hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+            }).formatToParts(new Date(s * 1000));
+            const p = {};
+            for (const x of parts) p[x.type] = x.value;
+            const hr = p.hour === '24' ? '00' : p.hour;
+            return { date: `${p.day}/${p.month}/${p.year}`, time: `${hr}:${p.minute}`, full: `${p.day}/${p.month}/${p.year} ${hr}:${p.minute}:${p.second}` };
+        };
+        const fmtShortDate = (ts) => {
+            const p = fmtShortDateParts(ts);
+            return p ? `${p.date} ${p.time}` : '—';
         };
         const avatarSrc = channel.avatar_b64
             ? `data:image/jpeg;base64,${channel.avatar_b64}`
@@ -4626,8 +4635,9 @@
                 : (showRewardBadge
                     ? `<button type="button" data-tf-pv-rewards="${esc(vid)}" style="bottom:calc(50% + 16px);background:rgba(9,18,36,0.92)" class="absolute left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 rounded-lg hover:brightness-125 border border-emerald-400/80 shadow-lg flex flex-col items-center leading-tight cursor-pointer transition hover:scale-105 whitespace-nowrap"><span class="text-[11px] font-black font-mono text-amber-300">${esc(rewLabel)}</span>${rpmMini ? `<span class="text-[8.5px] font-extrabold font-mono text-emerald-300">RPM ${esc(rpmMini)}</span>` : ''}</button>`
                     : '');
+            const dtCard = fmtShortDateParts(v.create_time);
             return `
-                <div data-tf-pv-card="${esc(vid)}" class="group relative aspect-[3/4] rounded-xl overflow-visible bg-slate-900 ${cardBorderCls} transition">
+                <div data-tf-pv-card="${esc(vid)}" title="${dtCard ? esc('Đăng lúc ' + dtCard.full) : ''}" class="group relative aspect-[3/4] rounded-xl overflow-visible bg-slate-900 ${cardBorderCls} transition">
                     <div class="w-full h-full rounded-xl overflow-hidden bg-slate-900">
                         ${cover}
                     </div>
@@ -4637,7 +4647,7 @@
                     <div class="absolute inset-x-0 bottom-0 rounded-b-xl px-1.5 pt-4 pb-1 flex items-end justify-between gap-1" style="background:linear-gradient(180deg,transparent 0%,rgba(6,10,24,0.92) 72%);">
                         <div class="leading-tight min-w-0 pointer-events-none">
                             <div class="text-[10px] font-extrabold text-white truncate">${esc(fmtCompact(v.play_count || 0))} views</div>
-                            <div class="text-[9.5px] font-semibold text-slate-300 font-mono">${esc(fmtShortDate(v.create_time))}</div>
+                            <div class="text-[8.5px] font-semibold font-mono tracking-tight whitespace-nowrap truncate">${dtCard ? `<span class="text-slate-300">${esc(dtCard.date)}</span> <span class="text-amber-300 font-bold">${esc(dtCard.time)}</span>` : '<span class="text-slate-400">—</span>'}</div>
                         </div>
                         <button type="button" data-tf-pv-visbtn="${esc(vid)}" class="w-5 h-5 shrink-0 rounded-full hover:bg-white/15 flex items-center justify-center hover:scale-110 transition cursor-pointer">${visSvg(vis, 16)}</button>
                     </div>
@@ -5444,14 +5454,23 @@
                 if (raw.startsWith('data:') || raw.startsWith('/api/proxy/')) return raw;
                 return `/api/proxy/image?url=${encodeURIComponent(raw)}`;
             };
-            const fmtMobDate = (ts) => {
+            const fmtMobDateParts = (ts) => {
                 const t = Number(ts || 0);
-                if (!t) return '';
-                const d = new Date(t * 1000);
-                const dd = String(d.getDate()).padStart(2, '0');
-                const mm = String(d.getMonth() + 1).padStart(2, '0');
-                const yy = d.getFullYear();
-                return `${dd}/${mm}/${yy}`;
+                if (!Number.isFinite(t) || t < 100000) return null;
+                const fmt = new Intl.DateTimeFormat('en-GB', {
+                    timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric',
+                    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+                });
+                const p = {};
+                for (const x of fmt.formatToParts(new Date(t * 1000))) p[x.type] = x.value;
+                const curYear = fmt.formatToParts(new Date()).find((x) => x.type === 'year')?.value || '';
+                const hr = p.hour === '24' ? '00' : p.hour;
+                const shortDate = p.year === curYear ? `${p.day}/${p.month}` : `${p.day}/${p.month}/${p.year.slice(-2)}`;
+                return { shortDate, fullDate: `${p.day}/${p.month}/${p.year}`, time: `${hr}:${p.minute}`, full: `${p.day}/${p.month}/${p.year} ${hr}:${p.minute}:${p.second}` };
+            };
+            const fmtMobDate = (ts) => {
+                const p = fmtMobDateParts(ts);
+                return p ? `${p.fullDate} ${p.time}` : '';
             };
             const mobVisSvg = (vis) => mobVisIconHtml(vis);
             const needsCookieCover = (v) => {
@@ -5482,19 +5501,19 @@
                     const penLbl = isRed
                         ? (v.is_crp_punished ? (v.crp_reason_title || 'Bị loại BKT') : (v.is_takedown ? 'Gỡ video' : (v.is_dup ? 'Trùng lặp' : 'Mất FYP')))
                         : '';
-                    const dateStr = fmtMobDate(v.create_time);
+                    const dtMob = fmtMobDateParts(v.create_time);
                     const topLayerM = isRed
                         ? `<div class="absolute inset-0 ${isAppealing ? 'bg-amber-500/15' : 'bg-rose-600/20'} pointer-events-none"></div><div class="absolute inset-x-0 top-0 z-10 flex flex-col"><button type="button" data-tf-mob-pen-btn="${esc(cid)}" data-vid="${esc(vid)}" title="Xem biên bản vi phạm & khiếu nại" class="w-full px-0.5 py-[1px] bg-gradient-to-r from-rose-600/95 to-red-600/95 hover:brightness-125 text-[6.5px] font-extrabold text-white text-center truncate leading-tight cursor-pointer transition">${esc(penLbl)}</button>${isAppealing ? `<button type="button" data-tf-mob-pen-btn="${esc(cid)}" data-vid="${esc(vid)}" title="Đang chờ TikTok xét duyệt khiếu nại" class="w-full px-0.5 py-[1px] bg-gradient-to-r from-amber-400/95 to-yellow-500/95 hover:brightness-110 text-[6px] font-black text-slate-950 text-center truncate leading-tight cursor-pointer transition">⏳ Đang khiếu nại</button>` : ''}</div>`
                         : (showRewM ? `<button type="button" data-tf-mob-rew-btn="${esc(cid)}" data-vid="${esc(vid)}" style="bottom:calc(50% + 11px);background:rgba(9,18,36,0.92)" class="absolute left-1/2 -translate-x-1/2 z-10 px-1.5 py-0.5 rounded-md border border-emerald-400/85 hover:border-white hover:brightness-125 hover:scale-105 shadow-md flex flex-col items-center leading-[1.1] cursor-pointer transition whitespace-nowrap"><span class="text-[8.5px] font-black font-mono text-amber-300">${esc(rewLblM)}</span>${rpmLblM ? `<span class="text-[6px] font-extrabold font-mono text-emerald-300">RPM ${esc(rpmLblM)}</span>` : ''}</button>` : '');
                     const anaBtnM = `<button type="button" data-tf-mob-ana-btn="${esc(cid)}" data-vid="${esc(vid)}" title="Phân tích video" class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 px-1.5 py-[2px] rounded-md bg-gradient-to-r from-sky-500/95 to-indigo-600/95 hover:brightness-125 hover:scale-105 border border-sky-200/75 shadow text-white text-[7.5px] font-extrabold leading-tight flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition"><i class="fa-solid fa-chart-line text-[7px] text-amber-300"></i><span>Phân tích</span></button>`;
-                    return `<div data-tf-mob-cell="${esc(vid)}" class="relative h-full min-h-[72px] rounded-md overflow-hidden bg-slate-900 border ${isAppealing ? 'border-amber-400' : (isRed ? 'border-rose-500' : (showRewM ? 'border-emerald-400/70' : 'border-white/15'))}">
+                    return `<div data-tf-mob-cell="${esc(vid)}" title="${dtMob ? esc('Đăng lúc ' + dtMob.full) : ''}" class="relative h-full min-h-[72px] rounded-md overflow-hidden bg-slate-900 border ${isAppealing ? 'border-amber-400' : (isRed ? 'border-rose-500' : (showRewM ? 'border-emerald-400/70' : 'border-white/15'))}">
                         ${cov ? `<img src="${esc(cov)}" data-tf-mob-cov="${esc(vid)}" data-tf-mob-cid="${esc(cid)}" class="w-full h-full object-cover" loading="lazy" />` : `<div data-tf-mob-empty="${esc(vid)}" data-tf-mob-cid="${esc(cid)}" class="w-full h-full flex items-center justify-center text-[10px] text-slate-500">🎬</div>`}
                         <div data-tf-mob-pen-layer>${topLayerM}</div>
                         ${anaBtnM}
                         <div class="absolute inset-x-0 bottom-0 px-1 py-0.5 bg-gradient-to-t from-black/95 via-black/75 to-transparent flex items-end justify-between gap-0.5 pointer-events-none">
                             <div class="min-w-0 text-left leading-[1.08]">
                                 <div data-tf-mob-views class="text-[7.5px] font-extrabold text-white truncate">${esc(fmtMobNum(v.play_count || v.views || 0))} views</div>
-                                ${dateStr ? `<div class="text-[6.5px] font-semibold text-slate-200/90 truncate">${esc(dateStr)}</div>` : ''}
+                                ${dtMob ? `<div data-tf-mob-date class="text-[6.5px] font-semibold whitespace-nowrap truncate"><span class="text-slate-200/90">${esc(dtMob.shortDate)}</span> <span class="text-amber-300 font-bold">${esc(dtMob.time)}</span></div>` : ''}
                             </div>
                             <span data-tf-mob-vis class="inline-flex shrink-0">${mobVisSvg(v.visibility)}</span>
                         </div>
@@ -6271,6 +6290,12 @@
                                 }
                                 const vEl = cell.querySelector('[data-tf-mob-views]');
                                 if (vEl) vEl.textContent = `${fmtMobNum(v.play_count || v.views || 0)} views`;
+                                const dtMobR = fmtMobDateParts(v.create_time);
+                                if (dtMobR) {
+                                    cell.title = `Đăng lúc ${dtMobR.full}`;
+                                    const dEl = cell.querySelector('[data-tf-mob-date]');
+                                    if (dEl) dEl.innerHTML = `<span class="text-slate-200/90">${esc(dtMobR.shortDate)}</span> <span class="text-amber-300 font-bold">${esc(dtMobR.time)}</span>`;
+                                }
                                 const visEl = cell.querySelector('[data-tf-mob-vis]');
                                 if (visEl) visEl.innerHTML = mobVisSvg(v.visibility);
                             });
