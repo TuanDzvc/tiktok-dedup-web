@@ -54,6 +54,7 @@
     const channelRouteEdits = new Map();
     const channelFolderEdits = new Map();
     const uploadSettingEdits = new Map();
+    const groupUploadModeEdits = new Map();
     const openingBrowsers = new Map();
     const optimisticStartingChannels = new Map();
     const uploadCheckboxes = {
@@ -62,22 +63,31 @@
         visible_browser: ['tfChkVisibleBrowser'],
     };
 
-    function webApiUploadEnabled(snap = latestState?.snapshot) {
-        if (uploadSettingEdits.has('upload_via_web_api')) return Boolean(uploadSettingEdits.get('upload_via_web_api').value);
-        if (snap?.run_settings?.upload_via_web_api === undefined) {
-            return !Boolean(snap?.run_settings?.upload_via_mobile_api);
+    function isRealGroupId(gid) {
+        return Boolean(gid && gid !== 'all' && gid !== ungroupedFilter);
+    }
+    function globalDefaultUploadMode(snap = latestState?.snapshot) {
+        const webEd = uploadSettingEdits.has('upload_via_web_api') ? Boolean(uploadSettingEdits.get('upload_via_web_api').value) : null;
+        const mobEd = uploadSettingEdits.has('upload_via_mobile_api') ? Boolean(uploadSettingEdits.get('upload_via_mobile_api').value) : null;
+        const webOn = webEd !== null ? webEd : (snap?.run_settings?.upload_via_web_api === undefined ? !Boolean(snap?.run_settings?.upload_via_mobile_api) : Boolean(snap.run_settings.upload_via_web_api));
+        if (webOn) return 'web';
+        const mobOn = mobEd !== null ? mobEd : Boolean(snap?.run_settings?.upload_via_mobile_api);
+        return mobOn ? 'mobile' : 'browser';
+    }
+    function currentUploadMode(snap = latestState?.snapshot, groupId = selectedGroupId) {
+        if (isRealGroupId(groupId)) {
+            const ged = groupUploadModeEdits.get(groupId);
+            if (ged && (ged.saving || Date.now() < (ged.expires || 0))) return ged.value;
+            const gm = snap?.run_settings?.group_upload_modes?.[groupId];
+            if (gm === 'web' || gm === 'mobile' || gm === 'browser') return gm;
         }
-        return Boolean(snap.run_settings.upload_via_web_api);
+        return globalDefaultUploadMode(snap);
     }
-    function mobileApiUploadEnabled(snap = latestState?.snapshot) {
-        if (webApiUploadEnabled(snap)) return false;
-        if (uploadSettingEdits.has('upload_via_mobile_api')) return Boolean(uploadSettingEdits.get('upload_via_mobile_api').value);
-        return Boolean(snap?.run_settings?.upload_via_mobile_api);
+    function webApiUploadEnabled(snap = latestState?.snapshot, groupId = selectedGroupId) {
+        return currentUploadMode(snap, groupId) === 'web';
     }
-    function currentUploadMode(snap = latestState?.snapshot) {
-        if (webApiUploadEnabled(snap)) return 'web';
-        if (mobileApiUploadEnabled(snap)) return 'mobile';
-        return 'browser';
+    function mobileApiUploadEnabled(snap = latestState?.snapshot, groupId = selectedGroupId) {
+        return currentUploadMode(snap, groupId) === 'mobile';
     }
     function visibleBrowserEnabled(snap = latestState?.snapshot) {
         if (uploadSettingEdits.has('visible_browser')) return Boolean(uploadSettingEdits.get('visible_browser').value);
@@ -2208,7 +2218,7 @@
 
     async function apiCmd(action, payload = {}, waitSec = undefined, agentId = undefined, signal = undefined) {
         if (action === 'start_channels' || action === 'start_group_upload') {
-            payload = { ...payload, overrides: { open_folder_upload_monitor: folderMonitorEnabled(), upload_via_web_api: webApiUploadEnabled(), upload_via_mobile_api: mobileApiUploadEnabled(), ...payload.overrides } };
+            payload = { ...payload, overrides: { open_folder_upload_monitor: folderMonitorEnabled(), ...payload.overrides } };
         }
         const body = { action, payload };
         if (waitSec !== undefined) body.wait_sec = waitSec;
@@ -2631,6 +2641,7 @@
                 closeUploadMonitorModal();
                 selectedChannelIds.clear();
                 uploadSettingEdits.clear();
+                groupUploadModeEdits.clear();
                 channelRouteEdits.clear();
                 channelFolderEdits.clear();
                 refreshState();
@@ -3657,7 +3668,7 @@
                         <input type="file" id="tfManUpFileInput" accept="video/*" class="hidden" />
                         <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-sky-500/20 to-rose-500/20 border border-white/15 flex items-center justify-center text-2xl">🎬</div>
                         <div class="text-xs font-extrabold text-white">Kéo thả video vào đây hoặc bấm để chọn file</div>
-                        <div class="text-[10.5px] text-slate-400">Hỗ trợ MP4 / MOV · Đẩy thẳng qua ${currentUploadMode() === 'web' ? 'Web API (PC)' : 'Mobile API'}</div>
+                        <div class="text-[10.5px] text-slate-400">Hỗ trợ MP4 / MOV · Đẩy thẳng qua ${currentUploadMode(latestState?.snapshot, channel.group_id) === 'web' ? 'Web API (PC)' : 'Mobile API'}</div>
                     </div>
                     <div id="tfManUpLastDone" class="hidden rounded-xl bg-emerald-950/50 border border-emerald-500/40 px-3 py-2 text-[11px] font-bold text-emerald-300 leading-relaxed"></div>
 
@@ -5973,7 +5984,7 @@
                         <div class="flex-1 min-h-0 px-2 py-1.5 flex flex-col justify-between gap-1.5 text-left" style="background:linear-gradient(180deg,#12182b 0%,#0d1324 100%);">
                             <div class="flex items-center justify-between gap-1 border-b border-white/10 pb-1 shrink-0">
                                 <span class="text-[9.5px] font-black text-cyan-300 truncate">⬆️ Đăng Video (${mui.idx || 1}/${mui.total || 1})</span>
-                                <span class="text-[8px] font-mono text-amber-300 truncate max-w-[105px]">${esc(mui.proxy_label || (currentUploadMode() === 'web' ? 'Web API' : 'Mobile API'))}</span>
+                                <span class="text-[8px] font-mono text-amber-300 truncate max-w-[105px]">${esc(mui.proxy_label || (currentUploadMode(latestState?.snapshot, ch.group_id) === 'web' ? 'Web API' : 'Mobile API'))}</span>
                             </div>
                             <!-- Preview thumb + progress -->
                             <div class="relative flex-1 min-h-[120px] rounded-xl overflow-hidden bg-black border border-cyan-400/40 flex items-center justify-center">
@@ -10617,6 +10628,7 @@
         selectedStatusFilter = loadSavedStatusFilter(scope, groupId);
         uploaderGroupPreference('selected-group', scope, groupId);
         selectedChannelIds.clear();
+        if (typeof syncUploadModeButton === 'function') syncUploadModeButton();
         if (typeof updateAutoReloadUi === 'function') updateAutoReloadUi();
     }
 
@@ -10999,10 +11011,20 @@
         const btn = byId('tfSelUploadModeBtn');
         const txt = byId('tfSelUploadModeText');
         if (!btn || !txt) return;
-        const mode = currentUploadMode(snap);
+        const gid = selectedGroupId;
+        const isGrp = isRealGroupId(gid);
+        const mode = currentUploadMode(snap, gid);
         btn.setAttribute('data-mode', mode);
-        const busy = Boolean(uploadSettingEdits.get('upload_via_web_api')?.saving || uploadSettingEdits.get('upload_via_mobile_api')?.saving);
+        const busy = isGrp
+            ? Boolean(groupUploadModeEdits.get(gid)?.saving)
+            : Boolean(uploadSettingEdits.get('upload_via_web_api')?.saving || uploadSettingEdits.get('upload_via_mobile_api')?.saving);
         btn.disabled = busy;
+        if (isGrp) {
+            const gName = (snap?.groups || []).find((g) => g.id === gid)?.name || 'nhóm này';
+            btn.title = `Chế độ Upload riêng cho nhóm "${gName}"`;
+        } else {
+            btn.title = 'Chế độ Upload mặc định (cho các nhóm chưa chọn riêng)';
+        }
         txt.className = 'inline-flex items-center gap-1';
         if (mode === 'web') {
             txt.innerHTML = '<span>🌐 Upload: Web API</span>';
@@ -11017,6 +11039,37 @@
     }
 
     async function saveUploadMode(mode) {
+        const gid = selectedGroupId;
+        const modeLbl = mode === 'web' ? 'Web API' : (mode === 'mobile' ? 'Mobile API' : 'Trình duyệt (Orbita)');
+        if (isRealGroupId(gid)) {
+            const gName = (latestState?.snapshot?.groups || []).find((g) => g.id === gid)?.name || 'nhóm';
+            groupUploadModeEdits.set(gid, { value: mode, saving: true });
+            syncUploadModeButton();
+            try {
+                const result = await apiCmd('update_run_settings', {
+                    group_upload_mode: { group_id: gid, mode },
+                    open_folder_upload_monitor: false,
+                });
+                const ed = groupUploadModeEdits.get(gid);
+                if (ed) {
+                    ed.rev = result?.rev;
+                    ed.expires = Date.now() + 15000;
+                    ed.saving = false;
+                }
+                if (latestState?.snapshot?.run_settings) {
+                    const map = latestState.snapshot.run_settings.group_upload_modes || {};
+                    map[gid] = mode;
+                    latestState.snapshot.run_settings.group_upload_modes = map;
+                }
+                toast(`Đã đặt chế độ "${modeLbl}" riêng cho nhóm "${gName}".`, 'success');
+            } catch (error) {
+                groupUploadModeEdits.delete(gid);
+                toast(error.message, 'error');
+            } finally {
+                syncUploadModeButton();
+            }
+            return;
+        }
         const patch = {
             upload_via_web_api: mode === 'web',
             upload_via_mobile_api: mode === 'mobile',
@@ -11038,6 +11091,7 @@
                 if (k === 'open_folder_upload_monitor') localStorage.setItem('tf_open_folder_upload_monitor:' + workspaceOwner, String(v));
                 if (latestState?.snapshot?.run_settings) latestState.snapshot.run_settings[k] = v;
             }
+            toast(`Đã đặt chế độ mặc định "${modeLbl}" cho các nhóm chưa chọn riêng.`, 'success');
         } catch (error) {
             for (const k of Object.keys(patch)) uploadSettingEdits.delete(k);
             toast(error.message, 'error');
@@ -18306,6 +18360,7 @@
                 closeUploadMonitorModal();
                 selectedChannelIds.clear();
                 uploadSettingEdits.clear();
+                groupUploadModeEdits.clear();
                 channelRouteEdits.clear();
                 channelFolderEdits.clear();
             }
@@ -18336,6 +18391,11 @@
                 if (!edit.saving && (snapshot?.run_settings?.[key] === edit.value
                     || (edit.rev !== undefined && snapshot?.rev >= edit.rev)
                     || Date.now() >= edit.expires)) uploadSettingEdits.delete(key);
+            }
+            for (const [gid, edit] of groupUploadModeEdits) {
+                if (!edit.saving && (snapshot?.run_settings?.group_upload_modes?.[gid] === edit.value
+                    || (edit.rev !== undefined && snapshot?.rev >= edit.rev)
+                    || Date.now() >= edit.expires)) groupUploadModeEdits.delete(gid);
             }
             renderAll();
         } catch (_) {
