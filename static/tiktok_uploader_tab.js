@@ -2388,12 +2388,12 @@
         };
         const parts = [
             `<button type="button" data-tf-pick-sf="all" class="tf-util-item ${selectedStatusFilter === 'all' ? 'active' : ''}"><i class="fa-solid fa-layer-group text-indigo-300 w-4 text-center"></i><span>Tất cả · ${groupChs.length}</span></button>`,
-            ...bktItems.map(itemHtml),
+            ...privItems.map(itemHtml),
         ];
-        if (bktItems.length && privItems.length) {
+        if (privItems.length && bktItems.length) {
             parts.push('<div class="my-1 border-t border-slate-700/80"></div>');
         }
-        parts.push(...privItems.map(itemHtml));
+        parts.push(...bktItems.map(itemHtml));
         openCustomDropdown(btn, parts.join(''), { align: 'center', minWidth: 170 });
         byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-pick-sf]').forEach((opt) => {
             opt.onclick = (ev) => {
