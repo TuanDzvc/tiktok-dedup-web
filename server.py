@@ -1600,6 +1600,37 @@ def _user_record_timestamp(u_rec: Dict[str, Any]) -> int:
     return ts
 
 
+def _export_api_keys_config_unlocked() -> Dict[str, Any]:
+    """Export server API keys (only non-empty) so cloud backup receives them via private Supabase vault."""
+    env_map = _read_local_env()
+    out: Dict[str, Any] = {}
+    tikhub_key = (core_dedup._get_tikhub_api_key() or "").strip()
+    if tikhub_key:
+        out["tikhub_api_key"] = tikhub_key
+    euler_key = (os.environ.get("EULER_API_KEY") or env_map.get("EULER_API_KEY") or "").strip()
+    if euler_key:
+        out["euler_api_key"] = euler_key
+    return out
+
+
+def _apply_api_keys_config_unlocked(cfg: Dict[str, Any]) -> bool:
+    """Populate missing env API keys from private vault without overriding explicit cloud env vars."""
+    if not isinstance(cfg, dict):
+        return False
+    changed = False
+    for cfg_key, env_name in (("tikhub_api_key", "TIKHUB_API_KEY"), ("euler_api_key", "EULER_API_KEY")):
+        val = str(cfg.get(cfg_key) or "").strip()
+        if val and not os.environ.get(env_name, "").strip():
+            os.environ[env_name] = val
+            if env_name == "TIKHUB_API_KEY":
+                try:
+                    core_dedup._TIKHUB_ENV_CACHE["key"] = val
+                except Exception:
+                    pass
+            changed = True
+    return changed
+
+
 def _export_sync_snapshot_unlocked() -> Dict[str, Any]:
     users = _load_vip_users_unlocked()
     bmap = _load_blocked_devices_unlocked()
@@ -1619,6 +1650,7 @@ def _export_sync_snapshot_unlocked() -> Dict[str, Any]:
         "blocked_devices": bmap,
         "orders": orders,
         "payos_config": payos_cfg,
+        "api_keys_config": _export_api_keys_config_unlocked(),
         "free_quota": qmap,
         "check_history": hmap,
         "channel_groups": cg_state,
@@ -1649,6 +1681,7 @@ def _merge_sync_state_unlocked(remote: Dict[str, Any]) -> Dict[str, Any]:
     r_bmap = remote.get("blocked_devices") if isinstance(remote.get("blocked_devices"), dict) else {}
     r_orders = remote.get("orders") if isinstance(remote.get("orders"), dict) else {}
     r_pcfg = remote.get("payos_config") if isinstance(remote.get("payos_config"), dict) else {}
+    r_api_keys = remote.get("api_keys_config") if isinstance(remote.get("api_keys_config"), dict) else {}
     r_qmap = remote.get("free_quota") if isinstance(remote.get("free_quota"), dict) else {}
     r_hist = remote.get("check_history") if isinstance(remote.get("check_history"), dict) else {}
     r_cgroups = remote.get("channel_groups") if isinstance(remote.get("channel_groups"), dict) else {}
@@ -1868,6 +1901,8 @@ def _merge_sync_state_unlocked(remote: Dict[str, Any]) -> Dict[str, Any]:
             any_changed = True
         if m_pcfg and _canon(m_pcfg) != _canon(l_pcfg):
             _save_payos_file_config_unlocked(m_pcfg)
+            any_changed = True
+        if r_api_keys and _apply_api_keys_config_unlocked(r_api_keys):
             any_changed = True
         if _canon(m_meta) != _canon(l_meta):
             _save_sync_meta_unlocked(m_meta)
@@ -5149,6 +5184,11 @@ def _run_saved_account_batch(inputs, saved, workers=6, on_result=None):
             on_result(dict(event, index=index, total=len(inputs), result=row))
     fresh = {'api_calls':0, 'cached_country_hits':0, 'cost_usd':0, 'duplicate_lines_skipped':0}
     if missing:
+        if not core_dedup._get_tikhub_api_key():
+            try:
+                _sync_two_way_with_peer_sync(push_after_pull=False)
+            except Exception:
+                pass
         args = ([inputs[i] for i in missing], workers)
         if on_result:
             fresh = check_accounts_batch_tikhub(*args, completed)
