@@ -10839,7 +10839,7 @@
     // ── Studio-Grade Check Post Modal Controller ────────────────────────
     const cpState = {
         channelId: '', user: {}, items: [], filter: 'all', search: '',
-        selected: new Set(), hasMore: false, nextCursor: 0, loading: false,
+        selected: new Set(), movedFromAll: new Set(), hasMore: false, nextCursor: 0, loading: false,
         coverLoads: null, loadError: '',
         selectCount: 0, selecting: false,
         refillItems: [], mutation: null, prefetch: null,
@@ -11022,6 +11022,7 @@
     function cpFilteredItems() {
         const q = (cpState.search || '').trim().toLowerCase();
         return (cpState.items || []).filter((v) => {
+            if (cpState.filter === 'all' && cpState.movedFromAll.has(String(v.aweme_id))) return false;
             if (cpState.filter === 'public' && v.visibility !== 1) return false;
             if (cpState.filter === 'private' && v.visibility !== 2) return false;
             if (cpState.filter === 'friends' && v.visibility !== 3) return false;
@@ -11119,7 +11120,7 @@
         }
 
         // Counts
-        const cntAll = cpState.items.length;
+        const cntAll = cpState.items.filter((x) => !cpState.movedFromAll.has(String(x.aweme_id))).length;
         const cntPub = cpState.items.filter((x) => x.visibility === 1).length;
         const cntPriv = cpState.items.filter((x) => x.visibility === 2).length;
         const cntFri = cpState.items.filter((x) => x.visibility === 3).length;
@@ -12950,7 +12951,28 @@
                     if (cpState.mutation !== operation) break;
                     cpState.items = cpState.items.filter(item => String(item.aweme_id) !== id);
                 } else {
-                    const item = cpState.items.find(item => String(item.aweme_id) === id);
+                    const item = cpState.items.find(x => String(x.aweme_id) === id);
+                    const prevVis = item ? item.visibility : null;
+                    const changed = Boolean(item && prevVis !== visibility);
+                    const leavesTab = changed && (
+                        cpState.filter === 'all'
+                        || (cpState.filter === 'public' && visibility !== 1)
+                        || (cpState.filter === 'private' && visibility !== 2)
+                        || (cpState.filter === 'friends' && visibility !== 3)
+                    );
+                    if (leavesTab) {
+                        const row = byId('tfCpTbody')?.querySelector(`[data-tf-cp-del="${CSS.escape(id)}"]`)?.closest('tr');
+                        if (row && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                            operation.fading = true;
+                            await row.animate(
+                                [{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: 'translateX(14px)' }],
+                                { duration: 220, easing: 'ease-out', fill: 'forwards' }
+                            ).finished.catch(() => {});
+                            operation.fading = false;
+                        }
+                        if (cpState.mutation !== operation) break;
+                        if (cpState.filter === 'all') cpState.movedFromAll.add(id);
+                    }
                     if (item) item.visibility = visibility;
                 }
                 cpState.selected.delete(id);
@@ -12997,6 +13019,7 @@
             cpState.items = [];
             cpState.user = {};
             cpState.selected.clear();
+            cpState.movedFromAll.clear();
             cpState.filter = 'all';
             cpState.search = '';
             cpState.nextCursor = 0;
@@ -13288,8 +13311,55 @@
                 if (cpState.mutation?.fullAction && cpState.mutation.channelId === targetCid) cpState.mutation = null;
             }
             if (r) {
-                toast(`✅ Hoàn tất ${labels[code]}: ${(r.ok_ids || []).length}/${r.total || 0} video!`, 'success');
-                openCheckPostModal(targetCid, false);
+                const okIds = (r.ok_ids || []).map(String);
+                const okSet = new Set(okIds);
+                const isDel = code === 4 || code === 5;
+                if (okSet.size && cpState.channelId === targetCid) {
+                    const tbodyEl = byId('tfCpTbody');
+                    if (tbodyEl && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                        const fadingAnims = [];
+                        tbodyEl.querySelectorAll('[data-tf-cp-del]').forEach((btn) => {
+                            const vid = String(btn.getAttribute('data-tf-cp-del') || '');
+                            if (!okSet.has(vid)) return;
+                            const it = cpState.items.find((x) => String(x.aweme_id) === vid);
+                            const leaves = isDel || (
+                                Boolean(it && it.visibility !== code) && (
+                                    cpState.filter === 'all'
+                                    || (cpState.filter === 'public' && code !== 1)
+                                    || (cpState.filter === 'private' && code !== 2)
+                                    || (cpState.filter === 'friends' && code !== 3)
+                                )
+                            );
+                            if (!leaves) return;
+                            const tr = btn.closest('tr');
+                            if (tr) {
+                                fadingAnims.push(
+                                    tr.animate(
+                                        [{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: 'translateX(14px)' }],
+                                        { duration: 240, easing: 'ease-out', fill: 'forwards' }
+                                    ).finished.catch(() => {})
+                                );
+                            }
+                        });
+                        if (fadingAnims.length) await Promise.all(fadingAnims);
+                    }
+                    if (isDel) {
+                        cpState.items = cpState.items.filter((x) => !okSet.has(String(x.aweme_id)));
+                        cpState.refillItems = cpState.refillItems.filter((x) => !okSet.has(String(x.aweme_id)));
+                    } else {
+                        for (const list of [cpState.items, cpState.refillItems]) {
+                            for (const it of list) {
+                                const vid = String(it.aweme_id);
+                                if (!okSet.has(vid)) continue;
+                                if (it.visibility !== code && cpState.filter === 'all') cpState.movedFromAll.add(vid);
+                                it.visibility = code;
+                            }
+                        }
+                    }
+                    okSet.forEach((vid) => cpState.selected.delete(vid));
+                    renderCheckPostModal();
+                }
+                toast(`✅ Hoàn tất ${labels[code]}: ${okIds.length}/${r.total || 0} video!`, 'success');
             }
         };
     });
