@@ -3293,6 +3293,46 @@
         if (document.activeElement && main.contains(document.activeElement)) document.activeElement.blur();
     }
 
+    const STRIKE_US_TZ = 'America/Los_Angeles';
+    function getUsYmdParts(dateObj) {
+        const fmt = new Intl.DateTimeFormat('en-CA', {
+            timeZone: STRIKE_US_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+        });
+        const p = {};
+        for (const x of fmt.formatToParts(dateObj)) p[x.type] = x.value;
+        const y = Number(p.year || 0);
+        const m = Number(p.month || 0);
+        const d = Number(p.day || 0);
+        return { y, m, d, key: y * 10000 + m * 100 + d };
+    }
+    function getStrikeExpiryUs(vOrTs) {
+        const rawTs = (vOrTs && typeof vOrTs === 'object') ? vOrTs.create_time : vOrTs;
+        const ts = Number(rawTs || 0);
+        if (!Number.isFinite(ts) || ts < 100000) return null;
+        const start = getUsYmdParts(new Date(ts * 1000));
+        if (!start.y || !start.m || !start.d) return null;
+        let ey = start.y;
+        let em = start.m + 1;
+        if (em > 12) { em = 1; ey += 1; }
+        const lastDay = new Date(Date.UTC(ey, em, 0)).getUTCDate();
+        const ed = Math.min(start.d, lastDay);
+        const dd = String(ed).padStart(2, '0');
+        const mm = String(em).padStart(2, '0');
+        return { y: ey, m: em, d: ed, key: ey * 10000 + em * 100 + ed, label: `${dd}/${mm}/${ey}` };
+    }
+    function isStrikeExpiredUs(vOrTs, nowDate = new Date()) {
+        const exp = getStrikeExpiryUs(vOrTs);
+        if (!exp) return false;
+        const nowUs = getUsYmdParts(nowDate);
+        return nowUs.key >= exp.key;
+    }
+    function isRawStrikeVideo(v) {
+        return Number(v?.appeal_status ?? 0) !== 1 && Boolean(v?.is_crp_punished || v?.is_takedown);
+    }
+    function isActiveStrikeVideo(v, nowDate = new Date()) {
+        return isRawStrikeVideo(v) && !isStrikeExpiredUs(v, nowDate);
+    }
+
     const STRIKE_SCAN_CACHE_KEY = 'tf_strike_scan_cache_v1';
     const STRIKE_SCAN_COOLDOWN_MS = 30 * 60 * 1000;
 
@@ -3337,6 +3377,7 @@
                 scannedCount: Number(entry.scannedCount || 0),
                 cursor: Number(entry.cursor || 0),
                 hasMore: Boolean(entry.hasMore),
+                reachedMonthCutoff: Boolean(entry.reachedMonthCutoff),
                 scannedAt: Number(entry.scannedAt || Date.now()),
             };
             const keys = Object.keys(map);
@@ -3358,7 +3399,6 @@
         const handleClean = String(channel.username || cid).replace(/^@+/, '');
         const handleText = `@${handleClean}`;
         const targetCount = Math.max(0, Number(expectedStrikes || 0));
-        const isStrikeVid = (v) => Number(v?.appeal_status ?? 0) !== 1 && Boolean(v?.is_crp_punished || v?.is_takedown);
         const fmtCompact = (n) => {
             const v = Number(n || 0);
             if (v >= 1e6) return `${(v / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
@@ -3416,6 +3456,7 @@
                 ? Boolean(opts.pState.hasMore)
                 : (cachedFull?.hasMore !== undefined ? Boolean(cachedFull.hasMore) : true));
         let lastScannedAt = Number(savedCache?.scannedAt || 0);
+        let reachedMonthCutoff = Boolean(savedCache?.reachedMonthCutoff);
         let totalScanned = Math.max(itemsMap.size, Number(savedCache?.scannedCount || 0));
         let scanning = false;
         let stopped = false;
@@ -3455,7 +3496,8 @@
         ov.addEventListener('pointerdown', (e) => { if (e.target === ov) closeModal(); });
         byId('tfStrikeScanClose')?.addEventListener('click', closeModal);
 
-        const getStrikeList = () => Array.from(itemsMap.values()).filter(isStrikeVid);
+        const getStrikeList = () => Array.from(itemsMap.values()).filter((v) => isActiveStrikeVideo(v));
+        const getExpiredStrikeList = () => Array.from(itemsMap.values()).filter((v) => isRawStrikeVideo(v) && isStrikeExpiredUs(v));
 
         const persistSynced = (markScannedNow = false) => {
             if (markScannedNow) lastScannedAt = Date.now();
@@ -3473,6 +3515,7 @@
                 scannedCount: totalScanned,
                 cursor: scanCursor,
                 hasMore: scanHasMore,
+                reachedMonthCutoff,
                 scannedAt: lastScannedAt || Date.now(),
             });
             if (opts.pState) {
@@ -3500,6 +3543,8 @@
             const listEl = byId('tfStrikeScanList');
             const footEl = byId('tfStrikeScanFooter');
             const found = getStrikeList();
+            const expiredCnt = getExpiredStrikeList().length;
+            const expiredNote = expiredCnt > 0 ? ` · <span class="text-slate-400">đã ẩn ${expiredCnt} gậy hết hạn (&gt;1 tháng giờ US)</span>` : '';
             const scannedCnt = Math.max(itemsMap.size, totalScanned);
             const tgtLbl = targetCount > 0 ? `${found.length}/${targetCount}` : `${found.length}`;
             const savedSuffix = fmtSavedAgo();
@@ -3508,13 +3553,15 @@
                 if (scanning) {
                     stEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-amber-300"></i><span>Đang quét video tìm đủ <b class="text-rose-300">${targetCount || found.length || ''}</b> gậy… (đã quét <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b>)</span>`;
                 } else if (errMsg) {
-                    stEl.innerHTML = `<span class="text-rose-300">⚠ Lỗi quét: ${esc(errMsg)} (đã quét ${scannedCnt} video · tìm thấy ${tgtLbl})</span>`;
+                    stEl.innerHTML = `<span class="text-rose-300">⚠ Lỗi quét: ${esc(errMsg)} (đã quét ${scannedCnt} video · tìm thấy ${tgtLbl})</span>${expiredNote}`;
                 } else if (targetCount > 0 && found.length >= targetCount) {
-                    stEl.innerHTML = `<span class="text-emerald-300 font-bold">✅ Đã tìm thấy đủ ${found.length}/${targetCount} video bị gậy (trong ${scannedCnt} video đã quét).</span>${savedSuffix}`;
+                    stEl.innerHTML = `<span class="text-emerald-300 font-bold">✅ Đã tìm thấy đủ ${found.length}/${targetCount} video bị gậy (trong ${scannedCnt} video đã quét).</span>${expiredNote}${savedSuffix}`;
+                } else if (!scanHasMore && reachedMonthCutoff) {
+                    stEl.innerHTML = `<span class="text-slate-300">Đã quét hết video trong 1 tháng gần nhất (giờ US) · tìm thấy <b class="text-amber-300">${tgtLbl}</b> gậy còn hạn.</span>${expiredNote}${savedSuffix}`;
                 } else if (!scanHasMore) {
-                    stEl.innerHTML = `<span class="text-slate-300">Đã quét hết <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy.</span>${savedSuffix}`;
+                    stEl.innerHTML = `<span class="text-slate-300">Đã quét hết <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy.</span>${expiredNote}${savedSuffix}`;
                 } else {
-                    stEl.innerHTML = `<span class="text-slate-300">Đã quét <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy (vẫn còn video cũ hơn).</span>${savedSuffix}`;
+                    stEl.innerHTML = `<span class="text-slate-300">Đã quét <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy (vẫn còn video cũ hơn).</span>${expiredNote}${savedSuffix}`;
                 }
             }
 
@@ -3527,6 +3574,8 @@
                         const lbl = v.is_crp_punished ? (v.crp_reason_title || 'Bị loại BKT') : 'Gỡ video';
                         const isAp = [2, 3].includes(Number(v.appeal_status ?? 0));
                         const title = String(v.desc || v.title || '').trim() || `Video #${idx + 1}`;
+                        const expUs = getStrikeExpiryUs(v);
+                        const expHtml = expUs ? ` · <span class="text-amber-300">Hết gậy: ${esc(expUs.label)} (US)</span>` : '';
                         return `<div class="flex items-center gap-2.5 p-2 rounded-xl bg-[#0e1629] border ${isAp ? 'border-amber-400/65' : 'border-rose-500/45'}">
                             <div class="w-10 h-14 rounded-lg overflow-hidden bg-slate-900 border border-slate-700/80 shrink-0${covHd ? ' cursor-zoom-in' : ''}"${covHd ? ` data-tf-thumb-zoom="${esc(covHd)}" data-tf-thumb-fallback="${esc(cov || '')}"` : ''}>
                                 ${cov ? `<img src="${esc(cov)}" class="w-full h-full object-cover" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-full h-full flex items-center justify-center text-[10px] text-slate-500">🎬</div>`}
@@ -3538,7 +3587,7 @@
                                     ${isAp ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-[9px] font-black text-slate-950">⏳ Đang khiếu nại</span>' : ''}
                                 </div>
                                 <div class="text-[11px] text-slate-200 truncate">${esc(title)}</div>
-                                <div class="text-[10px] text-white font-mono font-semibold">${esc(fmtCompact(v.play_count || v.views || 0))} views · ${esc(fmtDateShort(v.create_time))}</div>
+                                <div class="text-[10px] text-white font-mono font-semibold">${esc(fmtCompact(v.play_count || v.views || 0))} views · ${esc(fmtDateShort(v.create_time))}${expHtml}</div>
                             </div>
                             <div class="flex flex-col gap-1 shrink-0">
                                 <button type="button" data-tf-ss-pen="${esc(vid)}" class="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 border border-transparent hover:border-white text-white text-[10px] font-extrabold cursor-pointer transition">Biên bản</button>
@@ -3549,7 +3598,7 @@
                 } else if (scanning) {
                     listEl.innerHTML = `<div class="py-10 text-center text-xs text-slate-300 space-y-2"><div><i class="fa-solid fa-spinner fa-spin text-lg text-rose-400"></i></div><div>Đang quét từng đợt video trong kênh để tìm đủ thông tin gậy…</div></div>`;
                 } else {
-                    listEl.innerHTML = `<div class="py-8 text-center text-xs text-slate-400">${scanHasMore ? 'Chưa tìm thấy video bị gậy trong các video đã quét. Bấm <b>Quét tiếp</b> để tìm các video cũ hơn.' : 'Đã quét hết video của kênh nhưng không thấy video bị gậy (có thể là gậy cũ đã xóa hoặc lỗi cấp kênh).'}</div>`;
+                    listEl.innerHTML = `<div class="py-8 text-center text-xs text-slate-400">${scanHasMore ? 'Chưa tìm thấy video bị gậy còn hạn trong các video đã quét. Bấm <b>Quét tiếp</b> để tìm các video cũ hơn.' : (reachedMonthCutoff ? 'Không thấy video bị gậy còn hạn trong 1 tháng gần nhất (giờ US) (các gậy cũ hơn 1 tháng giờ US đã tự động ẩn).' : 'Đã quét hết video của kênh nhưng không thấy video bị gậy còn hạn (có thể là gậy cũ đã xóa/hết hạn hoặc lỗi cấp kênh).')}</div>`;
                 }
                 listEl.querySelectorAll('[data-tf-ss-copy]').forEach((b) => {
                     b.onclick = () => copyQuick(b.dataset.tfSsCopy, 'Video ID');
@@ -3600,9 +3649,11 @@
                 totalScanned = 0;
                 scanCursor = 0;
                 scanHasMore = true;
+                reachedMonthCutoff = false;
             } else if (itemsMap.size === 0 || (hasPending && !lastScannedAt)) {
                 scanCursor = 0;
                 scanHasMore = true;
+                reachedMonthCutoff = false;
             }
             renderModal();
             let pages = 0;
@@ -3632,6 +3683,11 @@
                     const nextCur = Number(page?.next_cursor || 0);
                     if (nextCur > 0) scanCursor = nextCur;
                     else scanCursor = Math.max(scanCursor, totalScanned);
+                    const datedIncoming = incoming.filter((it) => Number(it?.create_time || 0) > 100000);
+                    if (datedIncoming.length > 0 && datedIncoming.every((it) => isStrikeExpiredUs(it.create_time))) {
+                        reachedMonthCutoff = true;
+                        scanHasMore = false;
+                    }
                     pages += 1;
                     persistSynced(true);
                     renderModal();
@@ -4314,7 +4370,7 @@
         if (hasStrikes) {
             const sb = byId('tfPvStrikeBadge');
             if (sb) sb.onclick = () => {
-                const liveCrp = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown));
+                const liveCrp = pState.items.filter((v) => isActiveStrikeVideo(v));
                 const effViol = Math.max(violCount, liveCrp.length);
                 openChannelStrikeScannerModal(channel, effViol, { pState, onSynced: () => renderGridFromState() });
             };
@@ -4583,7 +4639,7 @@
                 if (btnStPayHist) btnStPayHist.onclick = () => renderTransactionsModal(freshCh.id).catch((e) => toast(e.message, 'error'));
                 const stSb = byId('tfStudioStrikeBtn');
                 if (stSb) stSb.onclick = () => {
-                    const strikeVids = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown));
+                    const strikeVids = pState.items.filter((v) => isActiveStrikeVideo(v));
                     if (strikeVids.length) {
                         openPvVideoListModal(`Danh sách Video bị gậy (${strikeVids.length}) · <span class="text-amber-300">${esc(handleText)}</span>`, strikeVids, true);
                     } else {
@@ -5285,7 +5341,7 @@
                 }
             }
             // Đồng bộ số gậy BKT (Vấn đề bảo mật / Không nguyên tác = is_crp_punished) lên badge gậy
-            const crpList = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown));
+            const crpList = pState.items.filter((v) => isActiveStrikeVideo(v));
             const effViol = Math.max(violCount, crpList.length);
             const sbEl = byId('tfPvStrikeBadge');
             if (sbEl && effViol > 0) {
@@ -6050,7 +6106,7 @@
                 if (badgesEl) {
                     const chObj = (latestState?.snapshot?.channels || []).find((c) => c.id === cid);
                     const fypCntNew = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished))).length;
-                    const crpCntNew = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished)).length;
+                    const crpCntNew = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished) && !isStrikeExpiredUs(v)).length;
                     const violCntNew = Math.max(Number(chObj?.stats?.violations || 0), Number((String(chObj?.monetize?.violation_text || '').match(/\d+/) || [0])[0]), crpCntNew);
                     const fypPillNew = fypCntNew > 0
                         ? `<button type="button" data-tf-mob-fyp-pill="${esc(cid)}" title="Xem danh sách video mất FYP" class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-125 hover:scale-105 border border-amber-300/70 hover:border-white text-white text-[8px] font-extrabold leading-none cursor-pointer transition">${fypCntNew} mất FYP</button>`
@@ -6291,7 +6347,7 @@
                 const fypPill = fypCntCard > 0
                     ? `<button type="button" data-tf-mob-fyp-pill="${esc(ch.id)}" title="Xem danh sách video mất FYP" class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-125 hover:scale-105 border border-amber-300/70 hover:border-white text-white text-[8px] font-extrabold leading-none cursor-pointer transition">${fypCntCard} mất FYP</button>`
                     : '';
-                const crpCntCard = feItemsCard.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished)).length;
+                const crpCntCard = feItemsCard.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished) && !isStrikeExpiredUs(v)).length;
                 const violCnt = Math.max(Number(s.violations || 0), Number((String(ch.monetize?.violation_text || '').match(/\d+/) || [0])[0]), crpCntCard);
                 const violPill = violCnt > 0
                     ? `<button type="button" data-tf-mob-strike-pill="${esc(ch.id)}" title="Xem danh sách video bị gậy" class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-125 hover:scale-105 border border-rose-300/70 hover:border-white text-white text-[8px] font-extrabold leading-none cursor-pointer transition">⚠ ${violCnt} gậy</button>`
@@ -6671,7 +6727,7 @@
                     const badgesEl = liveGrid?.querySelector(`[data-tf-mob-badges="${cid}"]`);
                     if (badgesEl) {
                         const fypCntNew = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished))).length;
-                        const crpCntNew = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished)).length;
+                        const crpCntNew = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished) && !isStrikeExpiredUs(v)).length;
                         const violCntNew = Math.max(Number(chObj?.stats?.violations || 0), Number((String(chObj?.monetize?.violation_text || '').match(/\d+/) || [0])[0]), crpCntNew);
                         const fypPillNew = fypCntNew > 0
                             ? `<button type="button" data-tf-mob-fyp-pill="${esc(cid)}" title="Xem danh sách video mất FYP" class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-125 hover:scale-105 border border-amber-300/70 hover:border-white text-white text-[8px] font-extrabold leading-none cursor-pointer transition">${fypCntNew} mất FYP</button>`
@@ -6728,7 +6784,7 @@
                     if (liveGrid) liveGrid.dataset.tfMobSig = computeMobileSig();
                     if (!opts.silent) {
                         const fypCntToast = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished))).length;
-                        const crpCntToast = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished)).length;
+                        const crpCntToast = fullList.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished) && !isStrikeExpiredUs(v)).length;
                         const violCntToast = Math.max(Number(chObj?.stats?.violations || 0), Number((String(chObj?.monetize?.violation_text || '').match(/\d+/) || [0])[0]), crpCntToast);
                         const chName = chObj?.username ? (String(chObj.username).startsWith('@') ? chObj.username : `@${chObj.username}`) : cid;
                         const noteSuffix = opts.note ? ` <span class="text-slate-300 text-[10px]">(${esc(opts.note)})</span>` : '';
@@ -7010,7 +7066,7 @@
                         const cid = strikeBtn.getAttribute('data-tf-mob-strike-pill');
                         const chObj = (latestState?.snapshot?.channels || []).find((c) => c.id === cid) || { id: cid };
                         const cached = getCachedItems(cid);
-                        const crpCnt = cached.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown)).length;
+                        const crpCnt = cached.filter((v) => isActiveStrikeVideo(v)).length;
                         const expectedViol = Math.max(
                             Number(chObj?.stats?.violations || 0),
                             Number((String(chObj?.monetize?.violation_text || '').match(/\d+/) || [0])[0]),
