@@ -3473,13 +3473,13 @@
             <div class="w-full max-w-[540px] rounded-2xl border border-rose-500/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
                 <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                     <div class="min-w-0">
-                        <div class="text-[13.5px] font-black text-white truncate">⚠ Danh sách Video bị gậy · <span class="text-rose-300">${esc(handleText)}</span></div>
+                        <div class="text-[13.5px] font-black text-white truncate flex items-center gap-1.5"><span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white text-[10.5px] shadow-sm shadow-rose-500/40 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span><span class="truncate">Danh sách Video bị gậy · <span class="text-rose-300">${esc(handleText)}</span></span></div>
                         <div id="tfStrikeScanStatus" class="text-[10.5px] text-slate-300 mt-0.5 flex items-center gap-1.5 flex-wrap"></div>
                     </div>
                     <button type="button" id="tfStrikeScanClose" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold flex items-center justify-center cursor-pointer shrink-0">×</button>
                 </div>
                 <div id="tfStrikeScanList" class="max-h-[58vh] overflow-y-auto custom-scrollbar pr-0.5 space-y-1.5"></div>
-                <div id="tfStrikeScanFooter" class="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80"></div>
+                <div id="tfStrikeScanFooter" class="flex items-center justify-center gap-2 pt-1.5 border-t border-slate-800/80"></div>
             </div>`;
         document.body.appendChild(ov);
 
@@ -3536,7 +3536,7 @@
             const d = new Date(lastScannedAt);
             const hh = String(d.getHours()).padStart(2, '0');
             const mm = String(d.getMinutes()).padStart(2, '0');
-            return ` · <span class="text-slate-400">Đã lưu lúc ${hh}:${mm}</span>`;
+            return ` · <span class="text-sky-300 font-semibold">Đã lưu lúc ${hh}:${mm}</span>`;
         };
 
         const renderModal = (errMsg = '') => {
@@ -3643,12 +3643,11 @@
                         leftBtns.push(`<button type="button" id="tfStrikeScanAppeal" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] cursor-pointer">Kháng kênh</button>`);
                     }
                 }
-                footEl.innerHTML = `<div class="flex items-center gap-2 flex-wrap">${leftBtns.join('')}</div><button type="button" id="tfStrikeScanDone" class="px-3.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold text-[11px] cursor-pointer">Đóng</button>`;
+                footEl.innerHTML = `<div class="flex items-center justify-center gap-2 flex-wrap">${leftBtns.join('')}</div>`;
                 byId('tfStrikeScanStop')?.addEventListener('click', () => { stopped = true; });
                 byId('tfStrikeScanMore')?.addEventListener('click', () => runScan(false));
                 byId('tfStrikeScanRestart')?.addEventListener('click', () => runScan(true));
                 byId('tfStrikeScanAppeal')?.addEventListener('click', () => renderAppealModal(cid).catch((err) => toast(err.message, 'error')));
-                byId('tfStrikeScanDone')?.addEventListener('click', closeModal);
             }
         };
 
