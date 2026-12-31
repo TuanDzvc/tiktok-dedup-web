@@ -630,8 +630,11 @@
                 cursor: pointer;
                 transition: background .12s;
             }
-            .tf-util-item:hover,
-            .tf-util-item.active {
+            .tf-util-item:hover {
+                background: rgba(255, 255, 255, 0.12);
+            }
+            .tf-util-item.active,
+            .tf-util-item.active:hover {
                 background: linear-gradient(90deg, #2563eb 0%, #6d3fc0 100%);
             }
         `;
@@ -10678,7 +10681,7 @@
             { id: 'browser', label: '🖥 Trình duyệt (Orbita)' },
         ];
         const html = opts.map((o) => `<button type="button" data-tf-pick-umode="${o.id}" class="tf-util-item ${o.id === curMode ? 'active' : ''}"><span>${o.label}</span></button>`).join('');
-        openCustomDropdown(btn, html, { align: 'left', minWidth: 205 });
+        openCustomDropdown(btn, html, { align: 'center', minWidth: 205 });
         byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-pick-umode]').forEach((opt) => {
             opt.onclick = (ev) => {
                 ev.stopPropagation();
