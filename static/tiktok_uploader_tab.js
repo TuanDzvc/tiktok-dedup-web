@@ -15286,11 +15286,13 @@
                 listEl.innerHTML = `<div class="py-12 text-center text-slate-400 text-xs">${r?.error ? esc('Lỗi tải thông báo: ' + r.error) : 'Không có thông báo nào trong mục này.'}</div>`;
                 return;
             }
-            listEl.innerHTML = filtered.map((n) => {
+            listEl.innerHTML = filtered.map((n, idx) => {
                 const cm = catMeta[n.category] || catMeta.tiktok;
-                const clickable = Boolean(n.item_id);
+                const hasCs = Boolean(!n.item_id && n.cs_violation && n.cs_violation.object_id);
+                const clickable = Boolean(n.item_id || hasCs);
+                const attr = n.item_id ? `data-tf-not-open-vid="${esc(n.item_id)}"` : (hasCs ? `data-tf-not-open-cs="${idx}"` : '');
                 return `
-                    <div ${clickable ? `data-tf-not-open-vid="${esc(n.item_id)}"` : ''} class="rounded-xl border ${n.has_read ? 'border-slate-700/70 bg-[#141c2c]/90' : 'border-sky-500/50 bg-[#16233a]/95'} ${clickable ? 'hover:border-amber-400/70 hover:bg-[#1a253b] cursor-pointer transition' : ''} p-3 space-y-1.5">
+                    <div ${attr} class="rounded-xl border ${n.has_read ? 'border-slate-700/70 bg-[#141c2c]/90' : 'border-sky-500/50 bg-[#16233a]/95'} ${clickable ? 'hover:border-amber-400/70 hover:bg-[#1a253b] cursor-pointer transition' : ''} p-3 space-y-1.5">
                         <div class="flex items-center justify-between gap-2 flex-wrap">
                             <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10.5px] font-bold ${cm.cls}"><i class="${cm.icon} text-[10px]"></i>${esc(cm.lbl)}</span>
                             <div class="flex items-center gap-2 text-[10.5px] text-slate-400 font-mono">
@@ -15303,12 +15305,22 @@
                         ${n.item_id ? `<div class="pt-1 flex items-center justify-between gap-2 flex-wrap">
                             <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700 font-mono text-[10px] text-cyan-300">Video ID: ${esc(n.item_id)}</span>
                             <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-orange-500 to-rose-600 text-white font-bold text-[10.5px] shadow"><i class="fa-solid fa-scale-balanced text-[9.5px]"></i>Xem lỗi &amp; Kháng →</span>
-                        </div>` : ''}
+                        </div>` : (hasCs ? `<div class="pt-1 flex items-center justify-between gap-2 flex-wrap">
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700 font-mono text-[10px] text-violet-300">${n.cs_violation.object_type === '1' ? 'Video ID' : 'Object ID'}: ${esc(n.cs_violation.object_id)}</span>
+                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-indigo-500 to-violet-600 text-white font-bold text-[10.5px] shadow"><i class="fa-solid fa-shield-halved text-[9.5px]"></i>Xem chi tiết &amp; Khiếu nại →</span>
+                        </div>` : '')}
                     </div>
                 `;
             }).join('');
             listEl.querySelectorAll('[data-tf-not-open-vid]').forEach((card) => {
                 card.onclick = () => openNoticeVideoAppealModal(cid, card.getAttribute('data-tf-not-open-vid') || '').catch((e) => toast(e.message, 'error'));
+            });
+            listEl.querySelectorAll('[data-tf-not-open-cs]').forEach((card) => {
+                card.onclick = () => {
+                    const idx = Number(card.getAttribute('data-tf-not-open-cs'));
+                    const nObj = filtered[idx];
+                    if (nObj) openCsViolationDetailModal(cid, nObj).catch((e) => toast(e.message, 'error'));
+                };
             });
             // Tự động fit chiều cao khung danh sách để không cắt lẹm ngang card cuối đang hiển thị
             requestAnimationFrame(() => {
@@ -15499,6 +15511,252 @@
                         if (byId('tfNotApSubmitBtn')) byId('tfNotApSubmitBtn').disabled = true;
                     }
                 } catch (e) { if (byId('tfNotApMsg')) byId('tfNotApMsg').textContent = '❌ ' + e.message; }
+            });
+        };
+        const openCsViolationDetailModal = async (channelId, noticeObj) => {
+            const cs = noticeObj?.cs_violation || {};
+            if (!cs.object_id) return;
+            const d = await withOverlay('Đang đọc chi tiết thông báo từ TikTok...', cs.object_id, () => apiCmd('utility_action', {
+                kind: 'cs_violation_detail',
+                channel_id: channelId,
+                object_id: cs.object_id,
+                punish_id: cs.punish_id || '',
+                punish_type: cs.punish_type || '',
+                object_type: cs.object_type || '1',
+                is_v2: Boolean(cs.is_v2),
+            }, 25));
+            const stNum = Number(d?.status || 0);
+            const canAppeal = Boolean(d?.can_appeal);
+            const isAiLabel = String(d?.punish_type || cs.punish_type || '') === '105001';
+            const stBadge = canAppeal
+                ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 font-bold text-[10.5px]">Có thể khiếu nại</span>'
+                : (stNum === 6
+                    ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-bold text-[10.5px]">✅ Đã phê duyệt</span>'
+                    : (stNum === 2 || stNum === 3
+                        ? '<span class="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/50 text-sky-300 font-bold text-[10.5px]">⏳ Đang xét duyệt</span>'
+                        : (stNum === 4 || stNum === 5
+                            ? '<span class="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/50 text-rose-300 font-bold text-[10.5px]">✖ Bị từ chối</span>'
+                            : '<span class="px-2 py-0.5 rounded-full bg-slate-700/70 border border-slate-600 text-slate-300 font-bold text-[10.5px]">Không thể khiếu nại</span>')));
+            const form = d?.appeal_form || {};
+            const maxLen = Math.max(50, Number(form.explain_max_length || (isAiLabel ? 200 : 400)));
+            const maxImgs = Math.max(1, Math.min(4, Number(form.max_images || 4)));
+            const uploadRequired = Boolean(form.upload_required);
+            const showUpload = Boolean(form.upload_visible || uploadRequired || isAiLabel);
+            const explainRequired = Boolean(form.explain_required);
+            const reasons = Array.isArray(d?.reasons) ? d.reasons : [];
+            const steps = Array.isArray(d?.appeal_steps) ? d.appeal_steps : [];
+            const appealReasons = Array.isArray(d?.appeal_reasons) ? d.appeal_reasons : [];
+            const covSrc = d?.post_cover ? `/api/proxy/image?strict=true&url=${encodeURIComponent(d.post_cover)}` : '';
+            const samples = isAiLabel
+                ? [
+                    { lbl: 'Không phải AI (video thật)', val: 'This video is original content created and edited manually by me, not AI-generated. Please review the attached evidence and remove the AI label.' },
+                    { lbl: 'Chỉ chỉnh sửa nhẹ', val: 'I only used standard video editing tools (cutting, subtitles, color grading). The content is not generated by AI. Please remove the label.' },
+                ]
+                : [
+                    { lbl: 'Nội dung tuân thủ', val: 'This content complies with TikTok Community Guidelines. Please manually review and restore it. Thank you!' },
+                ];
+
+            showDesktopModal('max-w-[600px]', `
+                <div class="rounded-2xl border border-indigo-400/50 p-4 sm:p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl max-h-[88vh] overflow-y-auto custom-scrollbar" style="background:linear-gradient(155deg,#15142d 0%,#131b30 55%,#142033 100%);">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="text-base font-black text-white flex items-center gap-2">
+                                <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-[11px] shrink-0"><i class="fa-solid fa-shield-halved"></i></span>
+                                <span class="truncate">Chi tiết thông báo · <span class="text-amber-400">${esc(d?.channel || lbl)}</span></span>
+                            </div>
+                            <div class="text-[11px] font-mono text-violet-300 mt-0.5">${String(d?.object_type || cs.object_type) === '1' ? 'Video ID' : 'Object ID'}: ${esc(d?.object_id || cs.object_id)}</div>
+                        </div>
+                        <button type="button" id="tfCsBackBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-[11px] cursor-pointer shrink-0">← Quay lại</button>
+                    </div>
+
+                    ${(d?.post_text || covSrc) ? `
+                    <div class="flex items-center gap-3 rounded-xl bg-slate-900/80 border border-slate-700/80 p-2.5">
+                        <div class="w-12 h-16 rounded-lg overflow-hidden bg-slate-950 border border-slate-700 shrink-0 flex items-center justify-center text-slate-500 text-sm">
+                            ${covSrc ? `<img src="${esc(covSrc)}" class="w-full h-full object-cover" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.textContent='🎬'" />` : '🎬'}
+                        </div>
+                        <div class="min-w-0 flex-1 space-y-1">
+                            <div class="text-[11.5px] font-semibold text-white line-clamp-2">${esc(d?.post_text || noticeObj?.title || '')}</div>
+                            <div class="flex items-center gap-2 flex-wrap text-[10px] font-mono text-slate-300">
+                                <button type="button" id="tfCsCopyIdBtn" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600 text-white font-bold cursor-pointer">Copy ID</button>
+                                ${d?.post_create_time ? `<span>Đăng: ${esc(fmtNotTime(d.post_create_time))}</span>` : ''}
+                                ${d?.punish_start_time ? `<span>Thông báo: ${esc(fmtNotTime(d.punish_start_time))}</span>` : ''}
+                            </div>
+                        </div>
+                    </div>` : ''}
+
+                    <div class="rounded-xl border border-indigo-400/40 bg-indigo-950/30 p-3.5 space-y-2">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <span class="text-[11px] font-extrabold text-indigo-300 uppercase">THÔNG TIN TỪ TIKTOK</span>
+                            ${stBadge}
+                        </div>
+                        <div class="text-[13.5px] font-black text-white leading-snug">${esc(d?.title || noticeObj?.title || '')}</div>
+                        ${(d?.description || noticeObj?.content) ? `<div class="text-[11.5px] text-slate-200 leading-relaxed whitespace-pre-line">${esc(d?.description || noticeObj?.content || '')}</div>` : ''}
+                        ${reasons.length ? `<div class="pt-1 space-y-1.5 border-t border-indigo-400/20">
+                            ${reasons.map((rr) => `<div><div class="text-[11.5px] font-bold text-rose-300">${esc(rr.title || 'Lý do')}</div>${(rr.descriptions || []).map((t) => `<div class="text-[11px] text-slate-300 leading-relaxed">${esc(t)}</div>`).join('')}</div>`).join('')}
+                        </div>` : ''}
+                        ${d?.error ? `<div class="text-[11px] text-amber-300">Lưu ý: ${esc(d.error)}</div>` : ''}
+                        ${steps.length ? `<div class="pt-1.5 flex items-center gap-2 flex-wrap border-t border-indigo-400/20">
+                            ${steps.map((st, idx) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/80 border border-slate-700 text-[10px] text-slate-200"><b>${idx + 1}. ${esc(st.title)}</b>${st.timestamp ? ` · <span class="font-mono text-sky-300">${esc(fmtNotTime(st.timestamp))}</span>` : ''}</span>`).join('')}
+                        </div>` : ''}
+                    </div>
+
+                    ${canAppeal ? `
+                    <div class="rounded-xl border border-slate-700/80 bg-[#0d1628] p-3.5 space-y-3">
+                        ${appealReasons.length ? `
+                        <div class="space-y-1">
+                            <label class="text-[11px] font-bold text-slate-300">Chọn lý do khiếu nại</label>
+                            <select id="tfCsApReason" class="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-2 text-xs text-white outline-none">
+                                <option value="">— Chọn lý do —</option>
+                                ${appealReasons.map((ar) => `<option value="${esc(ar.reason_code || ar.code || ar.id || '')}">${esc(ar.title || ar.content || ar.name || '')}</option>`).join('')}
+                            </select>
+                        </div>` : ''}
+
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <label class="text-[11px] font-bold text-slate-200">${esc(form.explain_title || 'Giải thích khiếu nại')}${explainRequired ? ' <span class="text-rose-400">*</span>' : ''}</label>
+                                <span id="tfCsCharCnt" class="text-[10.5px] font-mono text-slate-400">0/${maxLen}</span>
+                            </div>
+                            <div class="flex flex-wrap gap-1.5">
+                                ${samples.map((s, i) => `<button type="button" data-tf-cs-sample="${i}" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-indigo-700 border border-slate-600/80 text-[10px] font-semibold text-sky-200 cursor-pointer transition">${esc(s.lbl)}</button>`).join('')}
+                            </div>
+                            <textarea id="tfCsApDesc" rows="3" maxlength="${maxLen}" placeholder="${esc(form.explain_placeholder || 'Giải thích ngắn gọn...')}" class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-400 p-2.5 text-xs leading-relaxed text-slate-100 outline-none resize-none"></textarea>
+                        </div>
+
+                        ${showUpload ? `
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <div>
+                                    <div class="text-[11.5px] font-extrabold text-white">${esc(form.upload_title || 'Tệp minh chứng')}${uploadRequired ? ' <span class="text-rose-400">* Bắt buộc</span>' : ' <span class="text-slate-400 font-normal">(Không bắt buộc)</span>'}</div>
+                                    ${form.upload_desc ? `<div class="text-[10px] text-slate-400 whitespace-pre-line leading-snug mt-0.5">${esc(form.upload_desc)}</div>` : `<div class="text-[10px] text-slate-400">Tối đa ${maxImgs} hình ảnh, mỗi ảnh dưới 2 MB.</div>`}
+                                </div>
+                                <span id="tfCsImgCount" class="text-xs font-mono font-extrabold text-cyan-300 shrink-0">0/${maxImgs}</span>
+                            </div>
+                            <input type="file" id="tfCsImgInput" accept="image/*" multiple class="hidden" />
+                            <div id="tfCsImgGrid" class="flex flex-wrap gap-2 pt-0.5"></div>
+                        </div>` : ''}
+
+                        <div id="tfCsApMsg" class="text-xs font-bold"></div>
+                        <div class="flex items-center justify-end gap-2 pt-1">
+                            <button type="button" id="tfCsApSubmitBtn" class="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed border border-indigo-300/60 text-white font-extrabold text-xs cursor-pointer"><i class="fa-solid fa-paper-plane mr-1.5"></i>Gửi khiếu nại</button>
+                        </div>
+                    </div>` : ''}
+                </div>
+            `);
+
+            byId('tfCsBackBtn')?.addEventListener('click', () => renderSystemNoticesModal(channelId, r).catch((e) => toast(e.message, 'error')));
+            byId('tfCsCopyIdBtn')?.addEventListener('click', () => copyQuick(String(d?.object_id || cs.object_id), 'Video ID'));
+
+            const descEl = byId('tfCsApDesc');
+            const cntEl = byId('tfCsCharCnt');
+            const updCharCnt = () => { if (cntEl && descEl) cntEl.textContent = `${descEl.value.length}/${maxLen}`; };
+            descEl?.addEventListener('input', updCharCnt);
+            document.querySelectorAll('[data-tf-cs-sample]').forEach((b) => {
+                b.onclick = () => {
+                    const s = samples[Number(b.getAttribute('data-tf-cs-sample'))];
+                    if (s && descEl) { descEl.value = s.val.slice(0, maxLen); updCharCnt(); }
+                };
+            });
+
+            const csImgs = [];
+            const renderCsImgGrid = () => {
+                const g = byId('tfCsImgGrid');
+                const cnt = byId('tfCsImgCount');
+                if (cnt) cnt.textContent = `${csImgs.length}/${maxImgs}`;
+                if (!g) return;
+                const tiles = csImgs.map((src, idx) => `
+                    <div class="relative w-14 h-14 rounded-lg overflow-hidden border border-indigo-400/60 bg-slate-900 shrink-0">
+                        <img src="${esc(src)}" class="w-full h-full object-cover" />
+                        <button type="button" data-tf-cs-img-del="${idx}" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 hover:bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center cursor-pointer">×</button>
+                    </div>
+                `).join('');
+                const addBtn = csImgs.length < maxImgs
+                    ? `<button type="button" id="tfCsImgAddBtn" class="w-14 h-14 rounded-lg border border-dashed border-slate-500 hover:border-indigo-400 bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-indigo-300 text-xl font-bold flex items-center justify-center cursor-pointer transition">+</button>`
+                    : '';
+                g.innerHTML = tiles + addBtn;
+                byId('tfCsImgAddBtn')?.addEventListener('click', () => byId('tfCsImgInput')?.click());
+                g.querySelectorAll('[data-tf-cs-img-del]').forEach((b) => {
+                    b.onclick = () => {
+                        const idx = Number(b.getAttribute('data-tf-cs-img-del'));
+                        if (idx >= 0) { csImgs.splice(idx, 1); renderCsImgGrid(); }
+                    };
+                });
+            };
+            if (byId('tfCsImgGrid')) {
+                renderCsImgGrid();
+                byId('tfCsImgInput')?.addEventListener('change', async (ev) => {
+                    const files = Array.from(ev.target?.files || []);
+                    for (const f of files) {
+                        if (csImgs.length >= maxImgs) break;
+                        if (f.size > 2 * 1024 * 1024) {
+                            toast(`Ảnh "${f.name}" lớn hơn 2 MB, vui lòng chọn ảnh nhỏ hơn.`, 'warn');
+                            continue;
+                        }
+                        const dataUrl = await new Promise((resolve) => {
+                            const fr = new FileReader();
+                            fr.onload = () => {
+                                const img = new Image();
+                                img.onload = () => {
+                                    const maxSide = 1280;
+                                    let w = img.width || 1, h = img.height || 1;
+                                    if (w > maxSide || h > maxSide) { const ratio = Math.min(maxSide / w, maxSide / h); w = Math.max(1, Math.round(w * ratio)); h = Math.max(1, Math.round(h * ratio)); }
+                                    const c = document.createElement('canvas'); c.width = w; c.height = h;
+                                    c.getContext('2d')?.drawImage(img, 0, 0, w, h);
+                                    resolve(c.toDataURL('image/jpeg', 0.85));
+                                };
+                                img.onerror = () => resolve(String(fr.result || ''));
+                                img.src = String(fr.result || '');
+                            };
+                            fr.onerror = () => resolve('');
+                            fr.readAsDataURL(f);
+                        });
+                        if (dataUrl) csImgs.push(dataUrl);
+                    }
+                    if (ev.target) ev.target.value = '';
+                    renderCsImgGrid();
+                });
+            }
+
+            byId('tfCsApSubmitBtn')?.addEventListener('click', async () => {
+                const msgEl = byId('tfCsApMsg');
+                const descVal = String(descEl?.value || '').trim();
+                const reasonCode = String(byId('tfCsApReason')?.value || '').trim();
+                if (explainRequired && !descVal) {
+                    if (msgEl) { msgEl.className = 'text-xs font-bold text-amber-300'; msgEl.textContent = '⚠ Vui lòng nhập nội dung giải thích khiếu nại.'; }
+                    return;
+                }
+                if (uploadRequired && csImgs.length === 0) {
+                    if (msgEl) { msgEl.className = 'text-xs font-bold text-amber-300'; msgEl.textContent = '⚠ TikTok yêu cầu đính kèm ít nhất 1 ảnh minh chứng.'; }
+                    return;
+                }
+                const submitBtn = byId('tfCsApSubmitBtn');
+                if (submitBtn) submitBtn.disabled = true;
+                try {
+                    const sr = await withOverlay(csImgs.length ? `Đang tải ${csImgs.length} ảnh & gửi khiếu nại...` : 'Đang gửi khiếu nại lên TikTok...', String(d?.object_id || cs.object_id), () => apiCmd('utility_action', {
+                        kind: 'cs_violation_appeal',
+                        channel_id: channelId,
+                        object_id: d?.object_id || cs.object_id,
+                        punish_id: d?.punish_id || cs.punish_id || '',
+                        punish_type: d?.punish_type || cs.punish_type || '',
+                        user_id: d?.user_id || '',
+                        description: descVal,
+                        reason_code: reasonCode,
+                        upload_required: uploadRequired,
+                        images_b64: csImgs.slice(0, maxImgs),
+                    }, 60));
+                    const ok = Boolean(sr?.success);
+                    if (msgEl) {
+                        msgEl.className = 'text-xs font-bold ' + (ok ? 'text-emerald-300' : 'text-amber-300');
+                        msgEl.textContent = ok ? '✅ Đã gửi khiếu nại thành công! Đang cập nhật trạng thái…' : (sr?.message || 'TikTok chưa chấp nhận yêu cầu.');
+                    }
+                    if (ok) {
+                        setTimeout(() => openCsViolationDetailModal(channelId, noticeObj).catch(() => {}), 900);
+                    } else if (submitBtn) {
+                        submitBtn.disabled = false;
+                    }
+                } catch (e) {
+                    if (msgEl) { msgEl.className = 'text-xs font-bold text-rose-300'; msgEl.textContent = '❌ ' + e.message; }
+                    if (submitBtn) submitBtn.disabled = false;
+                }
             });
         };
         renderList();
