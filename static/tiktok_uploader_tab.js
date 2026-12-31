@@ -3124,6 +3124,7 @@
             ? `<span class="inline-flex items-center ml-1.5 shrink-0">${regionFlagImg(acctCc, 'w-4 h-3', '')}</span>`
             : '';
         const privRaw = String(channel.monetize?.privacy || channel.privacy || '').toLowerCase();
+        const hasKnownPrivModal = Boolean(channel.has_cookie) && (privRaw.includes('riêng tư') || privRaw.includes('private') || privRaw.includes('công khai') || privRaw.includes('public'));
         const mcViolText = String(channel.monetize?.violation_text || '').trim();
         const mcHasViol = Boolean(channel.monetize?.has_violation);
         const statViol = Number(stats.violations || 0);
@@ -3198,7 +3199,7 @@
                             </div>
                             <div class="mt-1.5 text-[12.5px] font-extrabold text-amber-300 text-center truncate max-w-full leading-tight">${esc(displayName)}</div>
                             <div class="mt-0.5 inline-flex items-center gap-0.5 leading-tight">
-                                <button type="button" id="tfPvAcctPrivBtn" class="inline-flex items-center justify-center w-4 h-4 rounded-full hover:bg-white/15 hover:scale-110 transition cursor-pointer">${pState.isPrivate ? lockSvg(14) : globe3dSvg(14)}</button>
+                                <button type="button" id="tfPvAcctPrivBtn" style="${hasKnownPrivModal ? '' : 'display:none;'}" class="inline-flex items-center justify-center w-4 h-4 rounded-full hover:bg-white/15 hover:scale-110 transition cursor-pointer">${pState.isPrivate ? lockSvg(14) : globe3dSvg(14)}</button>
                                 <button type="button" id="tfPvCopyHandle" class="text-[10.5px] font-bold text-sky-300 hover:text-cyan-200 cursor-pointer transition">${esc(handleText)}</button>${acctFlagHtml}
                             </div>
                             ${bktPillHtml}
@@ -4803,13 +4804,14 @@
                     const isPrivLive = Boolean(page.user.is_private);
                     const privLblLive = isPrivLive ? '🔒 Riêng tư' : '🌐 Công khai';
                     pState.isPrivate = isPrivLive;
-                    if (acctPrivBtn) acctPrivBtn.innerHTML = isPrivLive ? lockSvg(14) : globe3dSvg(14);
+                    if (acctPrivBtn) { acctPrivBtn.innerHTML = isPrivLive ? lockSvg(14) : globe3dSvg(14); acctPrivBtn.style.display = ''; }
                     channel.monetize = channel.monetize || {};
                     channel.monetize.privacy = privLblLive;
                     const mobPrivEl = document.querySelector(`[data-tf-mob-priv="${channel.id}"]`);
                     if (mobPrivEl) {
                         mobPrivEl.title = isPrivLive ? 'Tài khoản Riêng tư' : 'Tài khoản Công khai';
                         mobPrivEl.innerHTML = isPrivLive ? lockSvg(12) : globe3dSvg(12);
+                        mobPrivEl.style.display = '';
                     }
                 }
                 if (gridEl) {
@@ -5625,7 +5627,8 @@
                 const flagHtml = (cc && cc !== '—') ? regionFlagImg(cc, 'w-3 h-2 ml-1.5 inline-block', '') : '';
                 const privRawCard = String(ch.monetize?.privacy || ch.privacy || '').toLowerCase();
                 const isAcctPrivCard = privRawCard.includes('riêng tư') || privRawCard.includes('private');
-                const acctPrivIconHtml = `<span data-tf-mob-priv="${esc(ch.id)}" title="${isAcctPrivCard ? 'Tài khoản Riêng tư' : 'Tài khoản Công khai'}" class="inline-flex items-center mr-1 shrink-0">${mobVisSvg(isAcctPrivCard ? 2 : 1)}</span>`;
+                const hasKnownPrivCard = Boolean(ch.has_cookie) && (isAcctPrivCard || privRawCard.includes('công khai') || privRawCard.includes('public'));
+                const acctPrivIconHtml = `<span data-tf-mob-priv="${esc(ch.id)}" title="${isAcctPrivCard ? 'Tài khoản Riêng tư' : 'Tài khoản Công khai'}" style="${hasKnownPrivCard ? '' : 'display:none;'}" class="inline-flex items-center mr-1 shrink-0">${mobVisSvg(isAcctPrivCard ? 2 : 1)}</span>`;
 
                 const mcBktText = String(ch.monetize?.bkt_status || '').trim().split('\n')[0].trim();
                 const mcBktState = String(ch.monetize?.bkt_state || '').trim();
@@ -5775,11 +5778,11 @@
                                     if (hasYtModeTop) {
                                         return (ytRunTop || running)
                                             ? `<button type="button" data-tf-mob-yt-stop="${esc(ch.id)}" title="Dừng theo dõi YouTube" class="w-5 h-5 rounded bg-gradient-to-br from-rose-500 to-red-600 text-white text-[9px] flex items-center justify-center">⏹</button>`
-                                            : `<button type="button" data-tf-mob-yt-start="${esc(ch.id)}" title="Bắt đầu theo dõi YouTube" class="w-5 h-5 rounded bg-gradient-to-br from-emerald-500 to-teal-600 text-white text-[9px] flex items-center justify-center">▶</button>`;
+                                            : `<button type="button" data-tf-mob-yt-start="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="${!ch.has_cookie ? 'Chưa đăng nhập (chưa có cookie TikTok)' : 'Bắt đầu theo dõi YouTube'}" class="w-5 h-5 rounded bg-gradient-to-br from-emerald-500 to-teal-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[9px] flex items-center justify-center">▶</button>`;
                                     }
                                     return running
                                         ? `<button type="button" data-tf-stop="${esc(ch.id)}" title="Dừng upload" class="w-5 h-5 rounded bg-gradient-to-br from-rose-500 to-red-600 text-white text-[9px] flex items-center justify-center">⏹</button>`
-                                        : `<button type="button" data-tf-play="${esc(ch.id)}" title="Chạy upload" class="w-5 h-5 rounded bg-gradient-to-br from-[#f97316] to-[#ea580c] text-white text-[9px] flex items-center justify-center">▶</button>`;
+                                        : `<button type="button" data-tf-play="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="${!ch.has_cookie ? 'Chưa đăng nhập (chưa có cookie TikTok)' : 'Chạy upload'}" class="w-5 h-5 rounded bg-gradient-to-br from-[#f97316] to-[#ea580c] disabled:opacity-40 disabled:cursor-not-allowed text-white text-[9px] flex items-center justify-center">▶</button>`;
                                 })()}
                                 ${needsCardLogin(ch) ? `<button type="button" data-tf-mob-login="${esc(ch.id)}" title="${ch.has_cookie ? 'Cookie gặp sự cố · Đăng nhập lại TikTok' : 'Đăng nhập TikTok'}" class="w-5 h-5 rounded bg-gradient-to-br from-violet-500 to-indigo-600 text-white text-[9px] flex items-center justify-center"><i class="fa-solid fa-right-to-bracket"></i></button>` : ''}
                                 ${isBrowserOpen
@@ -6022,6 +6025,7 @@
                         if (privEl) {
                             privEl.title = isPrivMob ? 'Tài khoản Riêng tư' : 'Tài khoản Công khai';
                             privEl.innerHTML = mobVisSvg(isPrivMob ? 2 : 1);
+                            privEl.style.display = '';
                         }
                     }
                     const badgesEl = liveGrid?.querySelector(`[data-tf-mob-badges="${cid}"]`);
@@ -6644,7 +6648,7 @@
                         <div class="tf-row-actions inline-flex items-center gap-1">
                             ${running
                                 ? `<button type="button" data-tf-stop="${esc(ch.id)}" title="Dừng upload" class="w-7 h-7 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center">⏹</button>`
-                                : `<button type="button" data-tf-play="${esc(ch.id)}" title="Chạy upload kênh này" class="w-7 h-7 rounded-md bg-gradient-to-br from-[#f97316] to-[#ea580c] hover:brightness-110 text-white font-bold text-xs flex items-center justify-center">▶</button>`}
+                                : `<button type="button" data-tf-play="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="${!ch.has_cookie ? 'Chưa đăng nhập (chưa có cookie TikTok)' : 'Chạy upload kênh này'}" class="w-7 h-7 rounded-md bg-gradient-to-br from-[#f97316] to-[#ea580c] enabled:hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center">▶</button>`}
                             ${isBrowserOpen
                                 ? `<button type="button" data-tf-close="${esc(ch.id)}" title="Đóng cửa sổ Orbita 146 đang mở" class="h-7 px-2 rounded-md bg-gradient-to-br from-[#059669] to-[#047857] hover:brightness-110 text-white font-extrabold text-[11px]">Đóng</button>`
                                 : `<button type="button" data-tf-open="${esc(ch.id)}" ${isBrowserOpening ? 'disabled aria-busy="true"' : ''} title="Mở Orbita 146 của kênh" class="h-7 px-2 rounded-md bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] enabled:hover:brightness-110 disabled:cursor-wait text-white font-extrabold text-[11px]">${isBrowserOpening ? 'Đang mở…' : 'Mở'}</button>`}
@@ -6676,7 +6680,7 @@
         }
         }
         activeRoot.querySelectorAll('[data-tf-play]').forEach((b) => {
-            b.onclick = () => runStartChannels([b.getAttribute('data-tf-play')]);
+            b.onclick = () => { if (b.disabled) return; runStartChannels([b.getAttribute('data-tf-play')]); };
         });
         activeRoot.querySelectorAll('[data-tf-notices]').forEach((b) => {
             b.onclick = () => renderSystemNoticesModal(b.getAttribute('data-tf-notices')).catch((e) => toast(e.message, 'error'));
