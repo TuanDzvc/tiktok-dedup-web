@@ -5537,12 +5537,12 @@
                     }, 0);
                     const t2 = setTimeout(() => {
                         if (typeof window._tfReloadMobileCard === 'function') {
-                            window._tfReloadMobileCard(cidTarget, { silent: false, note: 'cập nhật trạng thái sau 1 phút' });
+                            window._tfReloadMobileCard(cidTarget, { silent: false });
                         }
                     }, 60000);
                     const t3 = setTimeout(() => {
                         if (typeof window._tfReloadMobileCard === 'function') {
-                            window._tfReloadMobileCard(cidTarget, { silent: true, note: 'cập nhật mất FYP/gậy sau 3 phút' });
+                            window._tfReloadMobileCard(cidTarget, { silent: true });
                         }
                         timerMap.delete(cidTarget);
                     }, 180000);
