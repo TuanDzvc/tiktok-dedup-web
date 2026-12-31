@@ -5570,11 +5570,24 @@
                 const curIdx = Math.min(totCnt, doneCnt + 1);
                 const stageTxt = String(rt.stage || 'Đang upload').trim();
                 const isAutoLoginOv = stageTxt === 'Auto Login' || (Boolean(snapObj?.auto_login?.running) && String(snapObj?.auto_login?.active_channel_id || '') === String(chObj.id));
-                const msgTxt = String(rt.message || stageTxt || 'Đang xử lý…').trim();
+                const capFirstChar = (s) => {
+                    const chars = Array.from(String(s || ''));
+                    if (!chars.length) return '';
+                    chars[0] = chars[0].toLocaleUpperCase('vi');
+                    return chars.join('');
+                };
+                const capOverlayLine = (raw) => {
+                    const s = String(raw || '').trim();
+                    if (!s) return '';
+                    const m = s.match(/^(\[[^\]]+\]\s*)(.*)$/);
+                    if (m) return m[1] + capFirstChar(m[2]);
+                    return capFirstChar(s);
+                };
+                const msgTxt = capOverlayLine(rt.message || stageTxt || 'Đang xử lý…');
                 const chLogs = (Array.isArray(snapObj?.logs) ? snapObj.logs : [])
                     .filter((row) => String(row?.channel_id || '') === String(chObj.id) && row?.message && !/^Check Post/i.test(String(row.message)))
                     .slice(-3)
-                    .map((row) => String(row.message).trim());
+                    .map((row) => capOverlayLine(row.message));
                 if (msgTxt && (!chLogs.length || chLogs[chLogs.length - 1] !== msgTxt)) {
                     chLogs.push(msgTxt);
                 }
