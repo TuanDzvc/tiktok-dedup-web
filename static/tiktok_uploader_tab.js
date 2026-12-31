@@ -13277,12 +13277,20 @@
                 4: '⚠️ XOÁ SẠCH VĨNH VIỄN TOÀN BỘ video (KHÔNG thể khôi phục)',
             };
             if (!confirm(`Xác nhận ${labels[code]} trên kênh ${cpState.user?.username || ''}?`)) return;
+            const targetCid = cpState.channelId;
+            cpState.mutation = { channelId: targetCid, fullAction: true };
+            let r = null;
             try {
-                toast(`⏳ Đang chạy ${labels[code]} trên toàn kênh…`, 'info');
-                const r = await apiCmd('post_full_channel', { channel_id: cpState.channelId, action_code: code }, 180);
+                r = await withOverlay(`Đang chạy ${labels[code]}…`, cpState.user?.username || '', () => apiCmd('post_full_channel', { channel_id: targetCid, action_code: code }, 180));
+            } catch (e) {
+                toast(e.message, 'error');
+            } finally {
+                if (cpState.mutation?.fullAction && cpState.mutation.channelId === targetCid) cpState.mutation = null;
+            }
+            if (r) {
                 toast(`✅ Hoàn tất ${labels[code]}: ${(r.ok_ids || []).length}/${r.total || 0} video!`, 'success');
-                openCheckPostModal(cpState.channelId, false);
-            } catch (e) { toast(e.message, 'error'); }
+                openCheckPostModal(targetCid, false);
+            }
         };
     });
 
