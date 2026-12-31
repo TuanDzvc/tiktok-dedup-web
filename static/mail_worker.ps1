@@ -174,15 +174,39 @@ function Ensure-Browser {
 function Cdp($Session,[string]$Method,$Parameters=@{}) {
     return $Session.SendAsync($Method,$Parameters,15000).GetAwaiter().GetResult()
 }
-function Evaluate($Session,[string]$Expression) {
-    $text=$Session.EvalJsonAsync($Expression,10000).GetAwaiter().GetResult()
+function Evaluate($Session,[string]$Expression,[int]$TimeoutMs=10000) {
+    $text=$Session.EvalJsonAsync($Expression,$TimeoutMs).GetAwaiter().GetResult()
     if($text){return ($text|ConvertFrom-Json)}
     return $null
 }
-function Probe($Session) {
-    return Evaluate $Session @'
+function Probe($Session,[int]$TimeoutMs=10000) {
+    $expr=@'
 JSON.stringify((()=>{const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'};const inputs=[...document.querySelectorAll("input")],buttons=[...document.querySelectorAll("button,input[type=submit],input[type=button],a,[role=button],[role=listitem],li")];const point=(e,group)=>{const r=e.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2,group,index:(group==="input"?inputs:buttons).indexOf(e),nestedAction:group==="button"&&!!e.querySelector("button,a,[role=button]")}};return{url:location.href,body:(document.body?.innerText||'').slice(0,24000),inputs:inputs.filter(e=>visible(e)&&!['hidden','submit','button','checkbox'].includes(e.type)).map(e=>({...point(e,'input'),type:e.type,id:e.id,name:e.name,label:e.getAttribute('aria-label')||e.placeholder||'',auto:e.autocomplete,inputMode:e.inputMode,disabled:Boolean(e.disabled),max:e.maxLength})),buttons:buttons.filter(visible).map(e=>({...point(e,'button'),text:(e.innerText||e.value||e.getAttribute('aria-label')||'').trim(),id:e.id,disabled:Boolean(e.disabled)||e.getAttribute('aria-disabled')==='true'}))}})())
 '@
+    return Evaluate $Session $expr $TimeoutMs
+}
+function Drain-OAuthCallback($Session) {
+    if(-not $Session -or -not ($Session.PSObject.Methods.Match('DrainEventsJson').Count -or $Session.GetType().GetMethod('DrainEventsJson'))){return}
+    $raw=$null
+    try{$raw=$Session.DrainEventsJson()}catch{return}
+    if(-not $raw){return}
+    $events=@($raw|ConvertFrom-Json)
+    foreach($event in $events){
+        if($event -and $event.method -eq 'Fetch.requestPaused'){
+            $script:oauthCallbackUrl=[string]$event.params.request.url
+            try{$null=Cdp $Session 'Fetch.fulfillRequest' @{requestId=$event.params.requestId;responseCode=200;responseHeaders=@(@{name='Content-Type';value='text/html'});body=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('<h3>OAuth authorization received. Returning result to TikFlow.</h3>'))}}catch{}
+        }
+    }
+}
+function Is-TransientCdpError($ErrRecord) {
+    if(-not $ErrRecord){return $false}
+    $cause=$ErrRecord.Exception
+    while($cause){
+        if($cause -is [TimeoutException] -or $cause -is [Threading.Tasks.TaskCanceledException] -or $cause -is [Net.WebSockets.WebSocketException]){return $true}
+        if([string]$cause.Message -match 'CDP timeout|CDP error|Execution context was destroyed|Cannot find context|Inspected target navigated or closed|Target closed'){return $true}
+        $cause=$cause.InnerException
+    }
+    return $false
 }
 function Resolve-MailElement($Session,$Element,[bool]$Focus=$false) {
     if(-not $Element){return $null}
@@ -680,10 +704,23 @@ function Submit-RecoveryCode($Session,$Probe,[string]$Code) {
     elseif($boxes.Count -gt 1 -and $boxes.Count -eq $Code.Length){for($di=0;$di -lt $Code.Length;$di++){Fill-CodeInput $Session $boxes[$di] ([string]$Code[$di])}}
     elseif($boxes.Count -eq 1){Fill $Session $boxes[0] $Code}
     else{return $false}
-    Start-Sleep -Milliseconds 200
-    $freshCodeProbe=Probe $Session
-    $codeNext=Button $freshCodeProbe '^(next|verify|continue|submit|ti.p t.c|ti.p theo|x.c minh)$'
-    Click $Session $(if($codeNext){$codeNext}else{Button $Probe '^(next|verify|continue|submit|ti.p t.c|ti.p theo|x.c minh)$'})
+    Start-Sleep -Milliseconds 250
+    $hasDrain=[bool](Get-Command Drain-OAuthCallback -ErrorAction SilentlyContinue)
+    if($hasDrain){Drain-OAuthCallback $Session}
+    if($script:oauthCallbackUrl){return $true}
+    try{
+        $freshCodeProbe=Probe $Session 3000
+        $codeNext=Button $freshCodeProbe '^(next|verify|continue|submit|ti.p t.c|ti.p theo|x.c minh)$'
+        if($codeNext){
+            Click $Session $codeNext
+        }elseif(-not $freshCodeProbe -or -not $freshCodeProbe.url -or $freshCodeProbe.url -eq $Probe.url){
+            $fallbackNext=Button $Probe '^(next|verify|continue|submit|ti.p t.c|ti.p theo|x.c minh)$'
+            if($fallbackNext){Click $Session $fallbackNext}
+        }
+    }catch{
+        if($_.Exception -is [OperationCanceledException] -or $_.Exception -is [UnauthorizedAccessException]){throw}
+    }
+    if($hasDrain){Drain-OAuthCallback $Session}
     return $true
 }
 function Fill-CodeInput($Session,$Element,[string]$Value) {
@@ -957,6 +994,7 @@ try {
         Raise-LoginWindow $browser $true 8
     }
     $deadline=[DateTime]::UtcNow.AddSeconds([int]$job.timeout)
+    $script:oauthCallbackUrl=''
     $submitted=@{};$recoverySteps=@{};$callback='';$baseline=@{};$lastRecovery=[DateTime]::UtcNow.AddMinutes(-1);$codeRequested=[DateTime]::UtcNow;$manualRecovery=$false
     $rcState=@{addedNew=$false;navigatedAdd=$false;addBtnClicks=0;checkedExpand=0;switchedToNew=$false;removeClicks=0;noneCount=0;lastAction=[DateTime]::UtcNow.AddSeconds(-10);nextClicks=0;nextClickedAt=[DateTime]::MinValue}
     $autoAddClicks=0;$autoAddClickedAt=[DateTime]::MinValue
@@ -967,12 +1005,8 @@ try {
     $termsNoticeClicked=$false
     while([DateTime]::UtcNow -lt $deadline){
         Heartbeat
-        foreach($event in ($session.DrainEventsJson()|ConvertFrom-Json)){
-            if($event.method -eq 'Fetch.requestPaused'){
-                $callback=[string]$event.params.request.url
-                $null=Cdp $session 'Fetch.fulfillRequest' @{requestId=$event.params.requestId;responseCode=200;responseHeaders=@(@{name='Content-Type';value='text/html'});body=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('<h3>OAuth authorization received. Returning result to TikFlow.</h3>'))}
-            }
-        }
+        Drain-OAuthCallback $session
+        if($script:oauthCallbackUrl){$callback=$script:oauthCallbackUrl}
         if($callback -and $recoveryDone -and $passwordChanged){
             $uri=[Uri]$callback;$qs=[Web.HttpUtility]::ParseQueryString($uri.Query)
             if($uri.Scheme -ne 'https' -or $uri.Host -ne 'localhost' -or $qs['state'] -cne $oauthState -or -not $qs['code']){throw 'OAuth callback validation failed'}
@@ -1016,6 +1050,7 @@ try {
             $ok=$true;break
         }
         if($verifyOAuthAccount -and $browser.HasExited){$failureCode='browser_closed';throw 'Microsoft login window closed'}
+        try{
         try{$p=Probe $session}catch{Start-Sleep -Milliseconds 400;continue}
         $url=[Uri]$p.url
         if(Is-MicrosoftTermsNotice $url){
@@ -1119,6 +1154,8 @@ try {
                     $passwordChanged=$true
                     $activePassword=$newPassword
                     $submitted=@{}
+                    $script:oauthCallbackUrl=''
+                    $callback=''
                     $recoverySteps.Clear()
                     Stage ([regex]::Unescape('\u0110\u00e3 \u0111\u1ed5i m\u1eadt kh\u1ea9u Microsoft th\u00e0nh c\u00f4ng; \u0111ang l\u1ea5y l\u1ea1i OAuth2 m\u1edbi'))
                     $null=Cdp $session 'Fetch.enable' @{patterns=@(@{urlPattern='https://localhost*';requestStage='Request'})}
@@ -1554,6 +1591,17 @@ try {
         }
         Stage ([regex]::Unescape('\u0110ang ch\u1edd Microsoft; ki\u1ec3m tra c\u1eeda s\u1ed5 tr\u00ecnh duy\u1ec7t tr\u00ean m\u00e1y kh\u00e1ch n\u1ebfu c\u1ea7n x\u00e1c minh th\u00eam'))
         Start-Sleep -Milliseconds 500
+        }catch{
+            if($_.Exception -is [OperationCanceledException] -or $_.Exception -is [UnauthorizedAccessException]){throw}
+            if(-not $browser -or $browser.HasExited){throw}
+            Drain-OAuthCallback $session
+            if($script:oauthCallbackUrl){$callback=$script:oauthCallbackUrl;continue}
+            if(Is-TransientCdpError $_){
+                Start-Sleep -Milliseconds 400
+                continue
+            }
+            throw
+        }
     }
     if(-not $ok){$failureCode='verification_timeout';throw 'Login or verification timed out'}
 } catch {
