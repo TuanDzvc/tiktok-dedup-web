@@ -3306,7 +3306,7 @@
         return { y, m, d, key: y * 10000 + m * 100 + d };
     }
     function getStrikeExpiryUs(vOrTs) {
-        const rawTs = (vOrTs && typeof vOrTs === 'object') ? vOrTs.create_time : vOrTs;
+        const rawTs = (vOrTs && typeof vOrTs === 'object') ? (vOrTs.punish_time || vOrTs.create_time) : vOrTs;
         const ts = Number(rawTs || 0);
         if (!Number.isFinite(ts) || ts < 100000) return null;
         const start = getUsYmdParts(new Date(ts * 1000));
@@ -3333,7 +3333,7 @@
         return isRawStrikeVideo(v) && !isStrikeExpiredUs(v, nowDate);
     }
 
-    const STRIKE_SCAN_CACHE_KEY = 'tf_strike_scan_cache_v1';
+    const STRIKE_SCAN_CACHE_KEY = 'tf_strike_scan_cache_v2';
     const STRIKE_SCAN_COOLDOWN_MS = 30 * 60 * 1000;
 
     function readStrikeScanCache(cid) {
@@ -3361,9 +3361,12 @@
                 desc: String(v.desc || v.title || ''),
                 cover_url: String(v.cover_url || v.cover || ''),
                 create_time: Number(v.create_time || 0),
+                punish_time: Number(v.punish_time || 0),
                 play_count: Number(v.play_count || v.views || 0),
                 is_crp_punished: Boolean(v.is_crp_punished),
                 is_takedown: Boolean(v.is_takedown),
+                is_deleted: Boolean(v.is_deleted),
+                appeal_rejected: Boolean(v.appeal_rejected),
                 crp_reason_title: String(v.crp_reason_title || ''),
                 penalty_details: String(v.penalty_details || ''),
                 penalty_id: String(v.penalty_id ?? '0'),
@@ -3497,7 +3500,6 @@
         byId('tfStrikeScanClose')?.addEventListener('click', closeModal);
 
         const getStrikeList = () => Array.from(itemsMap.values()).filter((v) => isActiveStrikeVideo(v));
-        const getExpiredStrikeList = () => Array.from(itemsMap.values()).filter((v) => isRawStrikeVideo(v) && isStrikeExpiredUs(v));
 
         const persistSynced = (markScannedNow = false) => {
             if (markScannedNow) lastScannedAt = Date.now();
@@ -3543,25 +3545,23 @@
             const listEl = byId('tfStrikeScanList');
             const footEl = byId('tfStrikeScanFooter');
             const found = getStrikeList();
-            const expiredCnt = getExpiredStrikeList().length;
-            const expiredNote = expiredCnt > 0 ? ` · <span class="text-slate-400">đã ẩn ${expiredCnt} gậy hết hạn (&gt;1 tháng giờ US)</span>` : '';
             const scannedCnt = Math.max(itemsMap.size, totalScanned);
             const tgtLbl = targetCount > 0 ? `${found.length}/${targetCount}` : `${found.length}`;
             const savedSuffix = fmtSavedAgo();
 
             if (stEl) {
                 if (scanning) {
-                    stEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-amber-300"></i><span>Đang quét video tìm đủ <b class="text-rose-300">${targetCount || found.length || ''}</b> gậy… (đã quét <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b>)</span>`;
+                    stEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-amber-300"></i><span>Đang kiểm tra <b class="text-rose-300">${targetCount || found.length || ''}</b> gậy còn hạn… (tìm thấy <b class="text-amber-300">${tgtLbl}</b>)</span>`;
                 } else if (errMsg) {
-                    stEl.innerHTML = `<span class="text-rose-300">⚠ Lỗi quét: ${esc(errMsg)} (đã quét ${scannedCnt} video · tìm thấy ${tgtLbl})</span>${expiredNote}`;
+                    stEl.innerHTML = `<span class="text-rose-300">⚠ Lỗi quét: ${esc(errMsg)} (tìm thấy ${tgtLbl})</span>`;
                 } else if (targetCount > 0 && found.length >= targetCount) {
-                    stEl.innerHTML = `<span class="text-emerald-300 font-bold">✅ Đã tìm thấy đủ ${found.length}/${targetCount} video bị gậy (trong ${scannedCnt} video đã quét).</span>${expiredNote}${savedSuffix}`;
+                    stEl.innerHTML = `<span class="text-emerald-300 font-bold">✅ Tìm thấy ${found.length}/${targetCount} video bị gậy còn hạn.</span>${savedSuffix}`;
                 } else if (!scanHasMore && reachedMonthCutoff) {
-                    stEl.innerHTML = `<span class="text-slate-300">Đã quét hết video trong 1 tháng gần nhất (giờ US) · tìm thấy <b class="text-amber-300">${tgtLbl}</b> gậy còn hạn.</span>${expiredNote}${savedSuffix}`;
+                    stEl.innerHTML = `<span class="text-emerald-300 font-bold">✅ Tìm thấy ${found.length}${targetCount > 0 ? '/' + targetCount : ''} video bị gậy còn hạn.</span>${savedSuffix}`;
                 } else if (!scanHasMore) {
-                    stEl.innerHTML = `<span class="text-slate-300">Đã quét hết <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy.</span>${expiredNote}${savedSuffix}`;
+                    stEl.innerHTML = `<span class="text-slate-300">Đã quét hết <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy còn hạn.</span>${savedSuffix}`;
                 } else {
-                    stEl.innerHTML = `<span class="text-slate-300">Đã quét <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy (vẫn còn video cũ hơn).</span>${expiredNote}${savedSuffix}`;
+                    stEl.innerHTML = `<span class="text-slate-300">Đã quét <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy còn hạn.</span>${savedSuffix}`;
                 }
             }
 
@@ -3569,36 +3569,49 @@
                 if (found.length) {
                     listEl.innerHTML = found.map((v, idx) => {
                         const vid = String(v.aweme_id || '');
-                        const cov = covCache.get(vid) || proxyCov(v.cover_url);
-                        const covHd = proxyCov(v.cover_url) || cov;
+                        const isDeleted = Boolean(v.is_deleted);
+                        const isApRej = Boolean(v.appeal_rejected);
+                        const cov = isDeleted ? '' : (covCache.get(vid) || proxyCov(v.cover_url));
+                        const covHd = isDeleted ? '' : (proxyCov(v.cover_url) || cov);
                         const lbl = v.is_crp_punished ? (v.crp_reason_title || 'Bị loại BKT') : 'Gỡ video';
                         const isAp = [2, 3].includes(Number(v.appeal_status ?? 0));
                         const title = String(v.desc || v.title || '').trim() || `Video #${idx + 1}`;
                         const expUs = getStrikeExpiryUs(v);
                         const expHtml = expUs ? ` · <span class="text-amber-300">Hết gậy: ${esc(expUs.label)} (US)</span>` : '';
+                        const metaLine = isDeleted
+                            ? `Ngày gậy: ${esc(fmtDateShort(v.punish_time || v.create_time))}${expHtml}`
+                            : `${esc(fmtCompact(v.play_count || v.views || 0))} views · ${esc(fmtDateShort(v.create_time || v.punish_time))}${expHtml}`;
+                        const thumbInner = isDeleted
+                            ? `<div class="w-full h-full flex items-center justify-center text-[13px] text-slate-400">🗑</div>`
+                            : (cov ? `<img src="${esc(cov)}" class="w-full h-full object-cover" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-full h-full flex items-center justify-center text-[10px] text-slate-500">🎬</div>`);
+                        const rightActions = isDeleted
+                            ? `<span class="px-2.5 py-1 rounded-md bg-slate-800 border border-slate-600/80 text-slate-400 text-[10px] font-bold">Đã xóa</span>`
+                            : `<button type="button" data-tf-ss-pen="${esc(vid)}" class="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 border border-transparent hover:border-white text-white text-[10px] font-extrabold cursor-pointer transition">Biên bản</button>
+                                <button type="button" data-tf-ss-ana="${esc(vid)}" class="px-2.5 py-1 rounded-md bg-gradient-to-r from-sky-600 to-indigo-600 border border-transparent hover:border-white text-white text-[10px] font-extrabold cursor-pointer transition">Phân tích</button>`;
                         return `<div class="flex items-center gap-2.5 p-2 rounded-xl bg-[#0e1629] border ${isAp ? 'border-amber-400/65' : 'border-rose-500/45'}">
                             <div class="w-10 h-14 rounded-lg overflow-hidden bg-slate-900 border border-slate-700/80 shrink-0${covHd ? ' cursor-zoom-in' : ''}"${covHd ? ` data-tf-thumb-zoom="${esc(covHd)}" data-tf-thumb-fallback="${esc(cov || '')}"` : ''}>
-                                ${cov ? `<img src="${esc(cov)}" class="w-full h-full object-cover" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-full h-full flex items-center justify-center text-[10px] text-slate-500">🎬</div>`}
+                                ${thumbInner}
                             </div>
                             <div class="min-w-0 flex-1 space-y-0.5">
                                 <div class="flex items-center gap-1.5 flex-wrap">
                                     <button type="button" data-tf-ss-copy="${esc(vid)}" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600/80 text-[10px] font-mono font-bold text-white cursor-pointer transition">${esc(vid)}</button>
                                     <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9.5px] font-extrabold text-white">${esc(lbl)}</span>
+                                    ${isDeleted ? '<span class="px-1.5 py-0.5 rounded bg-slate-700 border border-slate-500/80 text-[9px] font-bold text-slate-200">🗑 Video đã xóa</span>' : ''}
+                                    ${isApRej ? '<span class="px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-500/60 text-[9px] font-bold text-rose-200">❌ Kháng bị từ chối</span>' : ''}
                                     ${isAp ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-[9px] font-black text-slate-950">⏳ Đang khiếu nại</span>' : ''}
                                 </div>
                                 <div class="text-[11px] text-slate-200 truncate">${esc(title)}</div>
-                                <div class="text-[10px] text-white font-mono font-semibold">${esc(fmtCompact(v.play_count || v.views || 0))} views · ${esc(fmtDateShort(v.create_time))}${expHtml}</div>
+                                <div class="text-[10px] text-white font-mono font-semibold">${metaLine}</div>
                             </div>
                             <div class="flex flex-col gap-1 shrink-0">
-                                <button type="button" data-tf-ss-pen="${esc(vid)}" class="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 border border-transparent hover:border-white text-white text-[10px] font-extrabold cursor-pointer transition">Biên bản</button>
-                                <button type="button" data-tf-ss-ana="${esc(vid)}" class="px-2.5 py-1 rounded-md bg-gradient-to-r from-sky-600 to-indigo-600 border border-transparent hover:border-white text-white text-[10px] font-extrabold cursor-pointer transition">Phân tích</button>
+                                ${rightActions}
                             </div>
                         </div>`;
                     }).join('');
                 } else if (scanning) {
-                    listEl.innerHTML = `<div class="py-10 text-center text-xs text-slate-300 space-y-2"><div><i class="fa-solid fa-spinner fa-spin text-lg text-rose-400"></i></div><div>Đang quét từng đợt video trong kênh để tìm đủ thông tin gậy…</div></div>`;
+                    listEl.innerHTML = `<div class="py-10 text-center text-xs text-slate-300 space-y-2"><div><i class="fa-solid fa-spinner fa-spin text-lg text-rose-400"></i></div><div>Đang kiểm tra danh sách gậy còn hạn từ TikTok…</div></div>`;
                 } else {
-                    listEl.innerHTML = `<div class="py-8 text-center text-xs text-slate-400">${scanHasMore ? 'Chưa tìm thấy video bị gậy còn hạn trong các video đã quét. Bấm <b>Quét tiếp</b> để tìm các video cũ hơn.' : (reachedMonthCutoff ? 'Không thấy video bị gậy còn hạn trong 1 tháng gần nhất (giờ US) (các gậy cũ hơn 1 tháng giờ US đã tự động ẩn).' : 'Đã quét hết video của kênh nhưng không thấy video bị gậy còn hạn (có thể là gậy cũ đã xóa/hết hạn hoặc lỗi cấp kênh).')}</div>`;
+                    listEl.innerHTML = `<div class="py-8 text-center text-xs text-slate-400">${scanHasMore ? 'Chưa tìm thấy video bị gậy còn hạn. Bấm <b>Quét tiếp</b> để tìm các video cũ hơn.' : 'Không có video bị gậy còn hạn trong 1 tháng gần nhất (giờ US).'}</div>`;
                 }
                 listEl.querySelectorAll('[data-tf-ss-copy]').forEach((b) => {
                     b.onclick = () => copyQuick(b.dataset.tfSsCopy, 'Video ID');
@@ -3660,6 +3673,45 @@
             let lastErr = '';
             const maxPages = 20;
             try {
+                if (fromStart || !lastScannedAt || pages === 0) {
+                    try {
+                        const sRes = await apiCmd('direct_check', {
+                            mode: 'strikes',
+                            channel_ids: [cid],
+                        }, 45);
+                        if (closed) return;
+                        const sItems = Array.isArray(sRes?.items) ? sRes.items : [];
+                        for (const it of sItems) {
+                            const k = String(it?.aweme_id || it?.id || '').trim();
+                            if (!k) continue;
+                            const prev = itemsMap.get(k) || {};
+                            itemsMap.set(k, {
+                                ...prev,
+                                ...it,
+                                aweme_id: k,
+                                desc: String(it.desc || prev.desc || ''),
+                                cover_url: String(it.cover_url || prev.cover_url || ''),
+                                play_count: Number(it.play_count || prev.play_count || 0),
+                                create_time: Number(it.create_time || prev.create_time || 0),
+                                punish_time: Number(it.punish_time || prev.punish_time || 0),
+                                is_crp_punished: true,
+                                is_deleted: Boolean(it.is_deleted),
+                                appeal_rejected: Boolean(it.appeal_rejected),
+                            });
+                        }
+                        if (sRes?.notice_ok) {
+                            const foundAfterDirect = getStrikeList();
+                            if (targetCount === 0 || foundAfterDirect.length >= targetCount) {
+                                reachedMonthCutoff = true;
+                                scanHasMore = false;
+                                persistSynced(true);
+                                return;
+                            }
+                            persistSynced(true);
+                            renderModal();
+                        }
+                    } catch (_) {}
+                }
                 while (!closed && !stopped && scanHasMore && pages < maxPages) {
                     const prevCursor = scanCursor;
                     const page = await apiCmd('direct_check', {
