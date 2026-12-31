@@ -3293,6 +3293,275 @@
         if (document.activeElement && main.contains(document.activeElement)) document.activeElement.blur();
     }
 
+    function openChannelStrikeScannerModal(channelOrId, expectedStrikes = 0, opts = {}) {
+        const snap = latestState?.snapshot || {};
+        const channel = (typeof channelOrId === 'string')
+            ? ((snap.channels || []).find((c) => c.id === channelOrId) || { id: channelOrId, username: channelOrId })
+            : (channelOrId || {});
+        const cid = String(channel.id || '');
+        if (!cid) return;
+        const handleClean = String(channel.username || cid).replace(/^@+/, '');
+        const handleText = `@${handleClean}`;
+        const targetCount = Math.max(0, Number(expectedStrikes || 0));
+        const isStrikeVid = (v) => Number(v?.appeal_status ?? 0) !== 1 && Boolean(v?.is_crp_punished || v?.is_takedown);
+        const fmtCompact = (n) => {
+            const v = Number(n || 0);
+            if (v >= 1e6) return `${(v / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
+            if (v >= 1e3) return `${(v / 1e3).toFixed(1).replace(/\.0$/, '')}K`;
+            return String(Math.round(v));
+        };
+        const fmtDateShort = (ts) => {
+            const s = Number(ts);
+            if (!Number.isFinite(s) || s < 100000) return '—';
+            const fmt = new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric',
+                hour: '2-digit', minute: '2-digit', hour12: false,
+            });
+            const p = {};
+            for (const x of fmt.formatToParts(new Date(s * 1000))) p[x.type] = x.value;
+            const hr = p.hour === '24' ? '00' : p.hour;
+            return `${p.day}/${p.month}/${p.year} ${hr}:${p.minute}`;
+        };
+        const proxyCov = (rawUrl) => {
+            const s = String(rawUrl || '').trim();
+            if (!s) return '';
+            return s.startsWith('data:') ? s : `/api/proxy/image?strict=true&url=${encodeURIComponent(s)}`;
+        };
+
+        const fullStore = (window._tfPvChannelCache = window._tfPvChannelCache || new Map());
+        const miniStore = (window._tfPvMiniCache = window._tfPvMiniCache || new Map());
+        const cachedFull = fullStore.get(cid);
+        const cachedMini = miniStore.get(cid);
+        const covCache = opts.pState?.coverCache || cachedFull?.coverCache || cachedMini?.coverCache || new Map();
+
+        const initItems = (Array.isArray(opts.pState?.items) && opts.pState.items.length)
+            ? opts.pState.items
+            : (Array.isArray(cachedFull?.items) && cachedFull.items.length
+                ? cachedFull.items
+                : (Array.isArray(cachedMini?.items) ? cachedMini.items : []));
+        const itemsMap = new Map();
+        for (const it of initItems) {
+            const k = String(it?.aweme_id || it?.id || '').trim();
+            if (k) itemsMap.set(k, { ...it, aweme_id: k });
+        }
+        let scanCursor = Number(opts.pState?.cursor ?? cachedFull?.cursor ?? 0) || 0;
+        let scanHasMore = (opts.pState?.hasMore !== undefined)
+            ? Boolean(opts.pState.hasMore)
+            : (cachedFull?.hasMore !== undefined ? Boolean(cachedFull.hasMore) : true);
+        let scanning = false;
+        let stopped = false;
+        let closed = false;
+
+        byId('tfStrikeScanModal')?.remove();
+        const ov = document.createElement('div');
+        ov.id = 'tfStrikeScanModal';
+        ov.className = 'fixed inset-0 z-[146] bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4';
+        ov.innerHTML = `
+            <div class="w-full max-w-[540px] rounded-2xl border border-rose-500/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
+                <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                    <div class="min-w-0">
+                        <div class="text-[13.5px] font-black text-white truncate">⚠ Danh sách Video bị gậy · <span class="text-rose-300">${esc(handleText)}</span></div>
+                        <div id="tfStrikeScanStatus" class="text-[10.5px] text-slate-300 mt-0.5 flex items-center gap-1.5 flex-wrap"></div>
+                    </div>
+                    <button type="button" id="tfStrikeScanClose" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold flex items-center justify-center cursor-pointer shrink-0">×</button>
+                </div>
+                <div id="tfStrikeScanList" class="max-h-[58vh] overflow-y-auto custom-scrollbar pr-0.5 space-y-1.5"></div>
+                <div id="tfStrikeScanFooter" class="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80"></div>
+            </div>`;
+        document.body.appendChild(ov);
+
+        const closeModal = () => {
+            closed = true;
+            stopped = true;
+            document.removeEventListener('keydown', onEsc);
+            ov.remove();
+        };
+        const onEsc = (e) => {
+            if (e.key !== 'Escape') return;
+            const resModal = byId('tfModalCheckResult');
+            if (resModal && !resModal.classList.contains('hidden')) return;
+            closeModal();
+        };
+        document.addEventListener('keydown', onEsc);
+        ov.addEventListener('pointerdown', (e) => { if (e.target === ov) closeModal(); });
+        byId('tfStrikeScanClose')?.addEventListener('click', closeModal);
+
+        const getStrikeList = () => Array.from(itemsMap.values()).filter(isStrikeVid);
+
+        const persistSynced = () => {
+            const mergedArr = Array.from(itemsMap.values());
+            fullStore.set(cid, {
+                items: mergedArr,
+                cursor: scanCursor,
+                hasMore: scanHasMore,
+                coverCache: covCache,
+                fetchedAt: Date.now(),
+            });
+            if (opts.pState) {
+                opts.pState.items = mergedArr;
+                opts.pState.cursor = scanCursor;
+                opts.pState.hasMore = scanHasMore;
+                if (typeof opts.onSynced === 'function') opts.onSynced();
+            }
+            if (typeof window._tfMobIdbSave === 'function') {
+                window._tfMobIdbSave(cid, mergedArr, covCache);
+            }
+        };
+
+        const renderModal = (errMsg = '') => {
+            if (closed) return;
+            const stEl = byId('tfStrikeScanStatus');
+            const listEl = byId('tfStrikeScanList');
+            const footEl = byId('tfStrikeScanFooter');
+            const found = getStrikeList();
+            const scannedCnt = itemsMap.size;
+            const tgtLbl = targetCount > 0 ? `${found.length}/${targetCount}` : `${found.length}`;
+
+            if (stEl) {
+                if (scanning) {
+                    stEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-amber-300"></i><span>Đang quét video tìm đủ <b class="text-rose-300">${targetCount || found.length || ''}</b> gậy… (đã quét <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b>)</span>`;
+                } else if (errMsg) {
+                    stEl.innerHTML = `<span class="text-rose-300">⚠ Lỗi quét: ${esc(errMsg)} (đã quét ${scannedCnt} video · tìm thấy ${tgtLbl})</span>`;
+                } else if (targetCount > 0 && found.length >= targetCount) {
+                    stEl.innerHTML = `<span class="text-emerald-300 font-bold">✅ Đã tìm thấy đủ ${found.length}/${targetCount} video bị gậy (trong ${scannedCnt} video đã quét).</span>`;
+                } else if (!scanHasMore) {
+                    stEl.innerHTML = `<span class="text-slate-300">Đã quét hết <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy.</span>`;
+                } else {
+                    stEl.innerHTML = `<span class="text-slate-300">Đã quét <b class="text-white">${scannedCnt}</b> video · tìm thấy <b class="text-amber-300">${tgtLbl}</b> video bị gậy (vẫn còn video cũ hơn).</span>`;
+                }
+            }
+
+            if (listEl) {
+                if (found.length) {
+                    listEl.innerHTML = found.map((v, idx) => {
+                        const vid = String(v.aweme_id || '');
+                        const cov = covCache.get(vid) || proxyCov(v.cover_url);
+                        const covHd = proxyCov(v.cover_url) || cov;
+                        const lbl = v.is_crp_punished ? (v.crp_reason_title || 'Bị loại BKT') : 'Gỡ video';
+                        const isAp = [2, 3].includes(Number(v.appeal_status ?? 0));
+                        const title = String(v.desc || v.title || '').trim() || `Video #${idx + 1}`;
+                        return `<div class="flex items-center gap-2.5 p-2 rounded-xl bg-[#0e1629] border ${isAp ? 'border-amber-400/65' : 'border-rose-500/45'}">
+                            <div class="w-10 h-14 rounded-lg overflow-hidden bg-slate-900 border border-slate-700/80 shrink-0${covHd ? ' cursor-zoom-in' : ''}"${covHd ? ` data-tf-thumb-zoom="${esc(covHd)}" data-tf-thumb-fallback="${esc(cov || '')}"` : ''}>
+                                ${cov ? `<img src="${esc(cov)}" class="w-full h-full object-cover" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-full h-full flex items-center justify-center text-[10px] text-slate-500">🎬</div>`}
+                            </div>
+                            <div class="min-w-0 flex-1 space-y-0.5">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <button type="button" data-tf-ss-copy="${esc(vid)}" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600/80 text-[10px] font-mono font-bold text-white cursor-pointer transition">${esc(vid)}</button>
+                                    <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9.5px] font-extrabold text-white">${esc(lbl)}</span>
+                                    ${isAp ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-[9px] font-black text-slate-950">⏳ Đang khiếu nại</span>' : ''}
+                                </div>
+                                <div class="text-[11px] text-slate-200 truncate">${esc(title)}</div>
+                                <div class="text-[10px] text-slate-400 font-mono">${esc(fmtCompact(v.play_count || v.views || 0))} views · ${esc(fmtDateShort(v.create_time))}</div>
+                            </div>
+                            <div class="flex flex-col gap-1 shrink-0">
+                                <button type="button" data-tf-ss-pen="${esc(vid)}" class="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 border border-transparent hover:border-white text-white text-[10px] font-extrabold cursor-pointer transition">Biên bản</button>
+                                <button type="button" data-tf-ss-ana="${esc(vid)}" class="px-2.5 py-1 rounded-md bg-gradient-to-r from-sky-600 to-indigo-600 border border-transparent hover:border-white text-white text-[10px] font-extrabold cursor-pointer transition">Phân tích</button>
+                            </div>
+                        </div>`;
+                    }).join('');
+                } else if (scanning) {
+                    listEl.innerHTML = `<div class="py-10 text-center text-xs text-slate-300 space-y-2"><div><i class="fa-solid fa-spinner fa-spin text-lg text-rose-400"></i></div><div>Đang quét từng đợt video trong kênh để tìm đủ thông tin gậy…</div></div>`;
+                } else {
+                    listEl.innerHTML = `<div class="py-8 text-center text-xs text-slate-400">${scanHasMore ? 'Chưa tìm thấy video bị gậy trong các video đã quét. Bấm <b>Quét tiếp</b> để tìm các video cũ hơn.' : 'Đã quét hết video của kênh nhưng không thấy video bị gậy (có thể là gậy cũ đã xóa hoặc lỗi cấp kênh).'}</div>`;
+                }
+                listEl.querySelectorAll('[data-tf-ss-copy]').forEach((b) => {
+                    b.onclick = () => copyQuick(b.dataset.tfSsCopy, 'Video ID');
+                });
+                listEl.querySelectorAll('[data-tf-ss-pen]').forEach((b) => {
+                    b.onclick = () => {
+                        const vObj = itemsMap.get(b.dataset.tfSsPen);
+                        if (vObj) openPenaltyRecordModal(cid, vObj, () => { persistSynced(); renderModal(); });
+                    };
+                });
+                listEl.querySelectorAll('[data-tf-ss-ana]').forEach((b) => {
+                    b.onclick = () => {
+                        const vObj = itemsMap.get(b.dataset.tfSsAna);
+                        if (vObj) openVideoAnalyticsModal(cid, vObj).catch((err) => toast(err.message, 'error'));
+                    };
+                });
+            }
+
+            if (footEl) {
+                const leftBtns = [];
+                if (scanning) {
+                    leftBtns.push(`<button type="button" id="tfStrikeScanStop" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] cursor-pointer">⏹ Dừng quét</button>`);
+                } else {
+                    if (scanHasMore) {
+                        leftBtns.push(`<button type="button" id="tfStrikeScanMore" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] cursor-pointer">🔍 Quét tiếp</button>`);
+                    }
+                    leftBtns.push(`<button type="button" id="tfStrikeScanRestart" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold text-[11px] cursor-pointer">🔄 Quét lại từ đầu</button>`);
+                    if (!scanHasMore && !found.length) {
+                        leftBtns.push(`<button type="button" id="tfStrikeScanAppeal" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] cursor-pointer">Kháng kênh</button>`);
+                    }
+                }
+                footEl.innerHTML = `<div class="flex items-center gap-2 flex-wrap">${leftBtns.join('')}</div><button type="button" id="tfStrikeScanDone" class="px-3.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold text-[11px] cursor-pointer">Đóng</button>`;
+                byId('tfStrikeScanStop')?.addEventListener('click', () => { stopped = true; });
+                byId('tfStrikeScanMore')?.addEventListener('click', () => runScan(false));
+                byId('tfStrikeScanRestart')?.addEventListener('click', () => runScan(true));
+                byId('tfStrikeScanAppeal')?.addEventListener('click', () => renderAppealModal(cid).catch((err) => toast(err.message, 'error')));
+                byId('tfStrikeScanDone')?.addEventListener('click', closeModal);
+            }
+        };
+
+        const runScan = async (fromStart = false) => {
+            if (scanning || closed) return;
+            scanning = true;
+            stopped = false;
+            const hasPending = Array.from(itemsMap.values()).some((x) => x.penalty_check === 'pending');
+            if (fromStart || itemsMap.size === 0 || hasPending) {
+                scanCursor = 0;
+                scanHasMore = true;
+            }
+            renderModal();
+            let pages = 0;
+            let lastErr = '';
+            const maxPages = 20;
+            try {
+                while (!closed && !stopped && scanHasMore && pages < maxPages) {
+                    const prevCursor = scanCursor;
+                    const page = await apiCmd('direct_check', {
+                        mode: 'post',
+                        channel_ids: [cid],
+                        cursor: scanCursor,
+                        count: 30,
+                        post_list_only: false,
+                        penalty_limit: 0,
+                        skip_geo: true,
+                    }, 90);
+                    if (closed) break;
+                    const incoming = Array.isArray(page?.items) ? page.items : [];
+                    for (const it of incoming) {
+                        const k = String(it?.aweme_id || it?.id || '').trim();
+                        if (!k) continue;
+                        itemsMap.set(k, { ...(itemsMap.get(k) || {}), ...it, aweme_id: k });
+                    }
+                    scanHasMore = Boolean(page?.has_more);
+                    const nextCur = Number(page?.next_cursor || 0);
+                    if (nextCur > 0) scanCursor = nextCur;
+                    else scanCursor = itemsMap.size;
+                    pages += 1;
+                    persistSynced();
+                    renderModal();
+                    const foundNow = getStrikeList();
+                    if (targetCount > 0 && foundNow.length >= targetCount) break;
+                    if (!incoming.length || (scanCursor === prevCursor && scanHasMore)) break;
+                }
+            } catch (err) {
+                lastErr = String(err?.message || err || 'Lỗi không xác định');
+            } finally {
+                scanning = false;
+                renderModal(lastErr);
+            }
+        };
+
+        renderModal();
+        const initialFound = getStrikeList();
+        const needAutoScan = scanHasMore && ((targetCount > 0 && initialFound.length < targetCount) || initialFound.length === 0);
+        if (needAutoScan) {
+            runScan(false);
+        }
+    }
+
     async function openContextChannelProfile(channel) {
         await _tfMobIdb.ready;
         const stats = channel.stats || {};
@@ -3949,12 +4218,9 @@
         if (hasStrikes) {
             const sb = byId('tfPvStrikeBadge');
             if (sb) sb.onclick = () => {
-                const strikeVids = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown));
-                if (strikeVids.length) {
-                    openPvVideoListModal(`Danh sách Video bị gậy (${strikeVids.length}) · <span class="text-amber-300">${esc(handleText)}</span>`, strikeVids);
-                } else {
-                    renderAppealModal(channel.id).catch((e) => toast(e.message, 'error'));
-                }
+                const liveCrp = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown));
+                const effViol = Math.max(violCount, liveCrp.length);
+                openChannelStrikeScannerModal(channel, effViol, { pState, onSynced: () => renderGridFromState() });
             };
         }
         const btnProfileInfo = byId('tfPvBtnProfileInfo');
@@ -4923,7 +5189,7 @@
                 }
             }
             // Đồng bộ số gậy BKT (Vấn đề bảo mật / Không nguyên tác = is_crp_punished) lên badge gậy
-            const crpList = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished));
+            const crpList = pState.items.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown));
             const effViol = Math.max(violCount, crpList.length);
             const sbEl = byId('tfPvStrikeBadge');
             if (sbEl && effViol > 0) {
@@ -4933,10 +5199,11 @@
                     nb.id = 'tfPvStrikeBadge';
                     nb.className = 'h-[22px] inline-flex items-center justify-center gap-1 px-2.5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 text-white text-[10px] font-extrabold leading-none shadow-sm transition-all duration-150 cursor-pointer';
                     nb.textContent = `⚠ ${effViol} gậy`;
-                    nb.onclick = () => openPvVideoListModal(`Danh sách Video bị gậy BKT (${crpList.length || effViol}) · <span class="text-rose-300">${esc(handleText)}</span>`, crpList, true);
+                    nb.onclick = () => openChannelStrikeScannerModal(channel, effViol, { pState, onSynced: () => renderGridFromState() });
                     sbEl.replaceWith(nb);
                 } else {
                     sbEl.textContent = `⚠ ${effViol} gậy`;
+                    sbEl.onclick = () => openChannelStrikeScannerModal(channel, effViol, { pState, onSynced: () => renderGridFromState() });
                 }
             }
             if (typeof window._tfMobIdbSave === 'function') window._tfMobIdbSave(channel.id, pState.items, pState.coverCache);
@@ -4991,15 +5258,18 @@
                 }, 65);
                 if (pState.closed || !byId('tfPvGrid')) return;
                 const incoming = Array.isArray(page?.items) ? page.items : [];
-                const prevById = new Map(pState.items.map((x) => [String(x.aweme_id || ''), x]));
+                const prevItems = pState.items.slice();
+                const prevById = new Map(prevItems.map((x) => [String(x.aweme_id || ''), x]));
                 if (!append) pState.items = [];
                 const seen = new Set(pState.items.map((x) => String(x.aweme_id)));
                 const newlyAdded = [];
-                for (const it of incoming) {
+                for (let incomingIdx = 0; incomingIdx < incoming.length; incomingIdx++) {
+                    const it = incoming[incomingIdx];
                     const k = String(it.aweme_id || '');
                     if (!k || !seen.has(k)) {
                         // Giữ lại cờ án phạt/FYP đã biết cho video đang chờ quét ngầm (video #10-#21) để badge không bị biến mất giữa chừng!
-                        if (it.penalty_check === 'pending' && prevById.has(k)) {
+                        const deferredByDetailKey = Boolean(page?.post_detail_key && incomingIdx >= 9);
+                        if ((it.penalty_check === 'pending' || deferredByDetailKey) && prevById.has(k)) {
                             const prev = prevById.get(k);
                             for (const fk of ['shadowban', 'is_fyp_restricted', 'penalty_flag', 'penalty_id', 'issuer', 'penalty_details', 'is_crp_punished', 'is_takedown', 'is_dup', 'crp_reason_title', 'appeal_status', 'revenue_text', 'revenue_num', 'rpm_text', 'rpm_num']) {
                                 if (prev[fk] !== undefined && prev[fk] !== null && prev[fk] !== '' && prev[fk] !== false && prev[fk] !== 0) {
@@ -5010,8 +5280,21 @@
                         pState.items.push(it); seen.add(k); newlyAdded.push(it);
                     }
                 }
-                pState.cursor = page?.next_cursor || pState.items.length;
-                pState.hasMore = Boolean(page?.has_more);
+                if (!append && silentReload && prevItems.length > incoming.length) {
+                    for (const oldIt of prevItems) {
+                        const okKey = String(oldIt.aweme_id || '');
+                        if (okKey && !seen.has(okKey)) {
+                            pState.items.push(oldIt);
+                            seen.add(okKey);
+                        }
+                    }
+                }
+                pState.cursor = (!append && silentReload && prevItems.length > incoming.length)
+                    ? Math.max(Number(pState.cursor || 0), Number(page?.next_cursor || 0), pState.items.length)
+                    : (page?.next_cursor || pState.items.length);
+                pState.hasMore = (!append && silentReload && prevItems.length > incoming.length)
+                    ? (Boolean(pState.hasMore) || Boolean(page?.has_more))
+                    : Boolean(page?.has_more);
                 pvCacheStore.set(channel.id, {
                     items: pState.items,
                     cursor: pState.cursor,
@@ -6629,9 +6912,15 @@
                     if (strikeBtn) {
                         e.stopPropagation();
                         const cid = strikeBtn.getAttribute('data-tf-mob-strike-pill');
-                        const strikeList = getCachedItems(cid).filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown));
-                        if (strikeList.length) openQuickList(cid, `Video bị gậy (${strikeList.length})`, strikeList);
-                        else renderAppealModal(cid).catch((err) => toast(err.message, 'error'));
+                        const chObj = (latestState?.snapshot?.channels || []).find((c) => c.id === cid) || { id: cid };
+                        const cached = getCachedItems(cid);
+                        const crpCnt = cached.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown)).length;
+                        const expectedViol = Math.max(
+                            Number(chObj?.stats?.violations || 0),
+                            Number((String(chObj?.monetize?.violation_text || '').match(/\d+/) || [0])[0]),
+                            crpCnt,
+                        );
+                        openChannelStrikeScannerModal(chObj, expectedViol);
                         return;
                     }
                 });
