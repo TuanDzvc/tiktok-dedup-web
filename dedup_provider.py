@@ -402,15 +402,22 @@ def format_native(payload, cookie_str='', proxy_str='', allow_tool_self_cookies=
         vid_uri = str((play_addr.get('uri') if isinstance(play_addr, dict) else '') or video.get('vid') or video.get('videoID') or '').strip().lower()
         dev_plat = str(post.get('device_platform') or '').strip().lower()
         shoot_tab = post.get('shoot_tab') or post.get('shoot_tab_name')
-        is_web = (
-            dev_plat in ('web_pc', 'pc', 'web')
-            or bool(re.match(r'^v[0-9a-z]{2}025', vid_uri))
-            or 'btag=e000b0000' in str(play_addr)
+        c_funcs = ((post.get('creation_info') or {}).get('creation_used_functions') or []) if isinstance(post.get('creation_info'), dict) else []
+        c_orig_type = post.get('content_original_type')
+        has_explicit_mobile = bool(
+            (shoot_tab and str(shoot_tab) not in ('0', 'None'))
+            or (isinstance(c_funcs, list) and len(c_funcs) > 0)
+            or (c_orig_type not in (None, '', 0, '0'))
         )
-        if is_web:
+        is_explicit_web_plat = dev_plat in ('web_pc', 'pc', 'web')
+        is_vod_web = bool(re.match(r'^v[0-9a-z]{2}025', vid_uri)) or 'btag=e000b0000' in str(play_addr)
+        if is_explicit_web_plat:
             dev_kind, src_lbl, src_icon = 'web', 'Web (PC)', 'fa-desktop'
-        elif (shoot_tab and str(shoot_tab) not in ('0', 'None')) or post.get('content_original_type') is not None or (post.get('creation_info') or {}).get('creation_used_functions'):
-            dev_kind, src_lbl, src_icon = 'phone', 'Mobile (Camera)' if (shoot_tab and str(shoot_tab) not in ('0', 'None')) else 'Phone (Gallery)', 'fa-camera' if (shoot_tab and str(shoot_tab) not in ('0', 'None')) else 'fa-mobile-screen'
+        elif has_explicit_mobile:
+            is_cam = (shoot_tab and str(shoot_tab) not in ('0', 'None')) or c_orig_type in (2, '2')
+            dev_kind, src_lbl, src_icon = 'phone', 'Mobile (Camera)' if is_cam else 'Phone (Gallery)', 'fa-camera' if is_cam else 'fa-mobile-screen'
+        elif is_vod_web:
+            dev_kind, src_lbl, src_icon = 'web', 'Web (PC)', 'fa-desktop'
         else:
             dev_kind, src_lbl, src_icon = 'phone', 'Phone (Gallery)', 'fa-mobile-screen'
         music_obj = post.get('music') if isinstance(post.get('music'), dict) else {}

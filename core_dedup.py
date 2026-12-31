@@ -3547,24 +3547,37 @@ def fetch_channel_info_and_posts(
         # Trong kiến trúc lưu trữ VOD của ByteDance/TikTok:
         # Mã không gian "025" ở ký tự [3:6] (vd: v14025..., v12025..., v1c025..., v24025...) hoặc btag=e000b0000 là upload từ Web / Studio PC (aid=1988)
         # Mã không gian "044" ở ký tự [3:6] (vd: v12044..., v15044...) là upload từ App Mobile (aid=1233/1180)
+        c_funcs = ((it.get("creation_info") or {}).get("creation_used_functions") or []) if isinstance(it.get("creation_info"), dict) else []
+        c_orig_type = it.get("content_original_type")
+        has_explicit_mobile = bool(
+            (shoot_tab and str(shoot_tab) not in ("0", "None"))
+            or (isinstance(c_funcs, list) and len(c_funcs) > 0)
+            or (c_orig_type not in (None, "", 0, "0"))
+        )
         is_vod_web_space = bool(re.match(r"^v[0-9a-z]{2}025", vid_hash_id)) or ("btag=e000b0000" in play_addr_str)
-
-        is_explicit_web = (
+        is_explicit_web_plat = (
             device_plat in ("web_pc", "pc", "web")
             or source_raw in ("web", "web_pc")
-            or is_vod_web_space
             or "web_upload" in str(it).lower()
         )
 
-        # Phân loại đúng thiết bị tải lên (không để thẻ anchor quảng cáo CapCut của TikTok ghi đè nguồn Phone/Web)
-        if is_explicit_web:
+        # Ưu tiên cờ platform / mobile tường minh trước khi fallback sang VOD space v..025
+        if is_explicit_web_plat:
             source_lbl = "Web (PC)"
             source_icon = "fa-desktop"
             device = "web"
-        elif shoot_tab and str(shoot_tab) not in ("0", "None"):
-            source_lbl = "Mobile (Camera)"
-            source_icon = "fa-camera"
+        elif has_explicit_mobile:
+            if (shoot_tab and str(shoot_tab) not in ("0", "None")) or c_orig_type in (2, "2"):
+                source_lbl = "Mobile (Camera)"
+                source_icon = "fa-camera"
+            else:
+                source_lbl = "Phone (Gallery)"
+                source_icon = "fa-mobile-screen"
             device = "phone"
+        elif is_vod_web_space:
+            source_lbl = "Web (PC)"
+            source_icon = "fa-desktop"
+            device = "web"
         else:
             source_lbl = "Phone (Gallery)"
             source_icon = "fa-mobile-screen"
