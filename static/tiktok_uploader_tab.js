@@ -1457,8 +1457,7 @@
                 </div>
 
                 <!-- BOTTOM FOOTER BAR (clean, without customer info row) -->
-                <div class="bg-[#0e1020] border-t border-[#282d52] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <div id="tfFooterLeft" class="text-slate-300 truncate max-w-[70%]">PIA: 0/0 phiên đang dùng có SOCKS5 riêng - user chưa chạy không mở kết nối.</div>
+                <div class="bg-[#0e1020] border-t border-[#282d52] px-3 py-1.5 flex flex-wrap items-center justify-end gap-2 text-[11px]">
                     <div class="px-2.5 py-0.5 rounded-md bg-indigo-950/90 border border-indigo-500/50 text-indigo-200 font-bold text-[10px]">
                         Giới hạn riêng: 1-100 video/ngày/kênh
                     </div>
@@ -2807,10 +2806,6 @@
         byId('tfStatLikes').textContent = fmtNum(totalLikes);
         byId('tfStatViolations').textContent = fmtNum(totalViol);
 
-        // Footer PIA line
-        byId('tfFooterLeft').textContent = activeRun > 0
-            ? `PIA: ${activeRun}/${scoped.length} phiên đang upload trên ${m.hostname || 'PC'}.`
-            : `PIA: 0/0 phiên đang dùng có SOCKS5 riêng - user chưa chạy không mở kết nối.`;
         if (activeNav === 'dashboard') renderHiddenFolderLog(snap);
 
         const selInfo = byId('tfDashSelectedInfo');
@@ -8111,12 +8106,12 @@
                     <div class="text-xs font-extrabold text-cyan-300 mb-2">⚙️ Quy trình Mặc định</div>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11.5px]">
                         <div class="space-y-1">
-                            <div><span class="text-slate-400">Tự tải video YouTube:</span> <b class="${curCh.youtube_auto_download_enabled ? 'text-emerald-300' : 'text-rose-300'}">${curCh.youtube_auto_download_enabled ? 'Bật' : 'Tắt'}</b></div>
-                            <div><span class="text-slate-400">Render lại video:</span> <b class="${curCh.youtube_auto_render_enabled ? 'text-amber-300' : 'text-slate-300'}">${curCh.youtube_auto_render_enabled ? 'Bật (Mặc định)' : 'Tắt (giữ nguyên video gốc)'}</b></div>
+                            <div><span class="text-white">Tự tải video YouTube:</span> <b class="${curCh.youtube_auto_download_enabled ? 'text-emerald-300' : 'text-rose-300'}">${curCh.youtube_auto_download_enabled ? 'Bật' : 'Tắt'}</b></div>
+                            <div><span class="text-white">Render lại video:</span> <b class="${curCh.youtube_auto_render_enabled ? 'text-amber-300' : 'text-white'}">${curCh.youtube_auto_render_enabled ? 'Bật (Mặc định)' : 'Tắt (giữ nguyên video gốc)'}</b></div>
                         </div>
                         <div class="sm:border-l sm:border-cyan-500/40 sm:pl-3 space-y-1">
-                            <div><span class="text-slate-400">Tự động Upload TikTok:</span> <b class="${curCh.youtube_auto_upload_enabled ? 'text-emerald-300' : 'text-rose-300'}">${curCh.youtube_auto_upload_enabled ? 'Bật' : 'Tắt'}</b></div>
-                            <div><span class="text-slate-400">Báo Telegram:</span> <b class="${curCh.telegram_notify_enabled ? 'text-sky-300' : 'text-slate-400'}">${curCh.telegram_notify_enabled ? 'Bật' : 'Tắt'}</b></div>
+                            <div><span class="text-white">Tự động Upload TikTok:</span> <b class="${curCh.youtube_auto_upload_enabled ? 'text-emerald-300' : 'text-rose-300'}">${curCh.youtube_auto_upload_enabled ? 'Bật' : 'Tắt'}</b></div>
+                            <div><span class="text-white">Báo Telegram:</span> <b class="${curCh.telegram_notify_enabled ? 'text-sky-300' : 'text-white'}">${curCh.telegram_notify_enabled ? 'Bật' : 'Tắt'}</b></div>
                         </div>
                     </div>
                 `;
@@ -8137,16 +8132,16 @@
                 <div class="text-xs font-extrabold text-cyan-300 mb-2">⚙️ Chi tiết cấu hình: <span class="text-amber-300">${esc(presetName)}</span></div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11.5px]">
                     <div class="space-y-1">
-                        <div><span class="text-slate-400">Render / Chất lượng:</span> <span class="text-white font-semibold">${esc(d.render_mode || 'GPU Max (Hybrid)')} · ${esc(d.quality || '1080p FHD')}</span></div>
-                        <div><span class="text-slate-400">Mẫu / FPS / Bitrate:</span> <span class="text-cyan-200">${esc(d.preset || 'Small Size')} · ${d.fps ?? 30} fps · ${d.bitrate ?? 6} Mbps</span></div>
-                        <div><span class="text-slate-400">Tốc độ / Scale:</span> <span class="text-white">${d.speed ?? 1}x · ${d.scale_pct_val ?? 100}%${d.flip_h ? ' · Lật ngang' : ''}</span></div>
-                        <div><span class="text-slate-400">Chế độ lách:</span> <span class="text-amber-300 font-semibold">${esc(d.lach_mode || 'Không dùng')}</span>${d.overlay_name && d.overlay_name !== 'Không dùng' ? ` <span class="text-slate-300">(${esc(d.overlay_name)})</span>` : ''}</div>
+                        <div><span class="text-white">Render / Chất lượng:</span> <span class="text-white font-semibold">${esc(d.render_mode || 'GPU Max (Hybrid)')} · ${esc(d.quality || '1080p FHD')}</span></div>
+                        <div><span class="text-white">Mẫu / FPS / Bitrate:</span> <span class="text-cyan-200">${esc(d.preset || 'Small Size')} · ${d.fps ?? 30} fps · ${d.bitrate ?? 6} Mbps</span></div>
+                        <div><span class="text-white">Tốc độ / Scale:</span> <span class="text-white">${d.speed ?? 1}x · ${d.scale_pct_val ?? 100}%${d.flip_h ? ' · Lật ngang' : ''}</span></div>
+                        <div><span class="text-white">Chế độ lách:</span> <span class="text-amber-300 font-semibold">${esc(d.lach_mode || 'Không dùng')}</span>${d.overlay_name && d.overlay_name !== 'Không dùng' ? ` <span class="text-white">(${esc(d.overlay_name)})</span>` : ''}</div>
                     </div>
                     <div class="sm:border-l sm:border-cyan-500/40 sm:pl-3 space-y-1">
-                        <div><span class="text-slate-400">AI / Chia Part:</span> <span class="text-emerald-300 font-semibold">${esc(aiTxt)}</span></div>
-                        <div><span class="text-slate-400">Phụ đề tự động:</span> <span class="${d.subtitle_enabled ? 'text-emerald-300 font-semibold' : 'text-slate-400'}">${d.subtitle_enabled ? `Bật (${esc(d.subtitle_engine || 'capcut_stt')})` : 'Tắt'}</span></div>
-                        <div class="truncate" title="${esc(effs)}"><span class="text-slate-400">Effect:</span> <span class="text-pink-300">${esc(effs)}</span></div>
-                        <div class="truncate" title="${esc(txts)}"><span class="text-slate-400">Lớp Text:</span> <span class="text-sky-300">${esc(txts)}</span></div>
+                        <div><span class="text-white">AI / Chia Part:</span> <span class="text-emerald-300 font-semibold">${esc(aiTxt)}</span></div>
+                        <div><span class="text-white">Phụ đề tự động:</span> <span class="${d.subtitle_enabled ? 'text-emerald-300 font-semibold' : 'text-white'}">${d.subtitle_enabled ? `Bật (${esc(d.subtitle_engine || 'capcut_stt')})` : 'Tắt'}</span></div>
+                        <div class="truncate" title="${esc(effs)}"><span class="text-white">Effect:</span> <span class="text-pink-300">${esc(effs)}</span></div>
+                        <div class="truncate" title="${esc(txts)}"><span class="text-white">Lớp Text:</span> <span class="text-sky-300">${esc(txts)}</span></div>
                     </div>
                 </div>
             `;
@@ -8192,24 +8187,24 @@
             const sumBox = byId('tfChLogSummaryCard');
             if (sumBox) {
                 sumBox.innerHTML = `
-                    <div class="space-y-1 text-[12px] leading-relaxed">
+                    <div class="space-y-1 text-[11.5px] leading-relaxed">
                         <div><span class="text-cyan-300 font-bold">Mạng tải YouTube:</span> <span class="text-white font-semibold">${esc(ytNetLabel)}</span></div>
                         <div><span class="text-cyan-300 font-bold">Proxy TikTok:</span> <span class="text-amber-300 font-semibold">${tikProxyLabel}</span></div>
                         <div><span class="text-cyan-300 font-bold">Nguồn YouTube:</span> <span class="text-sky-300 font-mono break-all">${esc(curCh.youtube_watch_url || 'Chưa dán link YouTube')}</span></div>
                         <div><span class="text-cyan-300 font-bold">Tên kênh:</span> <span class="text-lime-300 font-bold">${esc(yt.source_channel_title || 'Đang xác định...')}</span></div>
                         <div>
                             <span class="text-cyan-300 font-bold">Channel ID:</span> <span class="text-amber-300 font-mono">${esc(yt.source_channel_id || 'Chưa xác định')}</span>
-                            <span class="text-slate-400"> · Tự quét: </span><span class="text-white font-semibold">mỗi 3 Giây</span>
-                            <span class="text-slate-400"> · Worker: </span><span class="font-extrabold ${workerRunning ? 'text-emerald-300' : 'text-amber-300'}">${workerRunning ? '● ĐANG CHẠY' : 'ĐÃ DỪNG'}</span>
+                            <span class="text-white"> · Tự quét: </span><span class="text-white font-semibold">mỗi 3 Giây</span>
+                            <span class="text-white"> · Worker: </span><span class="font-extrabold ${workerRunning ? 'text-emerald-300' : 'text-amber-300'}">${workerRunning ? '● ĐANG CHẠY' : 'ĐÃ DỪNG'}</span>
                         </div>
                         <div>
                             <span class="text-cyan-300 font-bold">Preset:</span> <span class="text-pink-300 font-bold">${esc(presetName)}</span>
-                            <span class="text-slate-400"> · Định dạng: </span><span class="text-orange-300 font-semibold">${esc(fmtLabel)}</span>
-                            <span class="text-slate-400"> · Sắp xếp: </span><span class="text-white">Mới nhất</span>
-                            <span class="text-slate-400"> · Đã thấy: </span><span class="text-lime-300 font-bold">${yt.seen_count ?? 0}</span>
-                            <span class="text-slate-400"> · Đã xử lý: </span><span class="text-emerald-300 font-bold">${yt.processed_count ?? 0}</span>
+                            <span class="text-white"> · Định dạng: </span><span class="text-orange-300 font-semibold">${esc(fmtLabel)}</span>
+                            <span class="text-white"> · Sắp xếp: </span><span class="text-white">Mới nhất</span>
+                            <span class="text-white"> · Đã thấy: </span><span class="text-lime-300 font-bold">${yt.seen_count ?? 0}</span>
+                            <span class="text-white"> · Đã xử lý: </span><span class="text-emerald-300 font-bold">${yt.processed_count ?? 0}</span>
                         </div>
-                        ${(lastCheckedStr || latestVidTitle) ? `<div>${lastCheckedStr ? `<span class="text-cyan-300 font-bold">Lần quét gần nhất:</span> <span class="text-slate-200 font-mono">${esc(lastCheckedStr)}</span>` : ''}${latestVidTitle ? ` <span class="text-slate-400">· Video mới nhất:</span> <span class="text-amber-200">${esc(latestVidTitle)}</span>` : ''}</div>` : ''}
+                        ${(lastCheckedStr || latestVidTitle) ? `<div>${lastCheckedStr ? `<span class="text-cyan-300 font-bold">Lần quét gần nhất:</span> <span class="text-white font-mono">${esc(lastCheckedStr)}</span>` : ''}${latestVidTitle ? ` <span class="text-white">· Video mới nhất:</span> <span class="text-amber-200">${esc(latestVidTitle)}</span>` : ''}</div>` : ''}
                         ${(yt.last_error || (yw.stage === 'error' && yw.message)) ? `<div><span class="text-rose-400 font-bold">Lỗi gần nhất:</span> <span class="text-rose-300">${esc(yt.last_error || yw.message)}</span></div>` : ''}
                     </div>
                 `;
