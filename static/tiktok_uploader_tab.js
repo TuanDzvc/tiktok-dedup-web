@@ -3174,12 +3174,10 @@
                                 <div class="flex flex-col items-start gap-1.5">
                                     <button type="button" id="tfPvBtnChangeId" ${quickDis} class="h-7 px-2.5 rounded-lg bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] border border-blue-300/60 enabled:hover:border-white enabled:hover:brightness-125 enabled:hover:scale-105 enabled:hover:shadow-lg enabled:hover:shadow-blue-500/40 active:scale-95 disabled:opacity-45 text-[11px] font-extrabold text-white inline-flex items-center justify-center gap-1 whitespace-nowrap shadow transition-all duration-150 cursor-pointer disabled:cursor-not-allowed">✏️ <span>Đổi ID</span></button>
                                 </div>
-                                <div class="relative group">
-                                    <input type="file" id="tfPvAvatarInput" accept="image/*" class="hidden" />
-                                    <button type="button" id="tfPvAvatarBtn" ${quickDis} class="relative w-[62px] h-[62px] rounded-full overflow-hidden border-[2.5px] border-amber-300/90 hover:border-white bg-slate-800 shadow-lg flex items-center justify-center cursor-pointer disabled:cursor-default transition">
+                                <div class="relative">
+                                    <div class="relative w-[62px] h-[62px] rounded-full overflow-hidden border-[2.5px] border-amber-300/90 bg-slate-800 shadow-lg flex items-center justify-center">
                                         <span id="tfPvAvatarInner" class="w-full h-full flex items-center justify-center">${avatarInner}</span>
-                                        ${channel.has_cookie ? `<span class="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-sm transition"><i class="fa-solid fa-camera"></i></span>` : ''}
-                                    </button>
+                                    </div>
                                 </div>
                                 <div class="flex flex-col items-end gap-1.5">
                                     <button type="button" id="tfPvBtnBalance" ${quickDis} class="h-7 px-2.5 rounded-lg bg-gradient-to-br from-emerald-600 to-teal-700 border border-emerald-300/60 enabled:hover:border-white enabled:hover:brightness-125 enabled:hover:scale-105 enabled:hover:shadow-lg enabled:hover:shadow-emerald-500/35 active:scale-95 disabled:opacity-45 text-[11px] font-extrabold text-white inline-flex items-center justify-center gap-1 whitespace-nowrap shadow transition-all duration-150 cursor-pointer disabled:cursor-not-allowed">💰 <span>${esc(channel.monetize?.balance_text || stats.balance_text || (stats.balance != null ? `$${Number(stats.balance).toFixed(2)}` : 'Số dư'))}</span></button>
@@ -3256,51 +3254,6 @@
             return ov;
         };
         const btnChangeId = byId('tfPvBtnChangeId');
-        const avBtn = byId('tfPvAvatarBtn');
-        const avInp = byId('tfPvAvatarInput');
-        if (avBtn && avInp && channel.has_cookie) {
-            avBtn.onclick = () => avInp.click();
-            avInp.onchange = async () => {
-                const file = avInp.files?.[0];
-                avInp.value = '';
-                if (!file) return;
-                if (file.size > 15 * 1024 * 1024) return toast('Ảnh quá lớn (tối đa 15MB).', 'warn');
-                const innerEl = byId('tfPvAvatarInner');
-                const prevHtml = innerEl ? innerEl.innerHTML : '';
-                if (innerEl) innerEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-lg text-cyan-300"></i>';
-                avBtn.disabled = true;
-                try {
-                    const dataUrl = await new Promise((resolve, reject) => {
-                        const fr = new FileReader();
-                        fr.onload = () => resolve(String(fr.result || ''));
-                        fr.onerror = () => reject(new Error('Không đọc được file ảnh.'));
-                        fr.readAsDataURL(file);
-                    });
-                    const res = await apiCmd('utility_action', { kind: 'change_avatar', channel_id: channel.id, image_b64: dataUrl }, 60);
-                    if (res?.success) {
-                        const newB64 = String(res.avatar_b64 || '');
-                        if (newB64) {
-                            channel.avatar_b64 = newB64;
-                            channel.login_avatar_b64 = newB64;
-                            if (innerEl) innerEl.innerHTML = `<img src="data:image/jpeg;base64,${newB64}" class="w-full h-full object-cover" />`;
-                        } else if (innerEl) {
-                            innerEl.innerHTML = `<img src="${esc(dataUrl)}" class="w-full h-full object-cover" />`;
-                        }
-                        toast('✅ Đã đổi Avatar thành công (API)!', 'success');
-                        const mobGrid = byId('tfDashMobileGrid');
-                        if (mobGrid) mobGrid.dataset.tfMobSig = '';
-                        refreshState(false);
-                    } else {
-                        throw new Error(res?.error || 'Đổi Avatar thất bại.');
-                    }
-                } catch (err) {
-                    if (innerEl) innerEl.innerHTML = prevHtml;
-                    toast(err.message || 'Lỗi đổi Avatar.', 'error');
-                } finally {
-                    avBtn.disabled = false;
-                }
-            };
-        }
         if (btnChangeId) btnChangeId.onclick = () => {
             const curU = String(channel.username || '').replace(/^@+/, '');
             openSubModal(
