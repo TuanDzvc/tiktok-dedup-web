@@ -62,7 +62,10 @@
 
     function webApiUploadEnabled(snap = latestState?.snapshot) {
         if (uploadSettingEdits.has('upload_via_web_api')) return Boolean(uploadSettingEdits.get('upload_via_web_api').value);
-        return Boolean(snap?.run_settings?.upload_via_web_api);
+        if (snap?.run_settings?.upload_via_web_api === undefined) {
+            return !Boolean(snap?.run_settings?.upload_via_mobile_api);
+        }
+        return Boolean(snap.run_settings.upload_via_web_api);
     }
     function mobileApiUploadEnabled(snap = latestState?.snapshot) {
         if (webApiUploadEnabled(snap)) return false;
@@ -899,8 +902,8 @@
                                             <input type="checkbox" id="tfChkOptimizeCache" class="accent-blue-500" />
                                             <span>Tối ưu cache</span>
                                         </label>
-                                        <button type="button" id="tfSelUploadModeBtn" data-mode="browser" title="Chọn chế độ Upload" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-slate-600/70 text-[11px] font-bold text-slate-200 hover:brightness-110 transition cursor-pointer whitespace-nowrap">
-                                            <span id="tfSelUploadModeText">🖥 Upload: Trình duyệt</span>
+                                        <button type="button" id="tfSelUploadModeBtn" data-mode="web" title="Chọn chế độ Upload" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0f241f] border border-emerald-500/60 text-[11px] font-bold text-emerald-300 hover:brightness-110 transition cursor-pointer whitespace-nowrap">
+                                            <span id="tfSelUploadModeText">🌐 Upload: Web API</span>
                                             <i class="fa-solid fa-chevron-down text-[9px] opacity-80"></i>
                                         </button>
                                         <label title="Hiện trình duyệt khi login/upload" class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#161522] border border-sky-500/45 text-[11px] font-semibold text-sky-200 cursor-pointer whitespace-nowrap">
