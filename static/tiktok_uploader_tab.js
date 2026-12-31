@@ -44,6 +44,7 @@
     const ungroupedFilter = '__ungrouped__';
     let dedupGroupId = '';
     let searchQuery = '';
+    let selectedStatusFilter = 'all';
     let selectedChannelIds = new Set();
     let dashboardLogChannelId = '';
     let latestState = null;
@@ -923,6 +924,8 @@
                                         </div>
                                      </div></div>
                                 </div>
+                                <!-- Row 3: Dynamic Status & Privacy Filter Pills -->
+                                <div id="tfDashStatusFilterBar" class="hidden flex flex-wrap items-center gap-1.5 pt-0.5 select-none"></div>
                             </div>
 
                             <!-- EXACT 14-Column Dashboard Table (exact 10 rows = 32px head + 10*52px = 552px) -->
@@ -2268,9 +2271,125 @@
         return all.filter(channel => channel.group_id === groupId);
     }
 
+    const CHANNEL_STATUS_FILTERS = [
+        {
+            key: 'bkt', group: 'bkt', label: 'BKT', icon: 'fa-solid fa-dollar-sign',
+            activeCls: 'bg-emerald-500/30 border-emerald-400 text-emerald-100 shadow-sm shadow-emerald-500/20',
+            idleCls: 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60 hover:border-emerald-400/70',
+        },
+        {
+            key: 'disabled_bkt', group: 'bkt', label: 'Tắt kiếm tiền', icon: 'fa-solid fa-ban',
+            activeCls: 'bg-rose-500/30 border-rose-400 text-rose-100 shadow-sm shadow-rose-500/20',
+            idleCls: 'bg-rose-950/50 border-rose-500/40 text-rose-300 hover:bg-rose-900/60 hover:border-rose-400/70',
+        },
+        {
+            key: 'not_bkt', group: 'bkt', label: 'Chưa bật', icon: 'fa-regular fa-clock',
+            activeCls: 'bg-amber-500/30 border-amber-400 text-amber-100 shadow-sm shadow-amber-500/20',
+            idleCls: 'bg-amber-950/50 border-amber-500/40 text-amber-300 hover:bg-amber-900/60 hover:border-amber-400/70',
+        },
+        {
+            key: 'not_login', group: 'bkt', label: 'Chưa login', icon: 'fa-solid fa-right-to-bracket',
+            activeCls: 'bg-slate-500/35 border-slate-300 text-white shadow-sm',
+            idleCls: 'bg-slate-800/70 border-slate-600/70 text-slate-300 hover:bg-slate-700/80 hover:border-slate-400/70',
+        },
+        {
+            key: 'public', group: 'privacy', label: 'Công khai', icon: 'fa-solid fa-globe',
+            activeCls: 'bg-sky-500/30 border-sky-400 text-sky-100 shadow-sm shadow-sky-500/20',
+            idleCls: 'bg-sky-950/50 border-sky-500/40 text-sky-300 hover:bg-sky-900/60 hover:border-sky-400/70',
+        },
+        {
+            key: 'private', group: 'privacy', label: 'Riêng tư', icon: 'fa-solid fa-lock',
+            activeCls: 'bg-purple-500/30 border-purple-400 text-purple-100 shadow-sm shadow-purple-500/20',
+            idleCls: 'bg-purple-950/50 border-purple-500/40 text-purple-300 hover:bg-purple-900/60 hover:border-purple-400/70',
+        },
+    ];
+
+    function channelFilterTags(c) {
+        const tags = new Set();
+        const loggedIn = Boolean(c?.login_completed || c?.has_cookie);
+        const bktState = String(c?.monetize?.bkt_state || '').trim().toLowerCase();
+        const bktText = String(c?.monetize?.bkt_status || '').trim().toLowerCase();
+        const privRaw = String(c?.monetize?.privacy || c?.privacy || '').trim().toLowerCase();
+        if (!loggedIn) {
+            tags.add('not_login');
+        } else if (bktState === 'ready' || bktText.includes('bật kiếm tiền')) {
+            tags.add('bkt');
+        } else if (bktState === 'error' || bktText.includes('tắt kiếm tiền') || bktText.includes('tắt kt')) {
+            tags.add('disabled_bkt');
+        } else {
+            tags.add('not_bkt');
+        }
+        if (loggedIn) {
+            if (privRaw.includes('riêng tư') || privRaw.includes('private')) {
+                tags.add('private');
+            } else if (privRaw.includes('công khai') || privRaw.includes('public')) {
+                tags.add('public');
+            }
+        }
+        return tags;
+    }
+
+    function renderDashStatusFilterBar(snap) {
+        const bar = byId('tfDashStatusFilterBar');
+        if (!bar) return;
+        const groupChs = channelsInGroup(snap);
+        if (!groupChs.length) {
+            selectedStatusFilter = 'all';
+            bar.classList.add('hidden');
+            bar.dataset.tfSfSig = '';
+            bar.innerHTML = '';
+            return;
+        }
+        const counts = {};
+        for (const ch of groupChs) {
+            for (const tag of channelFilterTags(ch)) {
+                counts[tag] = (counts[tag] || 0) + 1;
+            }
+        }
+        if (selectedStatusFilter !== 'all' && !(counts[selectedStatusFilter] > 0)) {
+            selectedStatusFilter = 'all';
+        }
+        const bktPills = CHANNEL_STATUS_FILTERS.filter((f) => f.group === 'bkt' && counts[f.key] > 0);
+        const privPills = CHANNEL_STATUS_FILTERS.filter((f) => f.group === 'privacy' && counts[f.key] > 0);
+        const sig = `${groupChs.length}|${selectedStatusFilter}|${bktPills.concat(privPills).map((f) => `${f.key}:${counts[f.key]}`).join(',')}`;
+        if (bar.dataset.tfSfSig === sig && !bar.classList.contains('hidden')) return;
+        bar.dataset.tfSfSig = sig;
+        bar.classList.remove('hidden');
+
+        const pillBtn = (f) => {
+            const on = selectedStatusFilter === f.key;
+            return `<button type="button" data-tf-sf="${f.key}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-bold transition cursor-pointer whitespace-nowrap ${on ? f.activeCls : f.idleCls}"><i class="${f.icon} text-[9px]"></i><span>${esc(f.label)}</span><span class="opacity-80 font-mono text-[9.5px]">· ${counts[f.key]}</span></button>`;
+        };
+        const allOn = selectedStatusFilter === 'all';
+        const allBtn = `<button type="button" data-tf-sf="all" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-bold transition cursor-pointer whitespace-nowrap ${allOn ? 'bg-indigo-500/35 border-indigo-300 text-white shadow-sm' : 'bg-[#161522] border-slate-600/70 text-slate-300 hover:bg-slate-800 hover:border-slate-400'}"><span>Tất cả</span><span class="opacity-80 font-mono text-[9.5px]">· ${groupChs.length}</span></button>`;
+        const divider = (bktPills.length > 0 && privPills.length > 0) ? '<span class="h-3.5 w-px bg-slate-600/70 mx-0.5"></span>' : '';
+        bar.innerHTML = `<span class="text-[10.5px] font-bold text-slate-400 mr-0.5"><i class="fa-solid fa-filter text-[9px] mr-1"></i>Lọc:</span>${allBtn}${bktPills.map(pillBtn).join('')}${divider}${privPills.map(pillBtn).join('')}`;
+        bar.querySelectorAll('[data-tf-sf]').forEach((btn) => {
+            btn.onclick = () => {
+                const key = btn.getAttribute('data-tf-sf') || 'all';
+                selectedStatusFilter = (key === 'all' || selectedStatusFilter === key) ? 'all' : key;
+                const keepIds = new Set(getScopedChannels(latestState?.snapshot).map((c) => c.id));
+                for (const cid of Array.from(selectedChannelIds)) {
+                    if (!keepIds.has(cid)) selectedChannelIds.delete(cid);
+                }
+                renderAll();
+            };
+        });
+    }
+
     function getScopedChannels(snap) {
         const q = searchQuery.trim().toLowerCase();
-        return channelsInGroup(snap).filter((c) => {
+        const groupChs = channelsInGroup(snap);
+        let base = groupChs;
+        if (selectedStatusFilter !== 'all') {
+            const matched = groupChs.filter((c) => channelFilterTags(c).has(selectedStatusFilter));
+            if (matched.length > 0) {
+                base = matched;
+            } else {
+                selectedStatusFilter = 'all';
+            }
+        }
+        return base.filter((c) => {
             if (!q) return true;
             return (c.username || '').toLowerCase().includes(q)
                 || (c.display_name || '').toLowerCase().includes(q)
@@ -2594,6 +2713,7 @@
         }
 
         // 6 Summary Cards (calculated on scoped group just like desktop app!)
+        renderDashStatusFilterBar(snap);
         const scoped = getScopedChannels(snap);
         const withProfile = scoped.filter((c) => c.ht_profile_id || c.email).length;
         const scanned = scoped.filter((c) => c.stats?.scanned).length;
@@ -10279,14 +10399,18 @@
             return refreshState(false);
         }
         const picked = selectedChannelIds.size ? targetChannelIdsForAction(false) : [];
+        const hasStatusFilter = selectedStatusFilter !== 'all';
         const ids = picked.length
             ? picked
-            : channelsInGroup(latestState?.snapshot).map(ch => ch.id);
+            : (hasStatusFilter ? getScopedChannels(latestState?.snapshot) : channelsInGroup(latestState?.snapshot)).map(ch => ch.id);
         if (!ids.length) return toast('Nhóm hiện tại chưa có kênh nào để chạy!', 'warn');
         const groupLabel = (byId('tfDashGroupText')?.textContent || 'Tất cả').trim();
+        const activeFilterMeta = hasStatusFilter ? CHANNEL_STATUS_FILTERS.find((f) => f.key === selectedStatusFilter) : null;
         const scopeDesc = picked.length
             ? `<b class="text-amber-300">${ids.length} kênh đã chọn</b>`
-            : `toàn bộ <b class="text-amber-300">${ids.length} kênh</b> trong nhóm <b class="text-cyan-300">${esc(groupLabel)}</b>`;
+            : activeFilterMeta
+                ? `<b class="text-amber-300">${ids.length} kênh</b> (<b class="text-emerald-300">${esc(activeFilterMeta.label)}</b>) trong nhóm <b class="text-cyan-300">${esc(groupLabel)}</b>`
+                : `toàn bộ <b class="text-amber-300">${ids.length} kênh</b> trong nhóm <b class="text-cyan-300">${esc(groupLabel)}</b>`;
         showDesktopModal('max-w-[440px]', `
             <div class="rounded-2xl border border-amber-400/45 bg-[#121622] p-5 space-y-4 text-xs text-slate-200 shadow-2xl">
                 <div class="flex items-center justify-between gap-3">
@@ -10320,6 +10444,7 @@
 
     function selectUploaderGroup(groupId) {
         selectedGroupId = groupId;
+        selectedStatusFilter = 'all';
         uploaderGroupPreference('selected-group', groupStateScope(latestState), groupId);
         selectedChannelIds.clear();
         if (typeof updateAutoReloadUi === 'function') updateAutoReloadUi();
