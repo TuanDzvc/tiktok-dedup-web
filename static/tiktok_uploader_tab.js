@@ -3451,7 +3451,7 @@
                                     ${isAp ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-[9px] font-black text-slate-950">⏳ Đang khiếu nại</span>' : ''}
                                 </div>
                                 <div class="text-[11px] text-slate-200 truncate">${esc(title)}</div>
-                                <div class="text-[10px] text-slate-400 font-mono">${esc(fmtCompact(v.play_count || v.views || 0))} views · ${esc(fmtDateShort(v.create_time))}</div>
+                                <div class="text-[10px] text-white font-mono font-semibold">${esc(fmtCompact(v.play_count || v.views || 0))} views · ${esc(fmtDateShort(v.create_time))}</div>
                             </div>
                             <div class="flex flex-col gap-1 shrink-0">
                                 <button type="button" data-tf-ss-pen="${esc(vid)}" class="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 border border-transparent hover:border-white text-white text-[10px] font-extrabold cursor-pointer transition">Biên bản</button>
@@ -5125,7 +5125,7 @@
                             <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9.5px] font-extrabold text-white">${esc(lbl)}</span>
                         </div>
                         <div class="text-[11px] text-slate-300 truncate">${esc(title)}</div>
-                        <div class="text-[10px] text-slate-400 font-mono">${esc(fmtCompact(v.play_count || 0))} views · ${esc(fmtShortDate(v.create_time))}</div>
+                        <div class="text-[10px] text-white font-mono font-semibold">${esc(fmtCompact(v.play_count || 0))} views · ${esc(fmtShortDate(v.create_time))}</div>
                     </div>
                     <div class="flex flex-col gap-1 shrink-0">
                         <button type="button" data-tf-fyp-pen="${esc(vid)}" class="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 border border-transparent hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 text-white text-[10px] font-extrabold cursor-pointer transition-all duration-150">Biên bản</button>
@@ -6847,7 +6847,7 @@
                                             </div>
                                             <div class="min-w-0 flex-1">
                                                 <div class="text-[11px] font-bold text-white truncate">${esc(it.desc || `ID: ${ivid}`)}</div>
-                                                <div class="text-[10px] text-slate-400 font-mono mt-0.5">${esc(fmtMobNum(it.play_count || it.views || 0))} views · ${esc(fmtMobDate(it.create_time))}</div>
+                                                <div class="text-[10px] text-white font-mono font-semibold mt-0.5">${esc(fmtMobNum(it.play_count || it.views || 0))} views · ${esc(fmtMobDate(it.create_time))}</div>
                                             </div>
                                             <div class="flex flex-col items-end gap-0.5 shrink-0">
                                                 <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9px] font-extrabold text-white">${esc(rsn)}</span>
@@ -13515,12 +13515,19 @@
         const uname = String(ch.username || '').replace(/^@?/, '@');
         const videoUrl = v.share_url || (uname !== '@' ? `https://www.tiktok.com/${uname}/video/${vid}` : `https://www.tiktok.com/video/${vid}`);
         const reasonDetail = String(v.penalty_details || v.shadow_reason || 'Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Mã 09 · Hạn chế FYP)').replace(/\s*·?\s*Cần cookie chính chủ để xem chi tiết lý do/gi, '').trim();
+        const isMissingCrpDetail = isCrp && (
+            /chưa đọc được lý do chi tiết/i.test(reasonDetail)
+            || ((!v.crp_reason_title || /^(bị loại bkt|crp)$/i.test(String(v.crp_reason_title || '').trim()))
+                && !/bảo mật|security|nguyên tác|nguyên gốc|unoriginal|low.?quality|chất lượng thấp|cộng đồng|community|policy|vi phạm/i.test(reasonDetail))
+        );
 
         let statusBadgeHtml = isCrp
             ? `<span class="font-extrabold text-rose-400">🚨 BỊ LOẠI QUỸ BKT (${esc(v.crp_reason_title || 'CRP')})</span>`
             : `<span class="font-extrabold text-rose-400">🚨 VI PHẠM / HẠN CHẾ FYP</span>`;
         let appealStatusHtml = `<span class="font-bold text-slate-300">Chưa gửi kháng nghị</span>`;
-        let actionBtnHtml = `<button type="button" id="tfPenAppealNowBtn" class="px-6 py-2.5 rounded-xl bg-[#dc2646] hover:bg-[#e11d48] hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 border border-rose-400/60 hover:border-white text-white font-extrabold text-xs flex items-center gap-1.5 shadow transition-all duration-150 cursor-pointer"><i class="fa-solid fa-bolt text-amber-300"></i><span>Gửi kháng nghị</span></button>`;
+        let actionBtnHtml = isMissingCrpDetail
+            ? `<button type="button" disabled title="Kênh mới đăng nhập thường cần đợi ~24h để TikTok trả chi tiết lỗi trước khi gửi kháng nghị" class="px-5 py-2.5 rounded-xl bg-slate-800/90 border border-amber-500/45 text-amber-200 font-extrabold text-xs flex items-center gap-1.5 cursor-not-allowed opacity-85"><i class="fa-solid fa-clock text-amber-300"></i><span>Đợi TikTok trả chi tiết lỗi</span></button>`
+            : `<button type="button" id="tfPenAppealNowBtn" class="px-6 py-2.5 rounded-xl bg-[#dc2646] hover:bg-[#e11d48] hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 border border-rose-400/60 hover:border-white text-white font-extrabold text-xs flex items-center gap-1.5 shadow transition-all duration-150 cursor-pointer"><i class="fa-solid fa-bolt text-amber-300"></i><span>Gửi kháng nghị</span></button>`;
 
         if (apSt === 2 || apSt === 3) {
             statusBadgeHtml = `<span class="font-extrabold text-amber-400">⏳ ĐANG XÉT DUYỆT KHIẾU NẠI</span>`;
@@ -13546,18 +13553,22 @@
             { val: 'We strictly follow all TikTok Community Guidelines and Creator Rewards rules. Please restore eligibility for this video.', lbl: 'Tuân thủ nguyên tắc cộng đồng & BKT' },
         ];
         const penEvidenceImgs = [];
-        const isSecurityIssue = /bảo mật|security/i.test(`${v.crp_reason_title || ''} ${reasonDetail || ''}`);
-        const allowPenImages = !isSecurityIssue && (v.should_show_appeal_image !== false);
+        const reasonCombined = `${v.crp_reason_title || ''} ${reasonDetail || ''}`;
+        const isSecurityIssue = /bảo mật|security/i.test(reasonCombined);
+        const isOriginalityIssue = /nguyên tác|nguyên gốc|unoriginal|low.?quality|chất lượng thấp/i.test(reasonCombined);
+        const defaultPresetIdx = isSecurityIssue ? 0 : (isOriginalityIssue ? 1 : 2);
+        const defaultPresetObj = isMissingCrpDetail ? { val: '', lbl: '— Đợi TikTok trả chi tiết lỗi —' } : penCrpPresets[defaultPresetIdx];
+        const allowPenImages = !isMissingCrpDetail && !isSecurityIssue && (v.should_show_appeal_image !== false);
         const crpAppealInputHtml = (isCrp && apSt !== 1 && apSt !== 2 && apSt !== 3 && apSt !== 4) ? `
             <div class="pt-1 space-y-2">
                 <div class="space-y-1.5">
                     <div class="text-[10px] font-extrabold text-amber-300 uppercase">NỘI DUNG KHIẾU NẠI (CHỌN MẪU HOẶC TỰ SỬA):</div>
-                    <input type="hidden" id="tfPenCrpPreset" value="${esc(penCrpPresets[0].val)}" />
-                    <button type="button" id="tfPenCrpPresetBtn" class="w-full rounded-lg bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 px-3 py-2 text-[11px] text-sky-100 font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
-                        <span id="tfPenCrpPresetDisp" class="truncate">${esc(penCrpPresets[0].lbl)}</span>
-                        <i class="fa-solid fa-chevron-down text-[9.5px] text-sky-300 shrink-0"></i>
+                    <input type="hidden" id="tfPenCrpPreset" value="${esc(defaultPresetObj.val)}" />
+                    <button type="button" id="tfPenCrpPresetBtn" ${isMissingCrpDetail ? 'disabled' : ''} class="w-full rounded-lg ${isMissingCrpDetail ? 'bg-slate-800/70 border border-slate-600/60 text-slate-400 cursor-not-allowed opacity-70' : 'bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 text-sky-100 cursor-pointer'} px-3 py-2 text-[11px] font-semibold flex items-center justify-between gap-2 transition">
+                        <span id="tfPenCrpPresetDisp" class="truncate">${esc(defaultPresetObj.lbl)}</span>
+                        <i class="fa-solid fa-chevron-down text-[9.5px] ${isMissingCrpDetail ? 'text-slate-500' : 'text-sky-300'} shrink-0"></i>
                     </button>
-                    <textarea id="tfPenCrpCustom" rows="4" placeholder="Nội dung khiếu nại gửi lên TikTok..." class="w-full min-h-[88px] overflow-hidden resize-none rounded-lg bg-[#090d16] border border-slate-700 p-2.5 text-[11px] leading-relaxed text-slate-100 outline-none"></textarea>
+                    <textarea id="tfPenCrpCustom" rows="4" ${isMissingCrpDetail ? 'disabled' : ''} placeholder="${isMissingCrpDetail ? 'Chưa đọc được lý do chi tiết từ TikTok (cookie mới đăng nhập thường cần ~24h). Tạm khóa gửi kháng nghị…' : 'Nội dung khiếu nại gửi lên TikTok...'}" class="w-full min-h-[88px] overflow-hidden resize-none rounded-lg bg-[#090d16] border border-slate-700 p-2.5 text-[11px] leading-relaxed text-slate-100 outline-none ${isMissingCrpDetail ? 'cursor-not-allowed opacity-60' : ''}"></textarea>
                 </div>
                 ${allowPenImages ? `
                 <div class="rounded-xl bg-[#090d16] border border-slate-700/80 p-2.5 space-y-2">
@@ -13668,7 +13679,8 @@
         byId('tfPenCrpPresetBtn')?.addEventListener('click', (e) => {
             e.stopPropagation();
             const btn = e.currentTarget;
-            const cur = byId('tfPenCrpPreset')?.value || penCrpPresets[0].val;
+            if (btn.disabled || isMissingCrpDetail) return;
+            const cur = byId('tfPenCrpPreset')?.value || defaultPresetObj.val;
             const html = penCrpPresets.map((p, i) => `<button type="button" data-tf-pen-pk="${i}" class="tf-util-item ${cur === p.val ? 'active' : ''}"><span>${esc(p.lbl)}</span></button>`).join('');
             openCustomDropdown(btn, html, { align: 'center', minWidth: Math.round(btn.getBoundingClientRect().width), key: 'pen:preset' });
             byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-pen-pk]').forEach((opt) => {
@@ -13749,6 +13761,7 @@
         }
 
         byId('tfPenAppealNowBtn')?.addEventListener('click', async () => {
+            if (isMissingCrpDetail) return;
             const customReason = byId('tfPenCrpCustom')?.value.trim() || byId('tfPenCrpPreset')?.value || 'This video is original edited content and follows TikTok Community Guidelines. Please review again.';
             try {
                 const r = await withOverlay(penEvidenceImgs.length ? `Đang tải ${penEvidenceImgs.length} ảnh & gửi đơn kháng nghị...` : 'Đang gửi đơn kháng nghị video...', vid, () => apiCmd('post_appeal_video', {
