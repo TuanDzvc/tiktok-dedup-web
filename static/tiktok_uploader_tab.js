@@ -8098,9 +8098,9 @@
         ov.innerHTML = `
             <div id="tfMobYtDialog" class="rounded-2xl border border-cyan-400/60 bg-[#121622] shadow-2xl overflow-hidden text-xs text-slate-200 transition-[width] duration-150">
                 <div class="flex items-center justify-between gap-2 px-4 py-3 border-b border-white/10" style="background:linear-gradient(135deg,#1e1b4b,#0f172a);">
-                    <div class="min-w-0">
-                        <div class="flex items-center gap-2">
-                            <span class="text-[13px] font-black text-white whitespace-nowrap">📺 Cài đặt theo dõi YouTube</span>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span id="tfMobYtHeaderTitle" class="text-[13px] font-black text-white whitespace-nowrap">📺 Cài đặt theo dõi YouTube</span>
                             <span id="tfMobYtStPill" class="px-2 py-0.5 rounded-md border text-[10px] font-bold whitespace-nowrap ${stInit.cls}">${esc(stInit.txt)}</span>
                         </div>
                         <div class="text-[11px] font-bold text-amber-300 truncate mt-0.5">${esc(ch.display_name || ch.username)} <span class="text-sky-300 font-semibold">${esc(ch.username)}</span></div>
@@ -8170,8 +8170,13 @@
             const sample = String(uStr || '').trim() || 'https://www.youtube.com/@channel';
             const textPx = ctx ? Math.ceil(ctx.measureText(sample).width) : sample.length * 6.6;
             const maxW = Math.max(340, window.innerWidth - 32);
+            const hdrTitleEl = byId('tfMobYtHeaderTitle');
+            const hdrPillEl = byId('tfMobYtStPill');
+            const hdrContentW = (hdrTitleEl?.scrollWidth || 190) + (hdrPillEl?.scrollWidth || 96);
+            // 32px modal px-4 padding + 28px close btn + 24px gaps + 8px breathing room
+            const headerMinW = Math.max(380, hdrContentW + 92);
             // 32px modal padding + 22px input padding/border + 6px gap + 32px YT btn + 10px margin = 102px
-            const targetW = Math.max(335, Math.min(maxW, textPx + 102));
+            const targetW = Math.min(maxW, Math.max(headerMinW, textPx + 102));
             dlg.style.width = `${targetW}px`;
         };
         let titleSyncTimer = null;
@@ -8203,6 +8208,7 @@
             if (stPill) {
                 stPill.textContent = st.txt;
                 stPill.className = `px-2 py-0.5 rounded-md border text-[10px] font-bold whitespace-nowrap ${st.cls}`;
+                fitModalWidth(byId('tfMobYtUrlInp')?.value || effectiveUrl);
             }
             if (startBtn) {
                 startBtn.classList.toggle('tf-yt-live-btn', isRun);
