@@ -11092,9 +11092,18 @@
             }
         }
         const cpJobBusy = Boolean(activeCpJob && (activeCpJob.status === 'scanning' || activeCpJob.status === 'running'));
+        const allChannelLoaded = !cpState.loading && !cpState.hasMore && !(cpState.refillItems || []).length && cpState.items.length > 0;
         document.querySelectorAll('[data-tf-cp-full]').forEach((btn) => {
-            btn.disabled = cpJobBusy;
-            btn.classList.toggle('opacity-45', cpJobBusy);
+            const code = Number(btn.getAttribute('data-tf-cp-full'));
+            const alreadyAllVis = allChannelLoaded
+                && (code === 1 || code === 2 || code === 3)
+                && cpState.items.every((x) => Number(x.visibility) === code);
+            const isDisabled = cpJobBusy || alreadyAllVis;
+            btn.disabled = isDisabled;
+            btn.classList.toggle('opacity-40', isDisabled);
+            btn.classList.toggle('cursor-not-allowed', isDisabled);
+            btn.classList.remove('opacity-45');
+            btn.title = alreadyAllVis ? 'Toàn bộ video trên kênh đang ở trạng thái này' : '';
         });
         const floatBar = byId('tfGlobalFullJobBar');
         if (floatBar) {
@@ -11286,6 +11295,16 @@
             byId('tfCpBatchPubLbl').textContent = `Công khai ${n} video`;
             byId('tfCpBatchDelLbl').textContent = `Xóa ${n} video`;
         }
+        const selectedItems = (cpState.items || []).filter((v) => cpState.selected.has(String(v.aweme_id)));
+        document.querySelectorAll('[data-tf-cp-batch^="vis:"]').forEach((btn) => {
+            const vis = Number((btn.getAttribute('data-tf-cp-batch') || '').split(':')[1]);
+            const alreadyAll = selectedItems.length > 0 && selectedItems.every((v) => Number(v.visibility) === vis);
+            const locked = alreadyAll || Boolean(cpState.mutation);
+            btn.disabled = locked;
+            btn.classList.toggle('opacity-40', locked);
+            btn.classList.toggle('cursor-not-allowed', locked);
+            btn.title = alreadyAll ? 'Tất cả video đã chọn đang ở trạng thái này' : '';
+        });
     }
 
     function cpFilteredItems() {
@@ -11671,9 +11690,9 @@
                                     <i class="fa-solid fa-chevron-down text-[8px] opacity-70"></i>
                                 </button>
                                 <div data-tf-cp-vismenu="${esc(v.aweme_id)}" class="hidden absolute left-0 right-0 mt-1 w-full bg-[#080d1a] border border-slate-700/90 rounded-lg shadow-2xl p-1 z-30 space-y-0.5 text-center">
-                                    <button type="button" data-tf-cp-setvis="${esc(v.aweme_id)}" data-vis="1" class="w-full text-center px-1 py-1 rounded text-[10px] font-bold text-emerald-300 hover:bg-emerald-950/80 flex items-center justify-center gap-1 transition"><i class="fa-solid fa-earth-americas text-[9px]"></i> <span>Công khai</span></button>
-                                    <button type="button" data-tf-cp-setvis="${esc(v.aweme_id)}" data-vis="2" class="w-full text-center px-1 py-1 rounded text-[10px] font-bold text-rose-300 hover:bg-rose-950/80 flex items-center justify-center gap-1 transition"><i class="fa-solid fa-lock text-[9px]"></i> <span>Riêng tư</span></button>
-                                    <button type="button" data-tf-cp-setvis="${esc(v.aweme_id)}" data-vis="3" class="w-full text-center px-1 py-1 rounded text-[10px] font-bold text-amber-300 hover:bg-amber-950/80 flex items-center justify-center gap-1 transition"><i class="fa-solid fa-user-group text-[9px]"></i> <span>Bạn bè</span></button>
+                                    <button type="button" data-tf-cp-setvis="${esc(v.aweme_id)}" data-vis="1"${Number(v.visibility) === 1 ? ' disabled title="Video đang ở trạng thái này"' : ''} class="w-full text-center px-1 py-1 rounded text-[10px] font-bold text-emerald-300 ${Number(v.visibility) === 1 ? 'opacity-40 cursor-not-allowed' : 'hover:bg-emerald-950/80'} flex items-center justify-center gap-1 transition"><i class="fa-solid fa-earth-americas text-[9px]"></i> <span>Công khai</span></button>
+                                    <button type="button" data-tf-cp-setvis="${esc(v.aweme_id)}" data-vis="2"${Number(v.visibility) === 2 ? ' disabled title="Video đang ở trạng thái này"' : ''} class="w-full text-center px-1 py-1 rounded text-[10px] font-bold text-rose-300 ${Number(v.visibility) === 2 ? 'opacity-40 cursor-not-allowed' : 'hover:bg-rose-950/80'} flex items-center justify-center gap-1 transition"><i class="fa-solid fa-lock text-[9px]"></i> <span>Riêng tư</span></button>
+                                    <button type="button" data-tf-cp-setvis="${esc(v.aweme_id)}" data-vis="3"${Number(v.visibility) === 3 ? ' disabled title="Video đang ở trạng thái này"' : ''} class="w-full text-center px-1 py-1 rounded text-[10px] font-bold text-amber-300 ${Number(v.visibility) === 3 ? 'opacity-40 cursor-not-allowed' : 'hover:bg-amber-950/80'} flex items-center justify-center gap-1 transition"><i class="fa-solid fa-user-group text-[9px]"></i> <span>Bạn bè</span></button>
                                 </div>
                             </div>
                             <button type="button" data-tf-cp-del="${esc(v.aweme_id)}" class="w-full text-[10px] font-bold py-1 px-1 rounded bg-red-800 hover:bg-red-700 text-white border border-red-600 flex items-center justify-center gap-1 transition active:scale-95 shadow-sm" title="Xóa video khỏi kênh">
@@ -11730,6 +11749,7 @@
         tbody.querySelectorAll('[data-tf-cp-setvis]').forEach((opt) => {
             opt.onclick = async (e) => {
                 e.stopPropagation();
+                if (opt.disabled) return;
                 const vid = opt.getAttribute('data-tf-cp-setvis');
                 const vis = Number(opt.getAttribute('data-vis'));
                 tbody.querySelectorAll('[data-tf-cp-vismenu]').forEach((m) => m.classList.add('hidden'));
@@ -13521,6 +13541,7 @@
     // Batch Action Bar (selected videos)
     document.querySelectorAll('[data-tf-cp-batch]').forEach((b) => {
         b.onclick = async () => {
+            if (b.disabled) return;
             const ids = Array.from(cpState.selected, String);
             if (!ids.length) return toast('Hãy tích chọn ít nhất 1 video trước.', 'warn');
             const act = b.getAttribute('data-tf-cp-batch');
@@ -13532,7 +13553,13 @@
                 if (!confirm(`⚠️ XOÁ VĨNH VIỄN ${ids.length} video đã chọn (KHÔNG thể khôi phục)?`)) return;
                 await runCheckPostRowAction(ids, undefined, 'permanent');
             } else if (act.startsWith('vis:')) {
-                await runCheckPostRowAction(ids, Number(act.split(':')[1]));
+                const vis = Number(act.split(':')[1]);
+                const targetIds = ids.filter((id) => {
+                    const it = (cpState.items || []).find((x) => String(x.aweme_id) === id);
+                    return !it || Number(it.visibility) !== vis;
+                });
+                if (!targetIds.length) return;
+                await runCheckPostRowAction(targetIds, vis);
             }
         };
     });
