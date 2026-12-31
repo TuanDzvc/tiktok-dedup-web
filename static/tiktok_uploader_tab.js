@@ -5725,7 +5725,7 @@
                             </div>
                             <!-- Ô mô tả & #Hashtag realtime -->
                             <div class="rounded-lg bg-[#0a0f1f] border ${ph === 'caption' ? 'border-cyan-400 ring-1 ring-cyan-400/50' : 'border-slate-700/80'} p-1.5 shrink-0">
-                                <div class="text-[8px] font-bold text-slate-400 mb-0.5 flex items-center justify-between">
+                                <div class="text-[8px] font-bold text-white mb-0.5 flex items-center justify-between">
                                     <span>Mô tả &amp; #Hashtag</span>
                                     ${ph === 'caption' ? '<span class="text-cyan-300 animate-pulse">đang gõ…</span>' : ''}
                                 </div>
