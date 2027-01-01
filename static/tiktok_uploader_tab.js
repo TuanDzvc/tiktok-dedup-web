@@ -4984,15 +4984,15 @@
         const mcBktFirst = mcBktText.split('\n')[0].trim();
         let bktPillHtml = '';
         if (mcBktState === 'ready') {
-            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-emerald-500 to-green-600 border border-emerald-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm">${esc(mcBktFirst || 'Bật kiếm tiền')}</span>`;
+            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-emerald-500 to-green-600 border border-emerald-300/70 text-white text-[9.5px] font-bold tracking-[0.01em] leading-none shadow-sm">${esc(mcBktFirst || 'Bật kiếm tiền')}</span>`;
         } else if (mcBktState === 'ready_to_apply') {
-            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-teal-500 to-cyan-600 border border-teal-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm">${esc(mcBktFirst || 'Đủ ĐK BKT')}</span>`;
+            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-teal-500 to-cyan-600 border border-teal-300/70 text-white text-[9.5px] font-bold tracking-[0.01em] leading-none shadow-sm">${esc(mcBktFirst || 'Đủ ĐK BKT')}</span>`;
         } else if (mcBktState === 'apply_pending') {
-            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 border border-sky-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm">${esc(mcBktFirst || 'Chờ duyệt BKT')}</span>`;
+            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 border border-sky-300/70 text-white text-[9.5px] font-bold tracking-[0.01em] leading-none shadow-sm">${esc(mcBktFirst || 'Chờ duyệt BKT')}</span>`;
         } else if (mcBktState === 'error') {
-            bktPillHtml = `<button type="button" id="tfPvDisqBktBtn" title="Xem chi tiết lỗi &amp; Kháng tài khoản BKT" class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-125 hover:scale-105 hover:border-white active:scale-95 border border-rose-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm cursor-pointer transition-all duration-150">${esc(mcBktFirst || 'Tắt kiếm tiền')}</button>`;
+            bktPillHtml = `<button type="button" id="tfPvDisqBktBtn" title="Xem chi tiết lỗi &amp; Kháng tài khoản BKT" class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-125 hover:scale-105 hover:border-white active:scale-95 border border-rose-300/70 text-white text-[9.5px] font-bold tracking-[0.01em] leading-none shadow-sm cursor-pointer transition-all duration-150">${esc(mcBktFirst || 'Tắt kiếm tiền')}</button>`;
         } else {
-            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm">${esc(mcBktFirst || 'Chưa bật kiếm tiền')}</span>`;
+            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 text-white text-[9.5px] font-bold tracking-[0.01em] leading-none shadow-sm">${esc(mcBktFirst || 'Chưa bật kiếm tiền')}</span>`;
         }
 
         byId('tfModalProfileVideos')?.remove();
@@ -6521,15 +6521,15 @@
                     const rLbl = isLoggingInCard
                         ? 'Đang đăng nhập'
                         : ({ uploading: 'Đang upload', queued: 'Chờ upload', rendering: 'Đang render', queued_render: 'Chờ render', stopping: 'Đang dừng' }[st] || 'Đang chạy');
-                    bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-cyan-600/90 border border-cyan-300/70 text-white text-[8px] font-extrabold leading-none">${rLbl}</span>`;
+                    bktBadge = `<span class="inline-flex items-center px-1.5 py-[2px] rounded-full bg-cyan-600/90 border border-cyan-300/70 text-white text-[8.5px] font-bold tracking-[0.01em] leading-none">${rLbl}</span>`;
                 } else if (mcBktState === 'ready') {
-                    bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-emerald-500 to-green-600 border border-emerald-300/60 text-white text-[8px] font-extrabold leading-none">${esc(mcBktText || 'Bật kiếm tiền')}</span>`;
+                    bktBadge = `<span class="inline-flex items-center px-1.5 py-[2px] rounded-full bg-gradient-to-r from-emerald-500 to-green-600 border border-emerald-300/60 text-white text-[8.5px] font-bold tracking-[0.01em] leading-none">${esc(mcBktText || 'Bật kiếm tiền')}</span>`;
                 } else if (mcBktState === 'error') {
-                    bktBadge = `<button type="button" data-tf-mob-disq-bkt="${esc(ch.id)}" title="Xem chi tiết lỗi &amp; Kháng tài khoản BKT" class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-125 hover:scale-105 hover:border-white active:scale-95 border border-rose-300/60 text-white text-[8px] font-extrabold leading-none cursor-pointer transition-all duration-150">${esc(mcBktText || 'Tắt KT')}</button>`;
+                    bktBadge = `<button type="button" data-tf-mob-disq-bkt="${esc(ch.id)}" title="Xem chi tiết lỗi &amp; Kháng tài khoản BKT" class="inline-flex items-center px-1.5 py-[2px] rounded-full bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-125 hover:scale-105 hover:border-white active:scale-95 border border-rose-300/60 text-white text-[8.5px] font-bold tracking-[0.01em] leading-none cursor-pointer transition-all duration-150">${esc(mcBktText || 'Tắt KT')}</button>`;
                 } else if (ch.login_completed || ch.has_cookie) {
-                    bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/60 text-white text-[8px] font-extrabold leading-none">${esc(mcBktText || 'Chưa BKT')}</span>`;
+                    bktBadge = `<span class="inline-flex items-center px-1.5 py-[2px] rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/60 text-white text-[8.5px] font-bold tracking-[0.01em] leading-none">${esc(mcBktText || 'Chưa BKT')}</span>`;
                 } else {
-                    bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-slate-700 border border-slate-500 text-amber-200 text-[8px] font-extrabold leading-none">Chưa login</span>`;
+                    bktBadge = `<span class="inline-flex items-center px-1.5 py-[2px] rounded-full bg-slate-700 border border-slate-500 text-amber-200 text-[8.5px] font-bold tracking-[0.01em] leading-none">Chưa login</span>`;
                 }
 
                 const feItemsCard = (pvFullCache.get(ch.id)?.items?.length ? pvFullCache.get(ch.id)?.items : pvMiniCache.get(ch.id)?.items) || [];
