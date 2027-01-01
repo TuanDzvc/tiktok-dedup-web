@@ -6351,10 +6351,17 @@
                 const curRtDone = Number(rt.uploaded_count || 0);
                 const prevRtDone = prevRtDoneMap.has(ch.id) ? prevRtDoneMap.get(ch.id) : curRtDone;
                 const videoJustDone = (curUpCnt > prevUpCnt) || (curRtDone > prevRtDone);
-                const justFinishedUpload = Boolean(ch.has_cookie) && ((prevUpMap.get(ch.id) && !isNowUp) || videoJustDone);
+                const wasUpBefore = Boolean(prevUpMap.get(ch.id));
+                const uploadJustErrored = wasUpBefore && !isNowUp && rt.status === 'error';
+                const uploadJustStopped = wasUpBefore && !isNowUp && rt.status === 'stopped';
+                const justFinishedUpload = Boolean(ch.has_cookie) && (videoJustDone || (wasUpBefore && !isNowUp && !uploadJustErrored && !uploadJustStopped));
                 prevUpMap.set(ch.id, isNowUp);
                 prevUpCntMap.set(ch.id, curUpCnt);
                 prevRtDoneMap.set(ch.id, curRtDone);
+                if (uploadJustErrored) {
+                    const errMsgShow = String(rt.message || 'Upload thất bại').trim();
+                    toast(`❌ ${ch.username || ch.id}: ${errMsgShow}`, 'error');
+                }
                 // Trước / ngay lúc chuẩn bị bấm Đăng (98%+ hoặc "Đã bấm Đăng"): kích hoạt quét tải lại ngầm ngay lập tức (không bỏ blur!)
                 const rtTextNow = `${rt.stage || ''} ${rt.message || ''}`;
                 if (Boolean(ch.has_cookie) && isNowUp && !justFinishedUpload && (Number(rt.progress || 0) >= 98 || /đã bấm đăng|bấm đăng|100%/i.test(rtTextNow))) {
