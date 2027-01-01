@@ -1669,6 +1669,7 @@ def _export_sync_snapshot_unlocked() -> Dict[str, Any]:
                 _save_check_history_unlocked(hmap, schedule_sync=False)
     with _CHANNEL_GROUPS_LOCK:
         cg_state = _load_channel_groups_unlocked()
+    from outlook_client_worker import export_local_mail_vaults
     snap: Dict[str, Any] = {
         "users": users,
         "blocked_devices": bmap,
@@ -1678,6 +1679,7 @@ def _export_sync_snapshot_unlocked() -> Dict[str, Any]:
         "free_quota": qmap,
         "channel_groups": cg_state,
         "editor_auth_users": editor_auth_store.export_users_for_sync(),
+        "mail_vaults": export_local_mail_vaults(MAIL_VAULTS_DIR),
         "sync_meta": meta,
         "exported_at": int(time.time()),
     }
@@ -1974,6 +1976,13 @@ def _merge_sync_state_unlocked(remote: Dict[str, Any]) -> Dict[str, Any]:
         r_editor_auth = remote.get("editor_auth_users")
         if isinstance(r_editor_auth, dict) and editor_auth_store.merge_users_from_sync(r_editor_auth):
             any_changed = True
+        r_mail_vaults = remote.get("mail_vaults")
+        if isinstance(r_mail_vaults, dict) and r_mail_vaults:
+            from outlook_client_worker import merge_remote_mail_vaults
+            updated_mail_vaults = merge_remote_mail_vaults(MAIL_VAULTS_DIR, r_mail_vaults)
+            if updated_mail_vaults:
+                _apply_synced_mail_vaults_to_memory(updated_mail_vaults)
+                any_changed = True
     finally:
         _APPLYING_REMOTE_SYNC = False
 
@@ -2428,19 +2437,50 @@ app.add_middleware(
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+MAIL_VAULTS_DIR = BASE_DIR / "mail_vaults"
+try:
+    MAIL_VAULTS_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    pass
 _MAIL_CLIENT_INIT_LOCK = threading.Lock()
 _MAIL_CLIENT_SERVICES = {}
 _MAIL_READONLY_FALLBACK = None
+
+
+def _build_mail_vault_store(vault_id=None):
+    from outlook_client_worker import MailCloudStore, MailLocalVaultStore
+    is_owner = vault_id in (None, "", _OWNER_MAIL_VAULT)
+    sb_cfg = _get_supabase_sync_config()
+    if sb_cfg.get("configured"):
+        return MailCloudStore(sb_cfg, SUPABASE_SYNC_BUCKET, None if is_owner else vault_id)
+    return MailLocalVaultStore(
+        MAIL_VAULTS_DIR,
+        None if is_owner else vault_id,
+        on_saved=lambda _vk, _st: _schedule_peer_sync_push(delay_sec=1.5),
+    )
+
+
+def _apply_synced_mail_vaults_to_memory(updated_vaults) -> None:
+    global _MAIL_READONLY_FALLBACK
+    with _MAIL_CLIENT_INIT_LOCK:
+        _MAIL_READONLY_FALLBACK = None
+        for vault_key, new_state in updated_vaults:
+            svc = _MAIL_CLIENT_SERVICES.get(vault_key)
+            if svc is None:
+                continue
+            with svc._lock:
+                svc._state = copy.deepcopy(new_state)
+                cw = getattr(svc, "_client_worker", None)
+                if cw is not None:
+                    cw.refresh_status()
 
 
 def _mail_readonly_snapshot(folder=''):
     global _MAIL_READONLY_FALLBACK
     with _MAIL_CLIENT_INIT_LOCK:
         if _MAIL_READONLY_FALLBACK is None:
-            from outlook_client_worker import MailCloudStore
             from mail_readonly_snapshot import MailReadonlySnapshot
-            store = MailCloudStore(_get_supabase_sync_config(), SUPABASE_SYNC_BUCKET)
-            _MAIL_READONLY_FALLBACK = MailReadonlySnapshot(store.load)
+            _MAIL_READONLY_FALLBACK = MailReadonlySnapshot(lambda: _build_mail_vault_store(None).load())
     return _MAIL_READONLY_FALLBACK.snapshot(folder)
 
 
@@ -2449,9 +2489,9 @@ def _prepare_client_mail_service(vault_id):
         service = _MAIL_CLIENT_SERVICES.get(vault_id)
         if service is None:
             from outlook_web_store import OUTLOOK_WEB_SERVICE, OutlookWebService
-            from outlook_client_worker import MailCloudStore, ClientMailWorker
+            from outlook_client_worker import ClientMailWorker
             is_owner = vault_id == _OWNER_MAIL_VAULT
-            store = MailCloudStore(_get_supabase_sync_config(), SUPABASE_SYNC_BUCKET, None if is_owner else vault_id)
+            store = _build_mail_vault_store(vault_id)
             restored = store.load()
             if is_owner:
                 service = OUTLOOK_WEB_SERVICE

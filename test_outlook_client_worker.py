@@ -539,5 +539,127 @@ class ClientWorkerTests(unittest.TestCase):
         self.assertEqual(row['oauth2_token'], 'M.C500_COMBO_REFRESH_TOKEN_OK')
         self.assertEqual(row['status'], 'OK')
 
+    def test_local_vault_store_works_without_supabase_and_isolates_vaults(self):
+        import server
+        import tempfile
+        from pathlib import Path
+        from fastapi.testclient import TestClient
+        from outlook_web_store import OutlookWebService
+
+        users = {
+            'owner': {'username': 'tuandzvcc', 'role': 'admin'},
+            'alice': {'username': 'alice', 'mail_access': True, 'mail_vault_id': 'c' * 32},
+            'bob': {'username': 'bob', 'mail_access': True, 'mail_vault_id': 'd' * 32},
+        }
+
+        def authenticate(req):
+            return users.get(req.headers.get('authorization', '').removeprefix('Bearer '))
+
+        def headers(user):
+            return {'Authorization': f'Bearer {user}'}
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            vault_dir = Path(tmpdir)
+            owner_service = OutlookWebService(store_path=None)
+            with patch.object(server, '_is_cloud_runtime', return_value=True), \
+                 patch.object(server, '_extract_vip_user', side_effect=authenticate), \
+                 patch.object(server, '_load_vip_users_unlocked', return_value=users), \
+                 patch.object(server, '_get_supabase_sync_config', return_value={'configured': False, 'url': '', 'key': ''}), \
+                 patch.object(server, 'MAIL_VAULTS_DIR', vault_dir), \
+                 patch.object(server, '_MAIL_CLIENT_SERVICES', {}), \
+                 patch.object(server, '_schedule_peer_sync_push'), \
+                 patch('outlook_web_store.OUTLOOK_WEB_SERVICE', owner_service):
+                client = TestClient(server.app)
+                base = '/api/outlook-oauth/'
+                self.assertEqual(client.get(base + 'state', headers=headers('owner')).status_code, 200)
+                self.assertEqual(client.post(base + 'rows', headers=headers('owner'), json={
+                    'action': 'import', 'raw_text': 'ownerlocal@example.com|fixture-pass'}).status_code, 200)
+                self.assertEqual(client.post(base + 'folder', headers=headers('alice'), json={
+                    'action': 'add', 'name': 'AliceLocal'}).status_code, 200)
+                self.assertEqual(client.post(base + 'rows', headers=headers('alice'), json={
+                    'action': 'import', 'raw_text': 'alicelocal@example.com|fixture-pass'}).status_code, 200)
+                self.assertEqual(client.post(base + 'worker/download', headers=headers('alice')).status_code, 200)
+                self.assertTrue((vault_dir / 'outlook_client_worker_v1.json').is_file())
+                self.assertTrue((vault_dir / f"outlook_client_worker_{'c' * 32}_v1.json").is_file())
+
+                # Bob cannot see Alice's or Owner's data.
+                bob_st = client.get(base + 'state', headers=headers('bob')).json()
+                self.assertEqual((bob_st['folders'], bob_st['rows'], bob_st['workers']), (['Default'], [], []))
+
+                # Clear in-memory cache and confirm persistence across restart.
+                server._MAIL_CLIENT_SERVICES.clear()
+                owner_restored = OutlookWebService(store_path=None)
+                with patch('outlook_web_store.OUTLOOK_WEB_SERVICE', owner_restored):
+                    o_st = client.get(base + 'state', headers=headers('owner')).json()
+                    self.assertEqual(o_st['rows'][0]['email'], 'ownerlocal@example.com')
+                    a_st = client.get(base + 'state', headers=headers('alice')).json()
+                    self.assertEqual(a_st['current_folder'], 'AliceLocal')
+                    self.assertEqual(a_st['rows'][0]['email'], 'alicelocal@example.com')
+
+    def test_mail_vault_export_merge_cold_boot_and_dropped_backup(self):
+        import os
+        import server
+        import tempfile
+        from pathlib import Path
+        from outlook_client_worker import (
+            export_local_mail_vaults,
+            merge_remote_mail_vaults,
+        )
+        from outlook_web_store import OutlookWebService
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            vdir = Path(tmpdir)
+            owner_file = vdir / 'outlook_client_worker_v1.json'
+            # Simulate a dropped Supabase backup without _vault_updated_at.
+            dropped = {
+                'current_folder': 'Default',
+                'settings': {},
+                'folders': {'Default': [{'row_id': 'r1', 'email': 'backup@example.com'}]},
+            }
+            owner_file.write_text(json.dumps(dropped), encoding='utf-8')
+            old_ts = 1798700000.0
+            os.utime(owner_file, (old_ts, old_ts))
+
+            exported = export_local_mail_vaults(vdir)
+            self.assertIn('owner', exported)
+            self.assertEqual(exported['owner']['_vault_updated_at'], old_ts)
+
+            # Empty cold-boot remote with ts=0 must NOT overwrite populated local vault.
+            empty_remote = {
+                'owner': {
+                    'current_folder': 'Default',
+                    'settings': {},
+                    'folders': {'Default': []},
+                    '_vault_updated_at': 0,
+                }
+            }
+            self.assertEqual(merge_remote_mail_vaults(vdir, empty_remote), [])
+            self.assertEqual(
+                json.loads(owner_file.read_text(encoding='utf-8'))['folders']['Default'][0]['email'],
+                'backup@example.com',
+            )
+
+            # Newer remote overwrites local and hot-updates in-memory service.
+            svc = OutlookWebService(store_path=None, initial_state=dropped)
+            newer_ts = old_ts + 500.0
+            newer_remote = {
+                'owner': {
+                    'current_folder': 'Default',
+                    'settings': {},
+                    'folders': {'Default': [{'row_id': 'r2', 'email': 'newer@example.com'}]},
+                    '_vault_updated_at': newer_ts,
+                }
+            }
+            with patch.object(server, '_MAIL_CLIENT_SERVICES', {'owner': svc}):
+                updated = merge_remote_mail_vaults(vdir, newer_remote)
+                self.assertEqual(len(updated), 1)
+                server._apply_synced_mail_vaults_to_memory(updated)
+            self.assertEqual(svc._state['folders']['Default'][0]['email'], 'newer@example.com')
+            saved = json.loads(owner_file.read_text(encoding='utf-8'))
+            self.assertEqual(saved['_vault_updated_at'], newer_ts)
+
+            # Re-applying the same timestamp does not trigger another write/change.
+            self.assertEqual(merge_remote_mail_vaults(vdir, newer_remote), [])
+
 
 if __name__ == '__main__': unittest.main()

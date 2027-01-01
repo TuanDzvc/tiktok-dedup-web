@@ -9,6 +9,7 @@ from mail_worker_messages import localize_mail_message
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import time
@@ -94,6 +95,157 @@ class MailCloudStore(CloudStore):
             return data
         except (requests.RequestException, ValueError):
             raise MonitorError('Không đọc được kho Mail trên cloud; chưa cho ghi đè dữ liệu.') from None
+
+
+_MAIL_VAULT_FILE_RE = re.compile(r'^outlook_client_worker_(?:([a-f0-9]{32})_)?v1\.json$')
+
+
+def mail_vault_filename(vault_id=None) -> str:
+    if vault_id in (None, '', 'owner'):
+        return 'outlook_client_worker_v1.json'
+    return f'outlook_client_worker_{vault_id}_v1.json'
+
+
+def mail_vault_has_content(state) -> bool:
+    if not isinstance(state, dict):
+        return False
+    folders = state.get('folders')
+    if isinstance(folders, dict):
+        if len(folders) > 1:
+            return True
+        for name, rows in folders.items():
+            if name != 'Default':
+                return True
+            if isinstance(rows, list) and len(rows) > 0:
+                return True
+    if state.get('client_workers'):
+        return True
+    settings = state.get('settings')
+    if isinstance(settings, dict) and str(settings.get('proxies_text') or '').strip():
+        return True
+    return False
+
+
+def mail_vault_updated_at(state, fallback_mtime: float = 0.0) -> float:
+    if isinstance(state, dict):
+        try:
+            explicit = float(state.get('_vault_updated_at') or 0)
+        except (TypeError, ValueError):
+            explicit = 0.0
+        if explicit > 0:
+            return explicit
+    if mail_vault_has_content(state) and fallback_mtime > 0:
+        return float(fallback_mtime)
+    return 0.0
+
+
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + '.tmp')
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+    os.replace(tmp, path)
+
+
+class MailLocalVaultStore:
+    """Self-hosted per-vault JSON store backed by PC <-> Railway peer sync."""
+
+    def __init__(self, vault_dir: Path, vault_id=None, on_saved=None):
+        self.vault_dir = Path(vault_dir)
+        self.vault_id = None if vault_id in (None, '', 'owner') else str(vault_id)
+        self.filename = mail_vault_filename(self.vault_id)
+        self.path = self.vault_dir / self.filename
+        self.on_saved = on_saved
+
+    def load(self):
+        if not self.path.is_file():
+            return None
+        try:
+            data = json.loads(self.path.read_text(encoding='utf-8'))
+            if not isinstance(data, dict) or not isinstance(data.get('folders'), dict):
+                raise ValueError('invalid folders')
+        except (OSError, ValueError):
+            raise MonitorError('File kho Mail cục bộ bị hỏng định dạng; chặn ghi đè để bảo toàn dữ liệu.') from None
+        if not data.get('_vault_updated_at') and mail_vault_has_content(data):
+            try:
+                data['_vault_updated_at'] = float(self.path.stat().st_mtime)
+            except OSError:
+                pass
+        return data
+
+    def save(self, data):
+        payload = dict(data or {})
+        payload['_vault_updated_at'] = time.time()
+        try:
+            _write_json_atomic(self.path, payload)
+        except OSError:
+            raise MonitorError('Chưa lưu được kho Mail cục bộ; hệ thống sẽ thử lại.') from None
+        if callable(self.on_saved):
+            self.on_saved(self.vault_id or 'owner', payload)
+
+
+def export_local_mail_vaults(vault_dir: Path) -> dict[str, dict]:
+    root = Path(vault_dir)
+    if not root.is_dir():
+        return {}
+    result: dict[str, dict] = {}
+    for entry in sorted(root.iterdir()):
+        if not entry.is_file():
+            continue
+        match = _MAIL_VAULT_FILE_RE.fullmatch(entry.name)
+        if match is None:
+            continue
+        try:
+            data = json.loads(entry.read_text(encoding='utf-8'))
+            if not isinstance(data, dict) or not isinstance(data.get('folders'), dict):
+                continue
+            ts = mail_vault_updated_at(data, entry.stat().st_mtime)
+        except (OSError, ValueError):
+            continue
+        if ts <= 0 and not mail_vault_has_content(data):
+            continue
+        vault_key = match.group(1) or 'owner'
+        result[vault_key] = {**data, '_vault_updated_at': ts}
+    return result
+
+
+def merge_remote_mail_vaults(vault_dir: Path, remote_vaults: dict) -> list[tuple[str, dict]]:
+    root = Path(vault_dir)
+    updated: list[tuple[str, dict]] = []
+    if not isinstance(remote_vaults, dict):
+        return updated
+    for raw_key, remote_state in remote_vaults.items():
+        key = str(raw_key or '').strip()
+        if key != 'owner' and not re.fullmatch(r'[a-f0-9]{32}', key):
+            continue
+        if not isinstance(remote_state, dict) or not isinstance(remote_state.get('folders'), dict):
+            continue
+        target = root / mail_vault_filename(None if key == 'owner' else key)
+        local_data = None
+        local_ts = 0.0
+        if target.is_file():
+            try:
+                parsed = json.loads(target.read_text(encoding='utf-8'))
+                if isinstance(parsed, dict) and isinstance(parsed.get('folders'), dict):
+                    local_data = parsed
+                    local_ts = mail_vault_updated_at(parsed, target.stat().st_mtime)
+            except (OSError, ValueError):
+                local_data = None
+                local_ts = 0.0
+        remote_ts = mail_vault_updated_at(remote_state, 0.0)
+        if (
+            local_data is not None
+            and mail_vault_has_content(local_data)
+            and not mail_vault_has_content(remote_state)
+            and remote_ts <= local_ts
+        ):
+            continue
+        if local_data is None and not mail_vault_has_content(remote_state) and remote_ts <= 0:
+            continue
+        if local_data is None or remote_ts > local_ts:
+            merged = {**remote_state, '_vault_updated_at': remote_ts if remote_ts > 0 else time.time()}
+            _write_json_atomic(target, merged)
+            updated.append((key, merged))
+    return updated
 
 
 class MailWorkerOffline(ValueError):

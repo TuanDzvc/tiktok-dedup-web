@@ -5040,7 +5040,7 @@
                                 <div class="text-[10px] text-slate-300 font-semibold mt-0.5">Follower</div>
                             </div>
                             <div class="px-1" title="Tổng thu nhập Creator Rewards trong 30 ngày gần nhất">
-                                <div id="tfPvIncome30d" class="text-[14px] font-black text-amber-300 font-mono leading-tight">${(() => { const v30 = stats.income_30d_usd ?? window._tfIncome30dMap?.get(channel.id); if (v30 != null) return `$${Number(v30).toFixed(2)}`; const sum30 = (pState.items || []).reduce((acc, it) => acc + (Number(it.revenue_num || 0) > 0 && !it.is_crp_punished ? Number(it.revenue_num || 0) : 0), 0); return sum30 > 0 ? `$${sum30.toFixed(2)}` : '—'; })()}</div>
+                                <div id="tfPvIncome30d" class="text-[14px] font-black text-amber-300 font-mono leading-tight">${(() => { const v30 = stats.income_30d_usd ?? window._tfIncome30dMap?.get(channel.id); if (v30 != null && Number.isFinite(Number(v30))) return `$${Number(v30).toFixed(2)}`; const sum30 = (pState.items || []).reduce((acc, it) => acc + (Number(it.revenue_num || 0) > 0 && !it.is_crp_punished ? Number(it.revenue_num || 0) : 0), 0); return `$${sum30.toFixed(2)}`; })()}</div>
                                 <div class="text-[10px] text-amber-200/90 font-semibold mt-0.5">Thu nhập 30d</div>
                             </div>
                             <div class="px-1">
@@ -6701,7 +6701,7 @@
                                     <div class="text-[7px] text-slate-300 font-semibold leading-tight">Follower</div>
                                 </div>
                                 <div title="Tổng thu nhập 30 ngày gần nhất">
-                                    <div data-tf-mob-income="${esc(ch.id)}" class="text-[9.5px] font-black font-mono text-amber-300 leading-tight truncate">${(() => { const v30 = s.income_30d_usd ?? window._tfIncome30dMap?.get(ch.id); if (v30 != null) return `$${Number(v30).toFixed(2)}`; const sum30 = feItemsCard.reduce((acc, it) => acc + (Number(it.revenue_num || 0) > 0 && !it.is_crp_punished ? Number(it.revenue_num || 0) : 0), 0); return sum30 > 0 ? `$${sum30.toFixed(2)}` : '—'; })()}</div>
+                                    <div data-tf-mob-income="${esc(ch.id)}" class="text-[9.5px] font-black font-mono text-amber-300 leading-tight truncate">${(() => { const v30 = s.income_30d_usd ?? window._tfIncome30dMap?.get(ch.id); if (v30 != null && Number.isFinite(Number(v30))) return `$${Number(v30).toFixed(2)}`; const sum30 = feItemsCard.reduce((acc, it) => acc + (Number(it.revenue_num || 0) > 0 && !it.is_crp_punished ? Number(it.revenue_num || 0) : 0), 0); return `$${sum30.toFixed(2)}`; })()}</div>
                                     <div class="text-[7px] text-amber-200/90 font-semibold leading-tight truncate">Thu nhập 30d</div>
                                 </div>
                                 <div>
@@ -7828,22 +7828,42 @@
                 if (dashViewMode === 'mobile' && isYoutubeLink(newPath)) {
                     const normUrl = normalizeYoutubeLink(newPath);
                     const prevYt = String(ch.youtube_watch_url || '');
-                    ch.youtube_watch_url = normUrl;
-                    inp.value = normUrl;
-                    try {
-                        const res = await apiCmd('update_youtube_row', { channel_id: ch.id, youtube_watch_url: normUrl });
-                        const liveChNow = (latestState?.snapshot?.channels || []).find((x) => x.id === ch.id);
-                        if (liveChNow) liveChNow.youtube_watch_url = normUrl;
-                        if (res?.restarted) toast('Đã đổi link YouTube & tự khởi động lại theo dõi.', 'success');
-                        else if (res?.restart_error) toast(`Đã lưu link mới nhưng chưa khởi động lại được: ${res.restart_error}`, 'warn');
-                        else toast('Đã chuyển sang chế độ theo dõi YouTube.', 'success');
-                        refreshState(false);
-                        openMobileYoutubeConfigModal(ch.id, normUrl);
-                } catch (err) {
-                        ch.youtube_watch_url = prevYt;
+                    const commitMobileCardYoutubeUrl = async (targetCid, fallbackCh, urlToSave, prevUrl) => {
+                        const liveChNow = (latestState?.snapshot?.channels || []).find((x) => x.id === targetCid) || fallbackCh;
+                        fallbackCh.youtube_watch_url = urlToSave;
+                        if (liveChNow) liveChNow.youtube_watch_url = urlToSave;
+                        const liveInp = document.querySelector(`[data-tf-folder-input="${CSS.escape(targetCid)}"]`);
+                        if (liveInp) liveInp.value = urlToSave;
+                        try {
+                            const res = await apiCmd('update_youtube_row', { channel_id: targetCid, youtube_watch_url: urlToSave });
+                            const refreshedCh = (latestState?.snapshot?.channels || []).find((x) => x.id === targetCid);
+                            if (refreshedCh) refreshedCh.youtube_watch_url = urlToSave;
+                            if (res?.restarted) toast('Đã đổi link YouTube & tự khởi động lại theo dõi.', 'success');
+                            else if (res?.restart_error) toast(`Đã lưu link mới nhưng chưa khởi động lại được: ${res.restart_error}`, 'warn');
+                            else toast('Đã chuyển sang chế độ theo dõi YouTube.', 'success');
+                            refreshState(false);
+                            openMobileYoutubeConfigModal(targetCid, urlToSave);
+                        } catch (err) {
+                            fallbackCh.youtube_watch_url = prevUrl;
+                            const revertCh = (latestState?.snapshot?.channels || []).find((x) => x.id === targetCid);
+                            if (revertCh) revertCh.youtube_watch_url = prevUrl;
+                            const revertInp = document.querySelector(`[data-tf-folder-input="${CSS.escape(targetCid)}"]`);
+                            if (revertInp) revertInp.value = prevUrl || folderValueOf(revertCh || fallbackCh);
+                            toast(err.message, 'error');
+                        }
+                    };
+                    const dups = findDuplicateYoutubeChannels(normUrl, ch.id);
+                    if (dups.length > 0) {
                         inp.value = prevYt || folderValueOf(ch);
-                        toast(err.message, 'error');
+                        showDuplicateYoutubeUrlModal({
+                            url: normUrl,
+                            targetChannel: ch,
+                            duplicates: dups,
+                            onForceSave: () => commitMobileCardYoutubeUrl(ch.id, ch, normUrl, prevYt),
+                        });
+                        return;
                     }
+                    await commitMobileCardYoutubeUrl(ch.id, ch, normUrl, prevYt);
                     return;
                 }
                 if (dashViewMode === 'mobile' && !newPath && String(ch.youtube_watch_url || '').trim()) {
@@ -8673,13 +8693,48 @@
         wireMultiSelectRows(tbody, 'data-tf-yt-row', rows.map((row) => row.id));
         tbody.querySelectorAll('[data-tf-yt-url]').forEach((inp) => {
             inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
-            inp.onchange = () => apiCmd('update_youtube_row', { channel_id: inp.getAttribute('data-tf-yt-url'), youtube_watch_url: inp.value.trim() }).then((res) => {
-                if (res?.restarted) toast('Đã đổi link YouTube & tự khởi động lại theo dõi.', 'success');
-                else if (res?.stopped) toast('Đã xóa link & dừng theo dõi YouTube.', 'warn');
-                else if (res?.restart_error) toast(`Đã lưu link mới nhưng chưa khởi động lại được: ${res.restart_error}`, 'warn');
-                else toast('Đã lưu link YouTube.', 'success');
-                refreshState(false);
-            }).catch((e) => toast(e.message, 'error'));
+            const commitYoutubeRowUrl = (targetCid, val, prevYt) => {
+                const liveCh = (latestState?.snapshot?.channels || []).find((x) => x.id === targetCid);
+                if (liveCh) liveCh.youtube_watch_url = val;
+                const liveInp = tbody.querySelector(`[data-tf-yt-url="${CSS.escape(targetCid)}"]`);
+                if (liveInp) liveInp.value = val;
+                apiCmd('update_youtube_row', { channel_id: targetCid, youtube_watch_url: val }).then((res) => {
+                    const refreshedCh = (latestState?.snapshot?.channels || []).find((x) => x.id === targetCid);
+                    if (refreshedCh) refreshedCh.youtube_watch_url = val;
+                    if (res?.restarted) toast('Đã đổi link YouTube & tự khởi động lại theo dõi.', 'success');
+                    else if (res?.stopped) toast('Đã xóa link & dừng theo dõi YouTube.', 'warn');
+                    else if (res?.restart_error) toast(`Đã lưu link mới nhưng chưa khởi động lại được: ${res.restart_error}`, 'warn');
+                    else toast('Đã lưu link YouTube.', 'success');
+                    refreshState(false);
+                }).catch((e) => {
+                    const revertCh = (latestState?.snapshot?.channels || []).find((x) => x.id === targetCid);
+                    if (revertCh) revertCh.youtube_watch_url = prevYt;
+                    const revertInp = tbody.querySelector(`[data-tf-yt-url="${CSS.escape(targetCid)}"]`);
+                    if (revertInp) revertInp.value = prevYt;
+                    toast(e.message, 'error');
+                });
+            };
+            inp.onchange = () => {
+                const cid = inp.getAttribute('data-tf-yt-url');
+                const raw = inp.value.trim();
+                const val = raw && isYoutubeLink(raw) ? normalizeYoutubeLink(raw) : raw;
+                const liveCh = (latestState?.snapshot?.channels || []).find((x) => x.id === cid) || rows.find((x) => x.id === cid);
+                const prevYt = String(liveCh?.youtube_watch_url || '');
+                if (val) {
+                    const dups = findDuplicateYoutubeChannels(val, cid);
+                    if (dups.length > 0) {
+                        inp.value = prevYt;
+                        showDuplicateYoutubeUrlModal({
+                            url: val,
+                            targetChannel: liveCh || { id: cid },
+                            duplicates: dups,
+                            onForceSave: () => commitYoutubeRowUrl(cid, val, prevYt),
+                        });
+                        return;
+                    }
+                }
+                commitYoutubeRowUrl(cid, val, prevYt);
+            };
         });
         tbody.querySelectorAll('[data-tf-yt-chk]').forEach((chk) => {
             chk.onchange = () => {
@@ -8781,6 +8836,181 @@
     function normalizeYoutubeLink(raw) {
         const s = String(raw || '').trim();
         return /^https?:\/\//i.test(s) ? s : `https://${s}`;
+    }
+
+    function youtubeChannelCanonicalKey(raw) {
+        const s = String(raw || '').trim();
+        if (!s || !isYoutubeLink(s)) return '';
+        const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+        let u;
+        try {
+            u = new URL(withProto);
+        } catch (_) {
+            const stripped = withProto
+                .replace(/^https?:\/\//i, '')
+                .replace(/^(?:www\.|m\.)+/i, '')
+                .split('#')[0]
+                .replace(/\/+$/, '')
+                .toLowerCase();
+            return stripped ? `url:${stripped}` : '';
+        }
+        const host = u.hostname.toLowerCase().replace(/^(?:www\.|m\.)+/, '');
+        if (host !== 'youtube.com' && host !== 'youtu.be') return '';
+        const parts = u.pathname
+            .split('/')
+            .filter(Boolean)
+            .map((seg) => {
+                try {
+                    return decodeURIComponent(seg);
+                } catch (_) {
+                    return seg;
+                }
+            });
+        if (host === 'youtube.com' && parts.length >= 1) {
+            const first = parts[0];
+            const firstLower = first.toLowerCase();
+            if (first.startsWith('@') && first.length > 1) {
+                return `handle:${firstLower}`;
+            }
+            if ((firstLower === 'channel' || firstLower === 'c' || firstLower === 'user') && parts.length >= 2) {
+                return `${firstLower}:${parts[1].toLowerCase()}`;
+            }
+        }
+        const cleanPath = parts.join('/').toLowerCase();
+        const search = u.search ? u.search.toLowerCase() : '';
+        return `url:${host}${cleanPath ? `/${cleanPath}` : ''}${search}`;
+    }
+
+    function findDuplicateYoutubeChannels(rawUrl, excludeChannelId) {
+        const targetKey = youtubeChannelCanonicalKey(rawUrl);
+        if (!targetKey) return [];
+        const targetUcId = targetKey.startsWith('channel:') ? targetKey.slice(8) : '';
+        const allChannels = latestState?.snapshot?.channels || [];
+        const matches = [];
+        for (const other of allChannels) {
+            if (!other || other.id === excludeChannelId) continue;
+            const otherUrl = String(other.youtube_watch_url || '').trim();
+            if (!otherUrl) continue;
+            const otherKey = youtubeChannelCanonicalKey(otherUrl);
+            const otherUcId = String(other.youtube_tracking?.source_channel_id || '').trim().toLowerCase();
+            if ((otherKey && otherKey === targetKey) || (targetUcId && otherUcId && otherUcId === targetUcId)) {
+                matches.push(other);
+            }
+        }
+        return matches;
+    }
+
+    function showDuplicateYoutubeUrlModal({ url, targetChannel, duplicates, onForceSave }) {
+        byId('tfModalYtDup')?.remove();
+        const snap = latestState?.snapshot || {};
+        const groups = snap.groups || [];
+        const activeWatchIds = new Set(snap.youtube_watch_active_ids || []);
+        const groupNameOf = (gid) => {
+            if (!gid) return 'Chưa phân nhóm';
+            const g = groups.find((x) => x.id === gid);
+            return g?.name || 'Chưa phân nhóm';
+        };
+        const targetLabel = `${targetChannel?.display_name || targetChannel?.username || targetChannel?.email || targetChannel?.id || ''}`;
+        const targetUser = targetChannel?.username && targetChannel?.display_name ? ` ${targetChannel.username}` : '';
+        const dupRowsHtml = (duplicates || []).map((dup) => {
+            const name = dup.display_name || dup.username || dup.email || dup.id;
+            const user = dup.username ? String(dup.username) : '';
+            const grpName = groupNameOf(dup.group_id);
+            const isRunning = activeWatchIds.has(dup.id) || Boolean(dup.youtube_watch?.running);
+            const statusHtml = isRunning
+                ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-emerald-500/60 bg-[#0d3324] text-emerald-300 text-[10px] font-bold whitespace-nowrap"><span class="w-1.5 h-1.5 rounded-full bg-lime-300 animate-pulse"></span>Đang theo dõi</span>`
+                : `<span class="inline-flex items-center px-2 py-0.5 rounded-md border border-amber-500/60 bg-[#3d2509] text-amber-200 text-[10px] font-bold whitespace-nowrap">Đã gắn link</span>`;
+            const avSrc = dup.avatar_b64 ? `data:image/jpeg;base64,${dup.avatar_b64}` : (dup.avatar_url || '');
+            const initial = String(name || '?').replace(/^@/, '').charAt(0).toUpperCase() || '?';
+            const avHtml = avSrc
+                ? `<img src="${esc(avSrc)}" alt="" class="w-9 h-9 rounded-full object-cover border border-amber-300/70 shrink-0" />`
+                : `<div class="w-9 h-9 rounded-full bg-gradient-to-br from-rose-600 to-indigo-700 border border-amber-300/60 text-white font-black text-xs flex items-center justify-center shrink-0">${esc(initial)}</div>`;
+            return `
+                <div class="flex items-start gap-2.5 rounded-xl border border-rose-500/35 bg-[#181d2e] p-2.5">
+                    ${avHtml}
+                    <div class="flex-1 min-w-0 space-y-1">
+                        <div class="flex flex-wrap items-center justify-between gap-1.5">
+                            <div class="min-w-0 truncate">
+                                <span class="font-extrabold text-amber-300 text-[11.5px]">${esc(name)}</span>
+                                ${user && user !== name ? `<span class="text-sky-300 font-semibold text-[10.5px] ml-1">${esc(user)}</span>` : ''}
+                            </div>
+                            ${statusHtml}
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+                            <span class="px-1.5 py-0.5 rounded border border-indigo-400/40 bg-indigo-950/70 text-indigo-200 font-semibold">Nhóm: ${esc(grpName)}</span>
+                        </div>
+                        <div class="text-[10.5px] font-mono text-cyan-200/90 break-all bg-slate-950/80 border border-slate-700/80 rounded-lg px-2 py-1">${esc(dup.youtube_watch_url || '')}</div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        const ov = document.createElement('div');
+        ov.id = 'tfModalYtDup';
+        ov.className = 'fixed inset-0 z-[162] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4';
+        ov.innerHTML = `
+            <div class="w-full max-w-[520px] rounded-2xl border border-rose-500/70 bg-[#121622] shadow-2xl overflow-hidden text-xs text-slate-200">
+                <div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10" style="background:linear-gradient(135deg,#4c1d2e,#1e1b4b);">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-9 h-9 rounded-xl bg-rose-500/25 border border-rose-400/60 flex items-center justify-center text-lg shrink-0">⚠️</div>
+                        <div class="min-w-0">
+                            <h3 class="text-[14px] font-black text-white leading-tight">Trùng link kênh YouTube</h3>
+                            <div class="text-[11px] font-semibold text-rose-200">Link này đã được gắn ở <b>${duplicates.length}</b> kênh khác</div>
+                        </div>
+                    </div>
+                    <button type="button" id="tfYtDupClose" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold text-sm flex items-center justify-center cursor-pointer shrink-0">×</button>
+                </div>
+                <div class="p-4 space-y-3">
+                    <div class="rounded-xl border border-cyan-500/35 bg-slate-950/75 p-2.5 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[10.5px] font-bold text-slate-300">Link vừa nhập</span>
+                            ${targetLabel ? `<span class="text-[10.5px] text-slate-300 truncate">Kênh đang nhập: <b class="text-amber-300">${esc(targetLabel)}</b><span class="text-sky-300">${esc(targetUser)}</span></span>` : ''}
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <div class="flex-1 min-w-0 font-mono text-[11px] text-cyan-200 break-all bg-[#0c101b] border border-slate-700/80 rounded-lg px-2.5 py-1.5">${esc(url || '')}</div>
+                            <button type="button" id="tfYtDupOpenUrl" class="w-8 h-8 rounded-lg bg-gradient-to-br from-red-600 to-rose-700 hover:brightness-115 text-white flex items-center justify-center shrink-0 cursor-pointer" title="Mở kênh YouTube"><i class="fa-brands fa-youtube text-sm"></i></button>
+                        </div>
+                    </div>
+                    <div class="space-y-1.5">
+                        <div class="text-[11px] font-extrabold text-rose-300">Kênh đã điền link này:</div>
+                        <div class="max-h-[42vh] overflow-y-auto custom-scrollbar space-y-2 pr-0.5">${dupRowsHtml}</div>
+                    </div>
+                </div>
+                <div class="px-4 py-3 border-t border-white/10 bg-[#0d111c] flex items-center justify-end gap-2">
+                    ${typeof onForceSave === 'function' ? `<button type="button" id="tfYtDupForceBtn" class="px-3.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/55 text-amber-200 font-bold text-[11.5px] transition cursor-pointer">Vẫn lưu trùng</button>` : ''}
+                    <button type="button" id="tfYtDupOkBtn" class="px-4 py-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-115 border border-rose-300/60 text-white font-extrabold text-[11.5px] shadow transition cursor-pointer">Đóng (Không lưu)</button>
+                </div>
+            </div>
+        `;
+
+        const onDupEsc = (e) => {
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            closeDupModal();
+        };
+        const closeDupModal = () => {
+            document.removeEventListener('keydown', onDupEsc, true);
+            ov.remove();
+        };
+        document.addEventListener('keydown', onDupEsc, true);
+        ov.addEventListener('pointerdown', (ev) => { if (ev.target === ov) closeDupModal(); });
+        document.body.appendChild(ov);
+        byId('tfYtDupClose')?.addEventListener('click', closeDupModal);
+        byId('tfYtDupOkBtn')?.addEventListener('click', closeDupModal);
+        byId('tfYtDupOpenUrl')?.addEventListener('click', () => {
+            if (!url) return;
+            let u = normalizeYoutubeLink(url);
+            u = u.split('#')[0].split('?')[0].replace(/\/+$/, '').replace(/\/(videos|shorts|featured|streams|playlists|community|about|releases)$/i, '');
+            window.open(`${u}/videos`, '_blank', 'noopener,noreferrer');
+        });
+        if (typeof onForceSave === 'function') {
+            byId('tfYtDupForceBtn')?.addEventListener('click', () => {
+                closeDupModal();
+                onForceSave();
+            });
+        }
+        byId('tfYtDupOkBtn')?.focus();
     }
 
     function openMobileYoutubeConfigModal(cid, initialUrl = '') {
@@ -8939,6 +9169,7 @@
         };
         const onEsc = (e) => {
             if (e.key !== 'Escape') return;
+            if (byId('tfModalYtDup')) return;
             const resModal = byId('tfModalCheckResult');
             if (resModal && !resModal.classList.contains('hidden')) {
                 resModal.classList.add('hidden');
@@ -8987,22 +9218,55 @@
                 const titleEl = byId('tfMobYtChTitle');
                 if (titleEl) titleEl.textContent = resolveYtName(ch, urlInp.value);
             };
-            urlInp.onchange = () => {
-                const raw = urlInp.value.trim();
-                const val = raw && isYoutubeLink(raw) ? normalizeYoutubeLink(raw) : raw;
-                urlInp.value = val;
+            const commitModalYtUrl = (val, prevYt) => {
                 ch.youtube_watch_url = val;
+                const liveCh = (latestState?.snapshot?.channels || []).find((x) => x.id === cid);
+                if (liveCh) liveCh.youtube_watch_url = val;
+                urlInp.value = val;
                 fitModalWidth(val);
                 const titleEl = byId('tfMobYtChTitle');
                 if (titleEl) titleEl.textContent = resolveYtName(ch, val);
                 apiCmd('update_youtube_row', { channel_id: cid, youtube_watch_url: val }).then((res) => {
+                    const refreshedCh = (latestState?.snapshot?.channels || []).find((x) => x.id === cid);
+                    if (refreshedCh) refreshedCh.youtube_watch_url = val;
                     if (res?.restarted) toast('Đã đổi link YouTube & tự khởi động lại theo dõi.', 'success');
                     else if (res?.stopped) { syncModalStatus(false); toast('Đã xóa link & dừng theo dõi YouTube.', 'warn'); }
                     else if (res?.restart_error) toast(`Đã lưu link mới nhưng chưa khởi động lại được: ${res.restart_error}`, 'warn');
                     else toast('Đã lưu link YouTube.', 'success');
                     syncModalStatus(Boolean(res?.restarted) || (watchRunning && Boolean(val)));
                     refreshState(false);
-                }).catch((e) => toast(e.message, 'error'));
+                }).catch((e) => {
+                    ch.youtube_watch_url = prevYt;
+                    const revertCh = (latestState?.snapshot?.channels || []).find((x) => x.id === cid);
+                    if (revertCh) revertCh.youtube_watch_url = prevYt;
+                    urlInp.value = prevYt;
+                    fitModalWidth(prevYt);
+                    const tEl = byId('tfMobYtChTitle');
+                    if (tEl) tEl.textContent = resolveYtName(ch, prevYt);
+                    toast(e.message, 'error');
+                });
+            };
+            urlInp.onchange = () => {
+                const raw = urlInp.value.trim();
+                const val = raw && isYoutubeLink(raw) ? normalizeYoutubeLink(raw) : raw;
+                const prevYt = String(ch.youtube_watch_url || '');
+                if (val) {
+                    const dups = findDuplicateYoutubeChannels(val, cid);
+                    if (dups.length > 0) {
+                        urlInp.value = prevYt;
+                        fitModalWidth(prevYt);
+                        const titleEl = byId('tfMobYtChTitle');
+                        if (titleEl) titleEl.textContent = resolveYtName(ch, prevYt);
+                        showDuplicateYoutubeUrlModal({
+                            url: val,
+                            targetChannel: ch,
+                            duplicates: dups,
+                            onForceSave: () => commitModalYtUrl(val, prevYt),
+                        });
+                        return;
+                    }
+                }
+                commitModalYtUrl(val, prevYt);
             };
         }
         byId('tfMobYtOpenUrl').onclick = () => {
