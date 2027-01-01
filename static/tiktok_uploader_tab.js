@@ -14540,6 +14540,7 @@
                     channel_id: channelId,
                     aweme_id: vid,
                     penalty_id: penId,
+                    issuer: String(v.issuer || ''),
                     is_crp: isCrp,
                     reason_text: customReason,
                     images_b64: penEvidenceImgs.slice(0, 9),
@@ -15077,7 +15078,7 @@
         try {
             const r = await withOverlay('Đang gửi kháng nghị hàng loạt...', `${targets.length} video`, () => apiCmd('post_batch_appeal', {
                 channel_id: cpState.channelId,
-                items: targets.map((t) => ({ aweme_id: t.aweme_id, penalty_id: t.penalty_id || '0' })),
+                items: targets.map((t) => ({ aweme_id: t.aweme_id, penalty_id: t.penalty_id || '0', issuer: String(t.issuer || '') })),
                 reason_text: 'This video is original edited content and follows TikTok Community Guidelines. Please review again.',
             }, 90));
             const okSet = new Set((r.ok_ids || []).map(String));
