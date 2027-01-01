@@ -15643,10 +15643,10 @@
             const d = await withOverlay('Đang đọc chi tiết vi phạm từ TikTok...', videoId, () => apiCmd('utility_action', { kind: 'crp_item_detail', channel_id: channelId, video_id: videoId }, 25));
             const reasons = Array.isArray(d?.reasons) ? d.reasons : [];
             const cachedPv = window._tfPvChannelCache?.get(channelId);
+            const cachedMini = window._tfPvMiniCache?.get(channelId);
             const cachedList = [
                 ...(Array.isArray(cachedPv?.items) ? cachedPv.items : []),
-                ...(Array.isArray(pvFullCache.get(channelId)?.items) ? pvFullCache.get(channelId).items : []),
-                ...(Array.isArray(pvMiniCache.get(channelId)?.items) ? pvMiniCache.get(channelId).items : []),
+                ...(Array.isArray(cachedMini?.items) ? cachedMini.items : []),
             ];
             const cachedVid = cachedList.find((x) => String(x?.aweme_id || x?.vid || x?.id || '') === String(videoId)) || null;
             const rTitles = reasons.map((rr) => String(rr?.title || '').trim()).filter(Boolean);
