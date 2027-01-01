@@ -15645,7 +15645,9 @@
             const expStr = d?.appeal_expired_date ? fmtNotTime(d.appeal_expired_date) : '';
             const reapplyStr = d?.reapply_starting_date ? fmtNotTime(d.reapply_starting_date) : '';
             const subStr = d?.appeal_submit_time ? fmtNotTime(d.appeal_submit_time) : '';
-            const regBadge = d?.region ? `<span class="inline-flex items-center px-2 py-0.5 rounded bg-slate-800/90 border border-slate-600/80 font-mono text-[10px] text-amber-300">${esc(d.region)}</span>` : '';
+            const regBadge = d?.region
+                ? `<span class="inline-flex items-center shrink-0" title="${esc(d.region)}">${regionFlagImg(d.region, 'w-5 h-3.5 rounded-[2px] shadow-sm', `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 font-mono text-[10px] text-amber-300">${esc(d.region)}</span>`)}</span>`
+                : '';
             const stBadge = apSt === 2 ? '<span class="text-amber-300 font-bold">⏳ Đang xét duyệt khiếu nại</span>'
                 : (apSt === 3 ? '<span class="text-emerald-300 font-bold">✅ Đã khôi phục / Đang bật kiếm tiền</span>'
                 : (apSt === 4 ? '<span class="text-rose-400 font-bold">✖ Kháng nghị bị từ chối</span>'
@@ -15660,13 +15662,13 @@
             const defaultPreset = !hasReasons
                 ? { val: '', lbl: 'Chưa đọc được lý do chi tiết — đợi TikTok cập nhật' }
                 : (/security|bảo mật/i.test(reasonJoined) ? presets[1]
-                    : (/unoriginal|nguyên bản|copied/i.test(reasonJoined) ? presets[0] : presets[2]));
+                    : (/unoriginal|nguyên bản|nguyên tác|sao chép|copied/i.test(reasonJoined) ? presets[0] : presets[2]));
             showDesktopModal('max-w-[580px]', `
                 <div class="rounded-2xl border border-slate-600/70 p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#171333 0%,#141d34 55%,#132036 100%);">
                     <div class="flex items-start justify-between gap-3">
                         <div class="space-y-1">
                             <div class="flex items-center gap-2 flex-wrap">
-                                <div class="text-base font-black text-white">Chi tiết tài khoản bị loại · <span class="text-amber-400">${esc(d.channel || lbl)}</span></div>
+                                <div class="text-sm font-black text-white">Chi tiết tài khoản bị loại · <span class="text-amber-400">${esc(d.channel || lbl)}</span></div>
                                 ${regBadge}
                             </div>
                         </div>
