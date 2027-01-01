@@ -147,30 +147,57 @@ def _write_json_atomic(path: Path, payload: dict) -> None:
 
 
 class MailLocalVaultStore:
-    """Self-hosted per-vault JSON store backed by PC <-> Railway peer sync."""
+    """Self-hosted per-vault JSON store backed by optional Cloudflare R2 encrypted cloud + peer sync."""
 
-    def __init__(self, vault_dir: Path, vault_id=None, on_saved=None):
+    def __init__(self, vault_dir: Path, vault_id=None, on_saved=None, cloud_client=None):
         self.vault_dir = Path(vault_dir)
         self.vault_id = None if vault_id in (None, '', 'owner') else str(vault_id)
         self.filename = mail_vault_filename(self.vault_id)
+        self.r2_object_name = f"mail_vault_{self.vault_id or 'owner'}.bin"
         self.path = self.vault_dir / self.filename
         self.on_saved = on_saved
+        self.cloud_client = cloud_client
 
     def load(self):
-        if not self.path.is_file():
-            return None
-        try:
-            data = json.loads(self.path.read_text(encoding='utf-8'))
-            if not isinstance(data, dict) or not isinstance(data.get('folders'), dict):
-                raise ValueError('invalid folders')
-        except (OSError, ValueError):
-            raise MonitorError('File kho Mail cục bộ bị hỏng định dạng; chặn ghi đè để bảo toàn dữ liệu.') from None
-        if not data.get('_vault_updated_at') and mail_vault_has_content(data):
+        local_data = None
+        local_ts = 0.0
+        if self.path.is_file():
             try:
-                data['_vault_updated_at'] = float(self.path.stat().st_mtime)
-            except OSError:
-                pass
-        return data
+                data = json.loads(self.path.read_text(encoding='utf-8'))
+                if not isinstance(data, dict) or not isinstance(data.get('folders'), dict):
+                    raise ValueError('invalid folders')
+            except (OSError, ValueError):
+                raise MonitorError('File kho Mail cục bộ bị hỏng định dạng; chặn ghi đè để bảo toàn dữ liệu.') from None
+            if not data.get('_vault_updated_at') and mail_vault_has_content(data):
+                try:
+                    data['_vault_updated_at'] = float(self.path.stat().st_mtime)
+                except OSError:
+                    pass
+            local_data = data
+            local_ts = mail_vault_updated_at(data, self.path.stat().st_mtime if self.path.is_file() else 0.0)
+
+        if self.cloud_client is not None and getattr(self.cloud_client, 'configured', False):
+            try:
+                remote = self.cloud_client.get_json(self.r2_object_name)
+            except Exception:
+                remote = None
+            if isinstance(remote, dict) and isinstance(remote.get('folders'), dict):
+                remote_ts = mail_vault_updated_at(remote, 0.0)
+                block_empty_wipe = (
+                    local_data is not None
+                    and mail_vault_has_content(local_data)
+                    and not mail_vault_has_content(remote)
+                    and not (remote.get('_vault_explicit_empty') is True and remote_ts > local_ts)
+                )
+                if not block_empty_wipe and (local_data is None or remote_ts > local_ts):
+                    merged = {**remote, '_vault_updated_at': remote_ts if remote_ts > 0 else time.time()}
+                    try:
+                        _write_json_atomic(self.path, merged)
+                    except OSError:
+                        pass
+                    return merged
+
+        return local_data
 
     def save(self, data):
         payload = dict(data or {})
@@ -192,6 +219,12 @@ class MailLocalVaultStore:
             _write_json_atomic(self.path, payload)
         except OSError:
             raise MonitorError('Chưa lưu được kho Mail cục bộ; hệ thống sẽ thử lại.') from None
+        if self.cloud_client is not None and getattr(self.cloud_client, 'configured', False):
+            try:
+                self.cloud_client.put_json(self.r2_object_name, payload)
+            except Exception:
+                # Local disk write succeeded; periodic/debounced sync will retry R2.
+                pass
         if callable(self.on_saved):
             self.on_saved(self.vault_id or 'owner', payload)
 

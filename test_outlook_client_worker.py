@@ -356,6 +356,7 @@ class ClientWorkerTests(unittest.TestCase):
             'x-mail-worker-id': self.wid,
         })
         with patch.object(server, '_is_cloud_runtime', return_value=False), \
+             patch.object(server, '_mail_should_forward_to_cloud', return_value=True), \
              patch.object(server.requests, 'request', return_value=upstream):
             response = TestClient(server.app).post('/api/outlook-oauth/worker/download')
         self.assertEqual(response.status_code, 200)
@@ -706,6 +707,42 @@ class ClientWorkerTests(unittest.TestCase):
                 applied = merge_remote_mail_vaults(vdir, cleared_remote)
                 self.assertEqual(len(applied), 1)
                 self.assertEqual(json.loads(owner_file.read_text(encoding='utf-8'))['folders']['Default'], [])
+
+    def test_r2_vault_encryption_and_mail_store_restore(self):
+        import tempfile
+        from pathlib import Path
+        from r2_vault_store import encrypt_vault_json, decrypt_vault_json, R2VaultError
+        from outlook_client_worker import MailLocalVaultStore
+
+        secret = 'test-r2-secret-key-2027'
+        sample = {'current_folder': 'Default', 'folders': {'Default': [{'email': 'r2@hotmail.com', 'password': 'pw'}]}}
+        blob = encrypt_vault_json(sample, secret)
+        self.assertTrue(blob.startswith(b'TFR2V1'))
+        self.assertNotIn(b'r2@hotmail.com', blob)
+        self.assertEqual(decrypt_vault_json(blob, secret), sample)
+        with self.assertRaises(R2VaultError):
+            decrypt_vault_json(blob, 'wrong-secret-key')
+
+        class _FakeR2:
+            configured = True
+            def __init__(self):
+                self.objects = {}
+            def put_json(self, name, payload):
+                self.objects[name] = copy.deepcopy(payload)
+                return 128
+            def get_json(self, name):
+                return copy.deepcopy(self.objects.get(name))
+
+        fake_r2 = _FakeR2()
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            pc_store = MailLocalVaultStore(Path(d1), cloud_client=fake_r2)
+            pc_store.save(sample)
+            self.assertIn('mail_vault_owner.bin', fake_r2.objects)
+            # Cold-boot Render instance with empty disk restores directly from R2.
+            render_store = MailLocalVaultStore(Path(d2), cloud_client=fake_r2)
+            restored = render_store.load()
+            self.assertEqual(restored['folders']['Default'][0]['email'], 'r2@hotmail.com')
+            self.assertTrue((Path(d2) / 'outlook_client_worker_v1.json').is_file())
 
 
 if __name__ == '__main__': unittest.main()

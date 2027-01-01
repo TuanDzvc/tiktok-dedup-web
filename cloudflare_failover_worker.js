@@ -1,6 +1,7 @@
-// Danh sách server dự phòng theo thứ tự ưu tiên (Railway / Render / HF Space)
+// Danh sách server dự phòng theo thứ tự ưu tiên (Render Free 0đ/tháng vĩnh viễn)
 const BACKUP_ORIGINS = [
-  "https://checktiktok-production-ab7d269b.up.railway.app",
+  "https://tiktok-dedup-web-8o59.onrender.com",
+  "https://tiktok-dedup-web.onrender.com",
 ];
 
 function isUnavailableStatus(status) {

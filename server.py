@@ -397,7 +397,7 @@ def _load_env_value_early(name: str, default: str = "") -> str:
     return default
 
 
-RENDER_SYNC_BASE = _load_env_value_early("RENDER_SYNC_BASE", "https://checktiktok-production-ab7d269b.up.railway.app").rstrip("/")
+RENDER_SYNC_BASE = _load_env_value_early("RENDER_SYNC_BASE", "https://tiktok-dedup-web-8o59.onrender.com").rstrip("/")
 HF_SPACE_TOKEN = _load_env_value_early("HF_SPACE_TOKEN", "")
 PRIMARY_SYNC_BASE = (os.environ.get("PRIMARY_SYNC_BASE") or "https://checktiktok.site").rstrip("/")
 
@@ -2116,16 +2116,96 @@ def _snapshot_content_hash(snap: Any) -> str:
         return ''
 
 
+_R2_LAST_SNAPSHOT_HASH = ""
+
+
+def _get_r2_vault_client():
+    from r2_vault_store import R2VaultClient, resolve_r2_vault_config
+    cfg = resolve_r2_vault_config(_read_local_env(), fallback_secret=_get_sync_token())
+    _PEER_SYNC_STATUS["r2_configured"] = bool(cfg.get("configured"))
+    return R2VaultClient(cfg)
+
+
+def _r2_pull_snapshot_sync(r2_client) -> Optional[Dict[str, Any]]:
+    if not r2_client or not r2_client.configured:
+        return None
+    try:
+        data = r2_client.get_json("sync_snapshot.bin")
+        return data if isinstance(data, dict) else None
+    except Exception as exc:
+        logger.warning(f"[R2Sync] Lỗi đọc snapshot từ Cloudflare R2: {exc}")
+        _PEER_SYNC_STATUS["r2_error"] = str(exc)
+        return None
+
+
+def _r2_push_snapshot_sync(snapshot: Dict[str, Any], r2_client) -> bool:
+    if not r2_client or not r2_client.configured:
+        return False
+    try:
+        size = r2_client.put_json("sync_snapshot.bin", snapshot)
+        if size > 0:
+            _PEER_SYNC_STATUS["r2_upload_bytes"] = size
+            _PEER_SYNC_STATUS["r2_upload_at"] = int(time.time())
+            return True
+        return False
+    except Exception as exc:
+        logger.warning(f"[R2Sync] Lỗi đẩy snapshot lên Cloudflare R2: {exc}")
+        _PEER_SYNC_STATUS["r2_error"] = str(exc)
+        return False
+
+
 def _sync_two_way_with_peer_sync(push_after_pull: bool = True) -> Dict[str, Any]:
-    """Đồng bộ 2 chiều qua Supabase Storage (bền vững) + HTTP Peer PC ⇄ Render."""
-    global _SB_LAST_SNAPSHOT_HASH
+    """Đồng bộ 2 chiều qua Cloudflare R2 (bền vững, miễn phí) + Supabase (tùy chọn) + HTTP Peer PC ⇄ Render."""
+    global _SB_LAST_SNAPSHOT_HASH, _R2_LAST_SNAPSHOT_HASH
     if not _PEER_SYNC_RUN_LOCK.acquire(blocking=False):
         return {"ok": True, "skipped": "busy"}
     try:
         is_cloud = _is_cloud_runtime()
+        r2_client = _get_r2_vault_client()
+        r2_ok = False
+        r2_pulled = False
+
+        # 0. Kéo & trộn bản bền vững mã hóa AES-256-GCM từ Cloudflare R2 (0đ, không giới hạn egress)
+        if r2_client.configured:
+            try:
+                r2_remote = _r2_pull_snapshot_sync(r2_client)
+                r2_remote_hash = ""
+                if r2_remote is not None:
+                    r2_pulled = True
+                    r2_remote_hash = _snapshot_content_hash(r2_remote)
+                    with _VIP_LOCK:
+                        _merge_sync_state_unlocked(r2_remote)
+                if push_after_pull or r2_remote is None:
+                    with _VIP_LOCK:
+                        snap_r2 = _export_sync_snapshot_unlocked()
+                    local_r2_hash = _snapshot_content_hash(snap_r2)
+                    if local_r2_hash and (local_r2_hash == r2_remote_hash or local_r2_hash == _R2_LAST_SNAPSHOT_HASH):
+                        r2_push_ok = True
+                        _PEER_SYNC_STATUS["r2_push_skipped_at"] = int(time.time())
+                    else:
+                        r2_push_ok = _r2_push_snapshot_sync(snap_r2, r2_client)
+                    if r2_push_ok:
+                        _R2_LAST_SNAPSHOT_HASH = local_r2_hash
+                        r2_ok = True
+                        _PEER_SYNC_STATUS["r2_ok_at"] = int(time.time())
+                        _PEER_SYNC_STATUS["r2_error"] = ""
+                        _PEER_SYNC_STATUS["last_ok_at"] = int(time.time())
+                        _PEER_SYNC_STATUS["last_error"] = ""
+                        _PEER_SYNC_STATUS["user_count"] = len(snap_r2.get("users") or {})
+                    else:
+                        _PEER_SYNC_STATUS["r2_error"] = "push_failed"
+                elif r2_pulled:
+                    r2_ok = True
+                    _PEER_SYNC_STATUS["r2_ok_at"] = int(time.time())
+                    _PEER_SYNC_STATUS["r2_error"] = ""
+                    _PEER_SYNC_STATUS["last_ok_at"] = int(time.time())
+                    _PEER_SYNC_STATUS["last_error"] = ""
+            except Exception as e_r2:
+                _PEER_SYNC_STATUS["r2_error"] = str(e_r2)
+
         sb_cfg = _get_supabase_sync_config()
-        sb_ok = False
-        sb_pulled = False
+        sb_ok = r2_ok
+        sb_pulled = r2_pulled
 
         # 1. Kéo & trộn bản bền vững từ Supabase Storage (ưu tiên số 1 để không bao giờ mất data kể cả khi Render sleep)
         if sb_cfg.get("configured"):
@@ -2463,6 +2543,13 @@ _MAIL_CLIENT_SERVICES = {}
 _MAIL_READONLY_FALLBACK = None
 
 
+def _mail_should_forward_to_cloud() -> bool:
+    """PC handles Quản Lý Mail directly by default (local disk + R2 sync) so it never depends on Railway/Render."""
+    if _is_cloud_runtime():
+        return False
+    return str(os.environ.get("MAIL_FORWARD_TO_CLOUD") or "").strip() == "1"
+
+
 def _build_mail_vault_store(vault_id=None):
     from outlook_client_worker import MailLocalVaultStore
     is_owner = vault_id in (None, "", _OWNER_MAIL_VAULT)
@@ -2470,6 +2557,7 @@ def _build_mail_vault_store(vault_id=None):
         MAIL_VAULTS_DIR,
         None if is_owner else vault_id,
         on_saved=lambda _vk, _st: _schedule_peer_sync_push(delay_sec=1.5),
+        cloud_client=_get_r2_vault_client(),
     )
 
 
@@ -2540,7 +2628,7 @@ async def client_mail_cloud_owner(req: Request, call_next):
         return await call_next(req)
     if req.url.path == '/api/outlook-oauth/dev-worker/ensure':
         return await call_next(req)
-    if not _is_cloud_runtime():
+    if _mail_should_forward_to_cloud():
         body = await req.body()
         if len(body) > 2_000_000:
             return JSONResponse(status_code=413, content={'success':False,'error':'Dữ liệu quá lớn.'})
@@ -2713,7 +2801,74 @@ async def client_mail_cloud_owner(req: Request, call_next):
             return JSONResponse(status_code=403, content={'success': False, 'error': 'Tài khoản hoặc worker chưa có quyền Quản Lý Mail.'})
         req.state.mail_vault = vault_id
         req.state.mail_service = await run_in_threadpool(_prepare_client_mail_service, vault_id)
+        is_pc_owner = (not _is_cloud_runtime()) and os.name == 'nt' and vault_id == _OWNER_MAIL_VAULT
+        if is_pc_owner:
+            from dev_mail_worker import LOCAL_RECOVERY_RUNNER, current_dev_id
+            def _inject_pc_dev(snapshot_obj):
+                if isinstance(snapshot_obj, dict):
+                    if 'workers' in snapshot_obj:
+                        snapshot_obj['dev_available'] = True
+                        snapshot_obj['dev_worker_id'] = current_dev_id()
+                    snapshot_obj = LOCAL_RECOVERY_RUNNER.merge_snapshot(snapshot_obj)
+                return snapshot_obj
+            if req.method == 'POST' and req.url.path == '/api/outlook-oauth/worker/event':
+                worker_id = str(req.headers.get('x-mail-worker-id') or '')
+                if LOCAL_RECOVERY_RUNNER.matches_worker(worker_id):
+                    raw_ev = await req.body()
+                    try:
+                        event_body = json.loads(raw_ev or b'{}')
+                    except Exception:
+                        event_body = {}
+                    res = await run_in_threadpool(
+                        LOCAL_RECOVERY_RUNNER.handle_event,
+                        worker_id,
+                        str(req.headers.get('x-mail-worker-token') or ''),
+                        event_body if isinstance(event_body, dict) else {},
+                    )
+                    return JSONResponse(content=res, headers={'Cache-Control':'no-store'})
+            if req.method == 'POST' and req.url.path == '/api/outlook-oauth/stop' and LOCAL_RECOVERY_RUNNER.is_running():
+                def _stop_pc_local():
+                    LOCAL_RECOVERY_RUNNER.stop()
+                    return _inject_pc_dev(req.state.mail_service.get_snapshot())
+                return JSONResponse(content=await run_in_threadpool(_stop_pc_local), headers={'Cache-Control':'no-store'})
+            if req.method == 'POST' and req.url.path == '/api/outlook-oauth/start':
+                raw_st = await req.body()
+                try:
+                    req_payload = json.loads(raw_st or b'{}')
+                except Exception:
+                    req_payload = {}
+                target_wid = str((req_payload or {}).get('worker_id') or '') if isinstance(req_payload, dict) else ''
+                is_dev_target = isinstance(req_payload, dict) and (
+                    bool(req_payload.get('is_dev')) or target_wid in ('', '__dev__', current_dev_id())
+                )
+                from outlook_client_worker import _SECURITY_MODES
+                if isinstance(req_payload, dict) and req_payload.get('mode') in _SECURITY_MODES and is_dev_target:
+                    local_origin = f"http://127.0.0.1:{req.url.port or 8000}"
+                    def _start_pc_recovery():
+                        snap = req.state.mail_service.get_snapshot()
+                        merged = LOCAL_RECOVERY_RUNNER.start(
+                            snap,
+                            req_payload,
+                            local_origin,
+                            req.headers.get('authorization', ''),
+                            local_origin,
+                            BASE_DIR,
+                        )
+                        return _inject_pc_dev(merged)
+                    return JSONResponse(content=await run_in_threadpool(_start_pc_recovery), headers={'Cache-Control':'no-store'})
+                LOCAL_RECOVERY_RUNNER.clear_finished()
         response = await call_next(req)
+        if is_pc_owner and response.status_code == 200 and 'application/json' in (response.headers.get('content-type') or ''):
+            body_chunks = [chunk async for chunk in response.body_iterator]
+            raw_resp = b''.join(body_chunks)
+            try:
+                snap_obj = json.loads(raw_resp.decode('utf-8'))
+                if isinstance(snap_obj, dict) and ('workers' in snap_obj or 'rows' in snap_obj):
+                    snap_obj = _inject_pc_dev(snap_obj)
+                    raw_resp = json.dumps(snap_obj, ensure_ascii=False).encode('utf-8')
+            except Exception:
+                pass
+            return Response(raw_resp, status_code=response.status_code, media_type='application/json', headers={'Cache-Control':'no-store'})
         response.headers['Cache-Control'] = 'no-store'
         return response
     except PermissionError:
@@ -2743,7 +2898,8 @@ async def api_ensure_dev_mail_worker(req: Request):
         return JSONResponse(status_code=409, content={'success':False,'error':'PC dev đang tắt hoặc web đang chạy trên Render. Chọn worker máy khách đang Online.'})
     from dev_mail_worker import ensure_dev_worker
     try:
-        result = await run_in_threadpool(ensure_dev_worker, BASE_DIR, RENDER_SYNC_BASE, req.headers.get('authorization',''))
+        dev_origin = RENDER_SYNC_BASE if _mail_should_forward_to_cloud() else f"http://127.0.0.1:{req.url.port or 8000}"
+        result = await run_in_threadpool(ensure_dev_worker, BASE_DIR, dev_origin, req.headers.get('authorization',''))
         return JSONResponse(content=result, headers={'Cache-Control':'no-store'})
     except ValueError as exc:
         return JSONResponse(status_code=503, content={'success':False,'error':str(exc)})
@@ -2948,7 +3104,19 @@ def _restore_tikhub_countries_from_history():
 @app.on_event("startup")
 def on_startup():
     dedup_provider.start_local_supervisor()
-    # Khôi phục ngay bản dữ liệu bền vững mới nhất từ Supabase Cloud trước khi phục vụ (bảo toàn 100% dù Render sleep/restart)
+    # Khôi phục ngay bản dữ liệu bền vững mới nhất từ Cloudflare R2 (ưu tiên) hoặc Supabase Cloud lúc khởi động
+    try:
+        r2_boot = _get_r2_vault_client()
+        if r2_boot.configured:
+            r2_snap = _r2_pull_snapshot_sync(r2_boot)
+            if r2_snap is not None:
+                with _VIP_LOCK:
+                    _merge_sync_state_unlocked(r2_snap)
+                _PEER_SYNC_STATUS["r2_ok_at"] = int(time.time())
+                _PEER_SYNC_STATUS["last_ok_at"] = int(time.time())
+                _PEER_SYNC_STATUS["last_direction"] = "r2_boot_restore"
+    except Exception as e_r2_boot:
+        logger.warning(f"[R2Sync] Bỏ qua khôi phục lúc khởi động: {e_r2_boot}")
     try:
         sb_cfg = _get_supabase_sync_config()
         if sb_cfg.get("configured"):
