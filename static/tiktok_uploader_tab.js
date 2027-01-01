@@ -2229,7 +2229,20 @@
                 const now = Date.now();
                 if (now - _lastAuthExpiredPromptAt > 5000) {
                     _lastAuthExpiredPromptAt = now;
-                    try { openVipModal(true); } catch (_) {}
+                    const curTok = typeof getVipToken === 'function' ? getVipToken() : (localStorage.getItem('tikflow_vip_token') || '');
+                    if (!curTok) {
+                        try { openVipModal(true, 'login'); } catch (_) {}
+                    } else {
+                        const devHdrs = typeof getDeviceHeaders === 'function' ? getDeviceHeaders(true) : { 'Authorization': 'Bearer ' + curTok };
+                        fetch('/api/vip/me', { headers: devHdrs })
+                            .then((mr) => mr.ok ? mr.json().then((md) => ({ ok: true, md })) : ({ ok: false }))
+                            .then((resMe) => {
+                                if (resMe.ok && resMe.md && resMe.md.success === true && resMe.md.authenticated === false) {
+                                    try { openVipModal(true, 'login'); } catch (_) {}
+                                }
+                            })
+                            .catch(() => {});
+                    }
                 }
             }
             const error = new Error(data.error || ('Lỗi ' + res.status));

@@ -444,6 +444,22 @@ _PEER_SYNC_STATUS: Dict[str, Any] = {
     "supabase_ok_at": 0,
     "supabase_error": "",
 }
+_CLOUD_INITIAL_SYNC_DONE = False
+_SERVER_STARTED_AT = time.time()
+
+
+def _is_cloud_boot_sync_pending() -> bool:
+    return bool(_is_cloud_runtime() and not _CLOUD_INITIAL_SYNC_DONE and (time.time() - _SERVER_STARTED_AT) < 20.0)
+
+
+def _has_nonempty_bearer_token(req: Request) -> bool:
+    tf_hdr = req.headers.get("x-tikflow-auth") or req.headers.get("X-TikFlow-Auth") or ""
+    auth_hdr = tf_hdr or req.headers.get("authorization") or req.headers.get("Authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        cand = auth_hdr[7:].strip()
+        if cand and not cand.startswith("hf_"):
+            return True
+    return False
 PAYOS_API_BASE = "https://api-merchant.payos.vn"
 PAYOS_BANK_NAMES = {
     "970422": "MB Bank",
@@ -1512,9 +1528,10 @@ def _load_vip_users_unlocked() -> Dict[str, Dict[str, Any]]:
             "expires_at": 0,
             "note": "Quản trị viên hệ thống",
             "scan_count": 0,
-            "created_at": int(time.time()),
-            "updated_at": int(time.time()),
+            "created_at": 1,
+            "updated_at": 1,
             "token_ver": 1,
+            "is_bootstrap": True,
         }
         changed = True
 
@@ -1745,12 +1762,22 @@ def _merge_sync_state_unlocked(remote: Dict[str, Any]) -> Dict[str, Any]:
             m_users[uname] = json.loads(json.dumps(ru))
             continue
 
-        # Cả 2 bên đều có: ưu tiên bản có updated_at cao hơn; nếu chỉ 1 bên có explicit updated_at thì ưu tiên bên đó
-        if lu_upd != ru_upd:
+        # Cả 2 bên đều có: bản bootstrap (khởi tạo trên ổ đĩa trống của cloud) KHÔNG BAO GIỜ ghi đè bản thật.
+        lu_boot = bool(lu.get("is_bootstrap"))
+        ru_boot = bool(ru.get("is_bootstrap"))
+        if lu_boot and not ru_boot:
+            primary = ru
+        elif ru_boot and not lu_boot:
+            primary = lu
+        elif lu_upd != ru_upd:
             primary = lu if lu_upd > ru_upd else ru
         else:
             primary = lu if _user_record_timestamp(lu) >= _user_record_timestamp(ru) else ru
         chosen = json.loads(json.dumps(primary))
+        if not (lu_boot and ru_boot):
+            chosen.pop("is_bootstrap", None)
+        if lu_boot or ru_boot or (lu.get("password_hash") and lu.get("password_hash") == ru.get("password_hash")):
+            chosen["token_ver"] = max(int(lu.get("token_ver") or 1), int(ru.get("token_ver") or 1))
         if lu.get("created_at") == ru.get("created_at"):
             for feature in ("mail", "uploader"):
                 stamp = f"{feature}_access_updated_at"
@@ -2905,7 +2932,18 @@ def on_startup():
         t.start()
 
     def _peer_sync_loop():
-        time.sleep(2.5)
+        global _CLOUD_INITIAL_SYNC_DONE
+        if _is_cloud_runtime():
+            time.sleep(0.2)
+            first_res = _sync_two_way_with_peer_sync(push_after_pull=True)
+            if not (isinstance(first_res, dict) and first_res.get("ok")):
+                time.sleep(2.0)
+                _sync_two_way_with_peer_sync(push_after_pull=True)
+            _CLOUD_INITIAL_SYNC_DONE = True
+            time.sleep(PEER_SYNC_INTERVAL_SEC)
+        else:
+            _CLOUD_INITIAL_SYNC_DONE = True
+            time.sleep(2.5)
         while True:
             _sync_two_way_with_peer_sync(push_after_pull=True)
             time.sleep(PEER_SYNC_INTERVAL_SEC)
@@ -2999,6 +3037,16 @@ def _require_uploader_user_or_error(
 ) -> tuple[dict | None, JSONResponse | None]:
     raw_user = _extract_vip_user(req)
     if not raw_user:
+        if _is_cloud_boot_sync_pending() and _has_nonempty_bearer_token(req):
+            return None, JSONResponse(
+                status_code=503,
+                content={
+                    "success": False,
+                    "ok": False,
+                    "booting": True,
+                    "error": "Server dự phòng đang đồng bộ phiên đăng nhập, thử lại sau 2 giây...",
+                },
+            )
         return None, JSONResponse(
             status_code=401,
             content={
@@ -3511,6 +3559,16 @@ async def api_vip_me(req: Request):
     dev_id, dev_label, client_ip = _extract_device_info(req)
     u_obj = _extract_vip_user(req)
     if not u_obj:
+        if _is_cloud_boot_sync_pending() and _has_nonempty_bearer_token(req):
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "success": False,
+                    "ok": False,
+                    "booting": True,
+                    "error": "Server dự phòng đang đồng bộ phiên đăng nhập, thử lại sau 2 giây...",
+                },
+            )
         locked = _extract_vip_user(req, lock_notice=True)
         if locked:
             return JSONResponse(content={"success": True, "authenticated": False, "user": None, **locked})
