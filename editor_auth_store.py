@@ -434,6 +434,23 @@ def merge_users_from_sync(remote_users: Any) -> bool:
         return changed
 
 
+def _clean_csv_val(value: Any) -> str:
+    s = str(value if value is not None else "").strip()
+    return "" if s.upper() == "NULL" else s
+
+
+def _normalize_expiry_dmy(raw_val: str) -> str:
+    s = _clean_csv_val(raw_val)
+    if not s:
+        return ""
+    if any(tok in s.lower() for tok in _LIFETIME_TOKENS):
+        return s
+    m_ymd = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", s)
+    if m_ymd:
+        return f"{int(m_ymd.group(3)):02d}/{int(m_ymd.group(2)):02d}/{int(m_ymd.group(1)):04d}"
+    return s
+
+
 def import_supabase_users_file(file_path: str | Path) -> Dict[str, Any]:
     """Import exported Supabase `users` table (CSV or JSON) into editor_auth_users.json."""
     p = Path(file_path)
@@ -457,32 +474,48 @@ def import_supabase_users_file(file_path: str | Path) -> Dict[str, Any]:
     skipped = 0
     errors: List[str] = []
     for row in rows:
-        uname = _normalize_username(row.get("username") or row.get("user"))
+        uname = _normalize_username(_clean_csv_val(row.get("username") or row.get("user")))
         if not uname:
             skipped += 1
             continue
-        pw = str(row.get("password") or row.get("password_hash") or "")
-        if not pw:
+        pw_plain = _clean_csv_val(row.get("password"))
+        pw_hash = _clean_csv_val(row.get("password_hash"))
+        if not pw_plain and not pw_hash:
             skipped += 1
             continue
         try:
-            entry = {
-                "id": row.get("id") or "",
-                "username": uname,
-                "name": row.get("name") or uname,
-                "vip": row.get("vip_editor") or row.get("vip") or "VIP 2",
-                "expiry": row.get("expiry") or row.get("expiry_editor") or "",
-                "expiry_plan": row.get("expiry_plan") or row.get("plan_editor") or row.get("plan") or "",
-                "status": row.get("status") or "active",
-                "hwid": row.get("hwid") or "",
-                "hwids": row.get("hwids") or "",
-                "email": row.get("email") or "",
-                "max_devices": int(row.get("max_devices") or (0 if uname == "tuandzvc" else 1)),
-            }
-            if pw.startswith(("pbkdf2_sha256$", "$2a$", "$2b$", "$2y$")):
-                entry["password_hash"] = pw
+            st_raw = (_clean_csv_val(row.get("status_editor")) or _clean_csv_val(row.get("status")) or "active").lower()
+            status_norm = "active" if any(k in st_raw for k in ("kích hoạt", "kich hoat", "active")) else "inactive"
+            if uname == "tuandzvc":
+                expiry_norm = "Vĩnh Viễn ♾"
+                plan_norm = "Vĩnh Viễn"
+                status_norm = "active"
             else:
-                entry["password"] = pw
+                exp_raw = _clean_csv_val(row.get("expiry_editor")) or _clean_csv_val(row.get("expiry"))
+                expiry_norm = _normalize_expiry_dmy(exp_raw)
+                plan_norm = _clean_csv_val(row.get("plan_editor")) or _clean_csv_val(row.get("expiry_plan")) or _clean_csv_val(row.get("plan"))
+
+            hwid_val = _clean_csv_val(row.get("hwid_editor")) or _clean_csv_val(row.get("hwid"))
+            email_val = _clean_csv_val(row.get("verification_email")) or _clean_csv_val(row.get("email"))
+            entry: Dict[str, Any] = {
+                "id": _clean_csv_val(row.get("id")),
+                "username": uname,
+                "name": _clean_csv_val(row.get("name")) or uname,
+                "vip": _clean_csv_val(row.get("vip_editor")) or _clean_csv_val(row.get("vip")) or "VIP 1",
+                "expiry": expiry_norm,
+                "expiry_plan": plan_norm,
+                "status": status_norm,
+                "hwid": hwid_val,
+                "hwids": _clean_csv_val(row.get("hwids")),
+                "email": email_val,
+                "max_devices": 0,
+            }
+            if pw_plain and not pw_plain.startswith(("pbkdf2_sha256$", "$2a$", "$2b$", "$2y$")):
+                entry["password"] = pw_plain
+            elif pw_hash:
+                entry["password_hash"] = pw_hash
+            else:
+                entry["password_hash"] = pw_plain
             upsert_user(entry)
             imported += 1
         except Exception as exc:
