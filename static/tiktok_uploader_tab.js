@@ -16011,7 +16011,7 @@
                             <div class="flex flex-wrap gap-1.5">
                                 ${samples.map((s, i) => `<button type="button" data-tf-cs-sample="${i}" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-indigo-700 border border-slate-600/80 text-[10px] font-semibold text-sky-200 cursor-pointer transition">${esc(s.lbl)}</button>`).join('')}
                             </div>
-                            <textarea id="tfCsApDesc" rows="2" maxlength="${maxLen}" placeholder="${esc(form.explain_placeholder || 'Giải thích ngắn gọn...')}" class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-400 p-2 text-[11.5px] leading-snug text-slate-100 outline-none resize-none"></textarea>
+                            <textarea id="tfCsApDesc" rows="4" maxlength="${maxLen}" placeholder="${esc(form.explain_placeholder || 'Giải thích ngắn gọn...')}" class="w-full min-h-[104px] rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-400 p-2.5 text-[11.5px] leading-relaxed text-slate-100 outline-none resize-none"></textarea>
                         </div>
 
                         ${showUpload ? `
