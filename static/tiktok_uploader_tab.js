@@ -3402,6 +3402,7 @@
     }
 
     const DISQ_NOTICE_ACK_KEY = 'tikflow_ack_disq_notices_v1';
+    const DISQ_NOTICE_MIN_TS = 1798782000; // 2027-01-01 12:40:00 GMT+7
 
     function readAckDisqMap() {
         try {
@@ -3424,6 +3425,8 @@
 
     function isDisqAlertAcked(cid, al, ackMap = null) {
         if (!cid || !al || typeof al !== 'object') return true;
+        const ct = Number(al.create_time || 0);
+        if (ct <= DISQ_NOTICE_MIN_TS) return true;
         const map = ackMap || readAckDisqMap();
         const entry = map[cid];
         if (!entry || typeof entry !== 'object') return false;
@@ -3433,7 +3436,6 @@
         if (al.kind === 'video' && al.item_id && items.includes(String(al.item_id))) return true;
         if (al.kind === 'account') {
             const acctTs = Number(entry.acctTs || 0);
-            const ct = Number(al.create_time || 0);
             if (acctTs > 0 && ct <= acctTs) return true;
         }
         return false;
