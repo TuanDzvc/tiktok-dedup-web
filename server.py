@@ -1416,7 +1416,8 @@ def _fulfill_vip_order_unlocked(
         cfg = _get_payos_config()
         if (ord_type == "vip"
                 and (split or req_amount >= int(cfg["price_vnd"]))):
-            activate_paid_membership(u_rec, now_ts, int(ord_rec.get("duration_days") or cfg["duration_days"]), extend_active=split)
+            if activate_paid_membership(u_rec, now_ts, int(ord_rec.get("duration_days") or cfg["duration_days"]), extend_active=split):
+                u_rec["vip_updated_at"] = time.time_ns()
         credit_vnd = 0 if split and ord_type == 'vip' else max(0, int(amount_paid))
         if credit_vnd:
             u_rec["account_balance_vnd"] = max(0, int(u_rec.get("account_balance_vnd") or 0)) + credit_vnd
@@ -1511,7 +1512,9 @@ def _load_vip_users_unlocked() -> Dict[str, Dict[str, Any]]:
                     rec_ts = int(v.get("updated_at") or v.get("created_at") or 0)
                     if del_ts > 0 and del_ts >= rec_ts:
                         continue
-                    users[k] = v
+                    seeded_rec = dict(v)
+                    seeded_rec["is_bootstrap"] = True
+                    users[k] = seeded_rec
                     changed = True
         except Exception as e:
             logger.error(f"[VIPAuth] Lỗi giải mã VIP_USERS_SEED_B64: {e}")
@@ -1541,7 +1544,6 @@ def _load_vip_users_unlocked() -> Dict[str, Dict[str, Any]]:
         changed = True
     for user in users.values():
         if isinstance(user, dict) and ensure_usage_counts(user):
-            user['updated_at'] = int(time.time())
             changed = True
     if changed:
         _save_vip_users_unlocked(users)
@@ -1610,6 +1612,7 @@ def _user_record_timestamp(u_rec: Dict[str, Any]) -> int:
     ts = max(
         int(u_rec.get("updated_at") or u_rec.get("created_at") or 0),
         int(u_rec.get("account_balance_updated_at") or 0),
+        int(u_rec.get("vip_updated_at") or 0) // 1_000_000_000,
     )
     devs = u_rec.get("devices") if isinstance(u_rec.get("devices"), dict) else {}
     for d in devs.values():
@@ -1785,6 +1788,16 @@ def _merge_sync_state_unlocked(remote: Dict[str, Any]) -> Dict[str, Any]:
                 if permissions.get(stamp):
                     for key in (f"{feature}_access", f"{feature}_vault_id", stamp):
                         chosen[key] = permissions.get(key)
+        if not (lu_boot ^ ru_boot):
+            l_vip_ts = int(lu.get("vip_updated_at") or 0)
+            r_vip_ts = int(ru.get("vip_updated_at") or 0)
+            if (l_vip_ts > 0 or r_vip_ts > 0) and l_vip_ts != r_vip_ts:
+                vip_pick = lu if l_vip_ts > r_vip_ts else ru
+                for vk in ("role", "active", "expires_at", "vip_source", "vip_revoked_at", "vip_started_at", "vip_updated_at"):
+                    if vk in vip_pick:
+                        chosen[vk] = vip_pick[vk]
+                    else:
+                        chosen.pop(vk, None)
         chosen["scan_count"] = max(int(lu.get("scan_count") or 0), int(ru.get("scan_count") or 0))
         chosen["account_check_count"] = max(int(lu.get("account_check_count") or 0), int(ru.get("account_check_count") or 0))
         if 'dedup_check_count' in lu or 'dedup_check_count' in ru:
@@ -4870,6 +4883,8 @@ async def api_vip_admin_upsert_user(req: Request):
                     existing.pop("vip_revoked_at", None)
                     if parsed_exp_date is not None or parsed_exp_ts_in is not None or (days is not None and str(days).strip() != ""):
                         existing["vip_source"] = "admin"
+            if target_u != u_obj["username"] and (has_role_param or "active" in body or parsed_exp_date is not None or parsed_exp_ts_in is not None or (days is not None and str(days).strip() != "")):
+                existing["vip_updated_at"] = time.time_ns()
             if note_in is not None:
                 existing["note"] = str(note_in).strip()[:120]
             if target_u in UNLIMITED_DEVICE_USERS:
@@ -4897,6 +4912,7 @@ async def api_vip_admin_upsert_user(req: Request):
                 "account_check_count": 0,
                 "created_at": now_ts,
                 "updated_at": now_ts,
+                "vip_updated_at": time.time_ns(),
                 "token_ver": secrets.randbits(48) + 2,
                 "max_devices": m_dev,
                 "devices": {},

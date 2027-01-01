@@ -4485,6 +4485,7 @@
             const revenueTotal = document.getElementById('vipMonthlyRevenueTotal');
             try {
                 const resp = await fetch('/api/vip/admin/users', {
+                    cache: 'no-store',
                     headers: { 'Authorization': 'Bearer ' + getVipToken() }
                 });
                 const data = await resp.json();
@@ -4736,7 +4737,7 @@
                     body: JSON.stringify({ username: uname, role: 'vip', expires_date: dateVal, active: true })
                 });
                 const data = await resp.json();
-                if (!data.success) {
+                if (!resp.ok || !data.success) {
                     showToast('❌ ' + (data.error || 'Lỗi cập nhật ngày hết hạn'));
                     return;
                 }
