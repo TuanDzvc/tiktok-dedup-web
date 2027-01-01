@@ -6284,7 +6284,7 @@
                 });
             };
             window._tfRefreshMobCardThumbs = (cid) => {
-                const liveGrid = byId('tfMobileGrid');
+                const liveGrid = byId('tfDashMobileGrid') || byId('tfMobileGrid') || mobileGrid;
                 if (!liveGrid || !cid) return;
                 const boxEl = liveGrid.querySelector(`[data-tf-mob-thumbs="${CSS.escape(cid)}"]`);
                 if (boxEl) {
@@ -6306,6 +6306,12 @@
                         : `<span class="px-1.5 py-[2px] rounded-full bg-emerald-600/80 border border-emerald-300/50 text-white text-[8px] font-bold leading-none">✓ 0 gậy</span>`;
                     badgesEl.innerHTML = `${fypPillNew}${violPillNew}`;
                 }
+                const incVal = window._tfIncome30dMap?.get(cid);
+                if (incVal != null && Number.isFinite(Number(incVal))) {
+                    const incEl = liveGrid.querySelector(`[data-tf-mob-income="${CSS.escape(cid)}"]`);
+                    if (incEl) incEl.textContent = `$${Number(incVal).toFixed(2)}`;
+                }
+                try { liveGrid.dataset.tfMobSig = computeMobileSig(); } catch (_) {}
             };
             const activeYtWatchIds = new Set(snap.youtube_watch_active_ids || []);
             window._tfCookieIssueIds = window._tfCookieIssueIds || new Set();
@@ -6328,7 +6334,7 @@
                 const feFyp = srcItems.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.shadowban || v.is_fyp_restricted || (v.penalty_flag && !v.is_crp_punished))).length;
                 const fePen = srcItems.filter((v) => Number(v.appeal_status ?? 0) !== 1 && Boolean(v.is_crp_punished || v.is_takedown || v.shadowban || v.is_fyp_restricted || v.penalty_flag)).length;
                 const feAp = srcItems.filter((v) => [2, 3].includes(Number(v.appeal_status ?? 0))).length;
-                const vidKey = srcItems.slice(0, 9).map((v) => String(v.aweme_id || v.id || '')).join(',');
+                const vidKey = srcItems.slice(0, 9).map((v) => `${v.aweme_id || v.id || ''}:${v.visibility ?? ''}`).join(',');
                 const tc = srcItems.length ? `${srcItems.length}:${vidKey}:${feFyp}:${fePen}:${feAp}` : '0';
                 const mui = rt.mobile_ui || null;
                 const muiSig = mui && mui.active ? `${mui.phase}|${mui.idx}|${mui.pct}|${mui.status_text || ''}` : '0';
@@ -12365,6 +12371,21 @@
                 fetchedAt: Date.now(),
                 coverCache: covMap,
             });
+            if (typeof _tfMobIdb?.save === 'function') {
+                try { _tfMobIdb.save(cid, listCopy, covMap); } catch (_) {}
+            }
+        }
+        if (userObj && userObj.income_30d_usd != null && Number.isFinite(Number(userObj.income_30d_usd))) {
+            const incVal = Number(userObj.income_30d_usd);
+            window._tfIncome30dMap = window._tfIncome30dMap || new Map();
+            window._tfIncome30dMap.set(cid, incVal);
+            const chObjInc = (latestState?.snapshot?.channels || []).find((c) => c.id === cid);
+            if (chObjInc) {
+                chObjInc.stats = chObjInc.stats || {};
+                chObjInc.stats.income_30d_usd = incVal;
+            }
+            const incEl = document.querySelector(`[data-tf-mob-income="${CSS.escape(cid)}"]`);
+            if (incEl) incEl.textContent = `$${incVal.toFixed(2)}`;
         }
         if (userObj && userObj.is_private != null) {
             const isPrivMob = Boolean(userObj.is_private);
@@ -12412,11 +12433,12 @@
                 if (st === 'done') toast(`✅ ${job.username || cid} · ${job.phase_text}`, job.failed > 0 ? 'warn' : 'success');
                 else toast(`❌ ${job.username || cid} · ${job.label}: ${job.error || job.phase_text}`, 'error');
             }
+            const code = Number(job.action_code || 0);
+            const isDel = code === 4 || code === 5;
+            let syncedMobFromOkIds = false;
             if (Array.isArray(job.ok_ids) && job.ok_ids.length) {
                 let seen = appliedFullJobIds.get(jid);
                 if (!seen) { seen = new Set(); appliedFullJobIds.set(jid, seen); }
-                const code = Number(job.action_code || 0);
-                const isDel = code === 4 || code === 5;
                 const newIds = [];
                 for (const rawId of job.ok_ids) {
                     const vid = String(rawId);
@@ -12456,7 +12478,57 @@
                         }
                         if (!mobItems) mobItems = cacheE.items;
                     }
-                    if (mobItems) syncChannelVideosToMobCard(cid, mobItems);
+                    if (mobItems) {
+                        syncChannelVideosToMobCard(cid, mobItems);
+                        syncedMobFromOkIds = true;
+                    }
+                }
+            }
+            // Khi thao tác TOÀN KÊNH hoàn tất không lỗi, đồng bộ chắc chắn 100% toàn bộ cache + thẻ Mobile ngoài
+            // (kể cả khi ok_ids bị cắt hoặc cache được nạp lại sau khi job chạy xong).
+            if (st === 'done' && Number(job.failed || 0) === 0 && Number(job.ok || 0) > 0) {
+                let changedAll = false;
+                if (cpOpen && cid === cpState.channelId) {
+                    if (isDel && (cpState.items.length || cpState.refillItems.length)) {
+                        cpState.items = [];
+                        cpState.refillItems = [];
+                        cpState.selected.clear();
+                        cpDirty = true;
+                        changedAll = true;
+                    } else if (code === 1 || code === 2 || code === 3) {
+                        for (const list of [cpState.items, cpState.refillItems]) {
+                            for (const it of list) {
+                                if (Number(it.visibility) !== code) {
+                                    it.visibility = code;
+                                    cpDirty = true;
+                                    changedAll = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                const fullE = window._tfPvChannelCache?.get(cid);
+                const miniE = window._tfPvMiniCache?.get(cid);
+                let mobItems = null;
+                for (const cacheE of [fullE, miniE]) {
+                    if (!cacheE || !Array.isArray(cacheE.items)) continue;
+                    if (isDel) {
+                        if (cacheE.items.length) {
+                            cacheE.items = [];
+                            changedAll = true;
+                        }
+                    } else if (code === 1 || code === 2 || code === 3) {
+                        for (const it of cacheE.items) {
+                            if (Number(it.visibility) !== code) {
+                                it.visibility = code;
+                                changedAll = true;
+                            }
+                        }
+                    }
+                    if (!mobItems) mobItems = cacheE.items;
+                }
+                if (mobItems && changedAll) {
+                    syncChannelVideosToMobCard(cid, mobItems);
                 }
             }
         }
