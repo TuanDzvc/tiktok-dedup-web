@@ -2993,6 +2993,25 @@ def _require_uploader_user(req: Request) -> dict | None:
     return user if _uploader_owner_key(user) else None
 
 
+def _require_uploader_user_or_error(
+    req: Request,
+    forbidden_msg: str = "Tài khoản chưa được cấp quyền TikFlow Uploader.",
+) -> tuple[dict | None, JSONResponse | None]:
+    raw_user = _extract_vip_user(req)
+    if not raw_user:
+        return None, JSONResponse(
+            status_code=401,
+            content={
+                "ok": False,
+                "auth_expired": True,
+                "error": "Phiên đăng nhập đã hết hạn hoặc mất kết nối phiên. Vui lòng F5 và đăng nhập lại.",
+            },
+        )
+    if not _uploader_owner_key(raw_user):
+        return None, JSONResponse(status_code=403, content={"ok": False, "error": forbidden_msg})
+    return raw_user, None
+
+
 def _uploader_owner_key(user: dict | None) -> str:
     if not user or not user.get("active", True):
         return ""
@@ -3069,9 +3088,9 @@ def _startup_local_uploader_agent():
 
 @app.get("/api/uploader-agent/state")
 async def api_uploader_agent_state(req: Request, agent_id: str = "", frames: int = 0):
-    user = _require_uploader_user(req)
-    if not user:
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Tài khoản chưa được cấp quyền TikFlow Uploader."})
+    user, err_resp = _require_uploader_user_or_error(req)
+    if err_resp:
+        return err_resp
     owner = _uploader_owner_key(user)
     data = _UPLOADER_AGENT_HUB.get_web_state(owner, agent_id=agent_id, want_frames=bool(frames))
     data["is_host_pc"] = owner == "__host_admin__" and not _is_cloud_runtime() and os.name == "nt"
@@ -3110,9 +3129,9 @@ async def api_uploader_agent_token(req: Request):
 
 @app.post("/api/uploader-agent/download-installer")
 async def api_uploader_agent_download_installer(req: Request):
-    user = _require_uploader_user(req)
-    if not user:
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Tài khoản chưa được cấp quyền tải Web Agent."})
+    user, err_resp = _require_uploader_user_or_error(req, forbidden_msg="Tài khoản chưa được cấp quyền tải Web Agent.")
+    if err_resp:
+        return err_resp
     body = {}
     try:
         raw = await req.body()
@@ -3152,9 +3171,9 @@ async def api_uploader_agent_download_installer(req: Request):
 
 @app.post("/api/uploader-agent/command")
 async def api_uploader_agent_command(req: Request):
-    user = _require_uploader_user(req)
-    if not user:
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Tài khoản chưa được cấp quyền TikFlow Uploader."})
+    user, err_resp = _require_uploader_user_or_error(req)
+    if err_resp:
+        return err_resp
     try:
         body = await req.json()
         if not isinstance(body, dict):
@@ -4983,6 +5002,11 @@ async def api_check_channel(req: Request, background_tasks: BackgroundTasks):
 
     is_tuandzvcc = bool(vip_user and str(vip_user.get("username") or "").strip().lower() == "tuandzvcc")
     uploader_comparison = req.url.path == "/api/uploader-agent/compare-posts"
+    if uploader_comparison and not vip_user:
+        return JSONResponse(
+            status_code=401,
+            content={"success": False, "auth_expired": True, "error": "Phiên đăng nhập đã hết hạn. Vui lòng F5 và đăng nhập lại."},
+        )
     if uploader_comparison and not _uploader_owner_key(vip_user):
         return JSONResponse(status_code=403, content={"success": False, "error": "Tài khoản chưa được cấp quyền TikFlow Uploader."})
     comparison_ids = body.get("comparison_ids") if uploader_comparison else None

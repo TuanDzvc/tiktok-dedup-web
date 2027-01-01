@@ -4233,14 +4233,31 @@
             showToast('Đã đăng xuất. Đang chuyển về Chế độ Miễn Phí (10 lượt/ngày theo Mã máy).');
         }
 
-        async function initVipAuthOnStartup() {
+        let _vipAuthRetryTimer = null;
+        async function initVipAuthOnStartup(retryAttempt = 0) {
+            if (_vipAuthRetryTimer) {
+                clearTimeout(_vipAuthRetryTimer);
+                _vipAuthRetryTimer = null;
+            }
             const tok = getVipToken();
             try {
                 const resp = await fetch('/api/vip/me', {
                     headers: getDeviceHeaders(Boolean(tok))
                 });
+                if (!resp.ok) {
+                    if (tok && retryAttempt < 3) {
+                        _vipAuthRetryTimer = setTimeout(() => initVipAuthOnStartup(retryAttempt + 1), 2500);
+                        return;
+                    }
+                    if (tok) {
+                        return;
+                    }
+                    currentVipUser = null;
+                    renderVipNav();
+                    return;
+                }
                 const data = await resp.json();
-                if (tok && data.lock_reason === 'shared_devices') {
+                if (tok && data && data.lock_reason === 'shared_devices') {
                     openVipAccountLockNotice();
                     return;
                 }
@@ -4265,14 +4282,22 @@
                     } catch (e) {}
                     return;
                 }
-                if (tok) {
-                    if (data && data.device_blocked && data.error) {
+                if (tok && data && data.success === true && data.authenticated === false) {
+                    if (data.device_blocked && data.error) {
                         showToast(data.error);
                     }
                     localStorage.removeItem('tikflow_vip_token');
+                } else if (tok) {
+                    return;
                 }
             } catch (e) {
-                if (tok) localStorage.removeItem('tikflow_vip_token');
+                if (tok && retryAttempt < 3) {
+                    _vipAuthRetryTimer = setTimeout(() => initVipAuthOnStartup(retryAttempt + 1), 2500);
+                    return;
+                }
+                if (tok) {
+                    return;
+                }
             }
             currentVipUser = null;
             renderVipNav();
@@ -4281,6 +4306,16 @@
                 openNoticeModal();
             }
         }
+
+        window.addEventListener('storage', (ev) => {
+            if (ev.key !== 'tikflow_vip_token') return;
+            if (ev.newValue) {
+                initVipAuthOnStartup(0);
+            } else {
+                currentVipUser = null;
+                renderVipNav();
+            }
+        });
 
         function openVipAdminModal() {
             if (!currentVipUser) {
@@ -11982,6 +12017,6 @@
     <script src="/static/video_comparison.js?v=20261215_channel_labels"></script>
     <script src="/static/channel_groups_board.js?v=20261224_swr_cache"></script>
     <script src="/static/outlook_oauth_tab.js?v=20261231_mail_2way_sync"></script>
-    <script src="/static/tiktok_uploader_tab.js?v=20270101_smart_bitrate_ui"></script>
+    <script src="/static/tiktok_uploader_tab.js?v=20270101_auth_persist_fix"></script>
 </body>
 </html>

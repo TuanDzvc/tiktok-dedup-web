@@ -2208,6 +2208,7 @@
         return await res.json();
     }
 
+    let _lastAuthExpiredPromptAt = 0;
     async function apiCmd(action, payload = {}, waitSec = undefined, agentId = undefined, signal = undefined) {
         if (action === 'start_channels' || action === 'start_group_upload') {
             payload = { ...payload, overrides: { open_folder_upload_monitor: folderMonitorEnabled(), ...payload.overrides } };
@@ -2224,6 +2225,13 @@
         });
         const data = await res.json().catch(() => ({ ok: false, error: 'HTTP ' + res.status }));
         if (!res.ok || !data.ok) {
+            if (res.status === 401 && data && data.auth_expired && typeof openVipModal === 'function') {
+                const now = Date.now();
+                if (now - _lastAuthExpiredPromptAt > 5000) {
+                    _lastAuthExpiredPromptAt = now;
+                    try { openVipModal(true); } catch (_) {}
+                }
+            }
             const error = new Error(data.error || ('Lỗi ' + res.status));
             error.status = res.status;
             throw error;
