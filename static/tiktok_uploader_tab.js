@@ -15882,27 +15882,28 @@
                     { lbl: 'Nội dung tuân thủ', val: 'This content complies with TikTok Community Guidelines. Please manually review and restore it. Thank you!' },
                 ];
 
+            const hasPostCard = Boolean(d?.post_text || covSrc);
             showDesktopModal('max-w-[600px]', `
                 <div class="rounded-2xl border border-indigo-400/50 p-4 sm:p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl max-h-[88vh] overflow-y-auto custom-scrollbar" style="background:linear-gradient(155deg,#15142d 0%,#131b30 55%,#142033 100%);">
-                    <div class="flex items-start justify-between gap-3">
-                        <div class="flex items-start gap-2.5 min-w-0">
-                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-xs shrink-0 mt-0.5 shadow-sm"><i class="fa-solid fa-shield-halved"></i></span>
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-xs shrink-0 shadow-sm"><i class="fa-solid fa-shield-halved"></i></span>
                             <div class="min-w-0">
                                 <div class="text-base font-black text-white flex items-center gap-1.5 flex-wrap leading-tight">
                                     <span>Chi tiết thông báo ·</span>
                                     <button type="button" id="tfCsCopyUserBtn" title="Bấm để copy user" class="text-amber-400 hover:text-amber-300 hover:underline cursor-pointer transition truncate">${esc(d?.channel || lbl)}</button>
                                     ${notFlagHtml}
                                 </div>
-                                <div class="text-[11px] text-violet-300 mt-1 flex items-center gap-1.5">
+                                ${!hasPostCard ? `<div class="text-[11px] text-violet-300 mt-1 flex items-center gap-1.5">
                                     <span>${String(d?.object_type || cs.object_type) === '1' ? 'Video ID' : 'Object ID'}:</span>
                                     <button type="button" id="tfCsHeaderCopyIdBtn" title="Bấm để copy ID" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600/80 hover:border-sky-300 text-[10.5px] font-mono font-bold text-white cursor-pointer transition"><span>${esc(d?.object_id || cs.object_id)}</span><i class="fa-regular fa-copy text-[9.5px] text-sky-300"></i></button>
-                                </div>
+                                </div>` : ''}
                             </div>
                         </div>
                         <button type="button" id="tfCsBackBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-[11px] cursor-pointer shrink-0">← Quay lại</button>
                     </div>
 
-                    ${(d?.post_text || covSrc) ? `
+                    ${hasPostCard ? `
                     <div class="flex items-center gap-3 rounded-xl bg-slate-900/80 border border-slate-700/80 p-2.5">
                         <div class="w-12 h-16 rounded-lg overflow-hidden bg-slate-950 border border-slate-700 shrink-0 flex items-center justify-center text-slate-500 text-sm">
                             ${covSrc ? `<img src="${esc(covSrc)}" class="w-full h-full object-cover" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.textContent='🎬'" />` : '🎬'}
