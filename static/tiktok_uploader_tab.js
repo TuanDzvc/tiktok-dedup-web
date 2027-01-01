@@ -3401,6 +3401,89 @@
         } catch (_) {}
     }
 
+    const DISQ_NOTICE_ACK_KEY = 'tikflow_ack_disq_notices_v1';
+
+    function readAckDisqMap() {
+        try {
+            const parsed = JSON.parse(localStorage.getItem(DISQ_NOTICE_ACK_KEY) || '{}');
+            return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function writeAckDisqMap(map) {
+        try {
+            const keys = Object.keys(map || {});
+            if (keys.length > 300) {
+                keys.slice(0, keys.length - 300).forEach((k) => delete map[k]);
+            }
+            localStorage.setItem(DISQ_NOTICE_ACK_KEY, JSON.stringify(map));
+        } catch (_) {}
+    }
+
+    function isDisqAlertAcked(cid, al, ackMap = null) {
+        if (!cid || !al || typeof al !== 'object') return true;
+        const map = ackMap || readAckDisqMap();
+        const entry = map[cid];
+        if (!entry || typeof entry !== 'object') return false;
+        const nids = Array.isArray(entry.nids) ? entry.nids : [];
+        const items = Array.isArray(entry.items) ? entry.items : [];
+        if (al.nid && nids.includes(String(al.nid))) return true;
+        if (al.kind === 'video' && al.item_id && items.includes(String(al.item_id))) return true;
+        if (al.kind === 'account') {
+            const acctTs = Number(entry.acctTs || 0);
+            const ct = Number(al.create_time || 0);
+            if (acctTs > 0 && ct <= acctTs) return true;
+        }
+        return false;
+    }
+
+    function getUnreadDisqAlerts(ch) {
+        const cid = String(ch?.id || '');
+        const alerts = Array.isArray(ch?.monetize?.alert_notices) ? ch.monetize.alert_notices : [];
+        if (!cid || !alerts.length) return [];
+        const ackMap = readAckDisqMap();
+        return alerts.filter((al) => !isDisqAlertAcked(cid, al, ackMap));
+    }
+
+    function refreshNoticeDots(cid) {
+        if (!cid) return;
+        const ch = (latestState?.snapshot?.channels || []).find((c) => c.id === cid) || { id: cid };
+        const unreadCnt = getUnreadDisqAlerts(ch).length;
+        const sel = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') ? CSS.escape(cid) : cid;
+        document.querySelectorAll(`[data-tf-not-dot="${sel}"]`).forEach((dot) => {
+            dot.classList.toggle('hidden', unreadCnt <= 0);
+            const btn = dot.closest('button');
+            if (btn) {
+                btn.title = unreadCnt > 0
+                    ? `Có ${unreadCnt} thông báo loại video / tài khoản chưa xem`
+                    : (btn.hasAttribute('data-tf-notices') ? 'Xem thông báo hệ thống TikTok' : 'Thông báo hệ thống');
+            }
+        });
+    }
+
+    function ackDisqNotice(cid, { nid = '', item_id = '', kind = '', create_time = 0 } = {}) {
+        if (!cid) return;
+        const map = readAckDisqMap();
+        const cur = (map[cid] && typeof map[cid] === 'object') ? map[cid] : {};
+        const nids = Array.isArray(cur.nids) ? cur.nids.map(String) : [];
+        const items = Array.isArray(cur.items) ? cur.items.map(String) : [];
+        let acctTs = Number(cur.acctTs || 0);
+        if (nid && !nids.includes(String(nid))) nids.push(String(nid));
+        if (item_id && !items.includes(String(item_id))) items.push(String(item_id));
+        if (kind === 'account') {
+            acctTs = Math.max(acctTs, Number(create_time || 0) || Math.floor(Date.now() / 1000));
+        }
+        map[cid] = {
+            nids: nids.slice(-80),
+            items: items.slice(-80),
+            acctTs,
+        };
+        writeAckDisqMap(map);
+        refreshNoticeDots(cid);
+    }
+
     function openChannelStrikeScannerModal(channelOrId, expectedStrikes = 0, opts = {}) {
         const snap = latestState?.snapshot || {};
         const channel = (typeof channelOrId === 'string')
@@ -3484,7 +3567,7 @@
             <div class="w-full max-w-[540px] rounded-2xl border border-rose-500/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
                 <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                     <div class="min-w-0">
-                        <div class="text-[13.5px] font-black text-white truncate flex items-center gap-1.5"><span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white text-[10.5px] shadow-sm shadow-rose-500/40 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span><span class="truncate">Danh sách Video bị gậy · <span class="text-rose-300">${esc(handleText)}</span></span>${strikeFlagHtml}</div>
+                        <div class="text-[13.5px] font-black text-white truncate flex items-center gap-1.5"><span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white text-[10.5px] shadow-sm shadow-rose-500/40 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span><span class="truncate">Danh sách Video bị gậy · <button type="button" id="tfStrikeCopyUserBtn" title="Bấm để copy user" class="text-rose-300 hover:text-rose-200 hover:underline cursor-pointer transition">${esc(handleText)}</button></span>${strikeFlagHtml}</div>
                         <div id="tfStrikeScanStatus" class="text-[10.5px] leading-none text-slate-300 mt-1 flex items-center gap-1.5 flex-wrap"></div>
                     </div>
                     <button type="button" id="tfStrikeScanClose" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold flex items-center justify-center cursor-pointer shrink-0">×</button>
@@ -3509,6 +3592,7 @@
         document.addEventListener('keydown', onEsc);
         ov.addEventListener('pointerdown', (e) => { if (e.target === ov) closeModal(); });
         byId('tfStrikeScanClose')?.addEventListener('click', closeModal);
+        byId('tfStrikeCopyUserBtn')?.addEventListener('click', () => { if (handleClean) copyQuick(handleClean, 'User'); });
 
         const getStrikeList = () => Array.from(itemsMap.values()).filter((v) => isActiveStrikeVideo(v));
 
@@ -4842,9 +4926,8 @@
             });
             const p = {};
             for (const x of fmt.formatToParts(new Date(s * 1000))) p[x.type] = x.value;
-            const curYear = fmt.formatToParts(new Date()).find((x) => x.type === 'year')?.value || '';
             const hr = p.hour === '24' ? '00' : p.hour;
-            const shortDate = p.year === curYear ? `${p.day}/${p.month}` : `${p.day}/${p.month}/${p.year.slice(-2)}`;
+            const shortDate = `${p.day}/${p.month}`;
             return { date: `${p.day}/${p.month}/${p.year}`, shortDate, time: `${hr}:${p.minute}`, full: `${p.day}/${p.month}/${p.year} ${hr}:${p.minute}:${p.second}` };
         };
         const fmtShortDate = (ts) => {
@@ -4918,7 +5001,7 @@
             <div class="rounded-2xl overflow-hidden border-2 border-cyan-400/70 shadow-2xl text-white" style="background:linear-gradient(180deg,#232946 0%,#1f2547 100%);">
                 <div class="flex items-center justify-between px-3.5 py-1.5 bg-[#181c33] border-b border-white/10">
                     <div class="flex items-center gap-1.5 text-[11.5px] font-bold text-slate-100 truncate">
-                        <span class="text-[11px]">📱</span><span class="truncate">TikFlow · Hồ sơ &amp; Videos · <span class="text-sky-300">${esc(handleText)}</span></span>
+                        <span class="text-[11px]">📱</span><span class="truncate">TikFlow · Hồ sơ &amp; Videos · <button type="button" id="tfPvHeaderCopyUserBtn" title="Bấm để copy user" class="text-sky-300 hover:text-cyan-200 hover:underline cursor-pointer transition">${esc(handleText)}</button></span>
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
                         <button type="button" id="tfPvRefresh" title="Tải lại từ API" class="w-6 h-6 rounded-md bg-white/10 hover:bg-sky-600 text-slate-200 hover:text-white text-[10px] flex items-center justify-center transition cursor-pointer"><i class="fa-solid fa-arrows-rotate"></i></button>
@@ -4974,9 +5057,10 @@
                         </div>
                     </div>
                     <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2 mt-2.5">
-                        <button type="button" id="tfPvBtnNotices" ${quickDis} class="h-9 rounded-xl bg-gradient-to-r from-[#23406d] to-[#1e355b] enabled:hover:brightness-125 disabled:opacity-45 border border-sky-400/50 text-[11.5px] font-extrabold text-white flex items-center justify-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed px-2">
+                        ${(() => { const pvNotAlertCnt = getUnreadDisqAlerts(channel).length; return `<button type="button" id="tfPvBtnNotices" ${quickDis} title="${pvNotAlertCnt > 0 ? `Có ${pvNotAlertCnt} thông báo loại video / tài khoản chưa xem` : 'Thông báo hệ thống'}" class="relative h-9 rounded-xl bg-gradient-to-r from-[#23406d] to-[#1e355b] enabled:hover:brightness-125 disabled:opacity-45 border border-sky-400/50 text-[11.5px] font-extrabold text-white flex items-center justify-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed px-2">
                             <i class="fa-solid fa-bell text-amber-300"></i><span class="truncate">Thông báo</span>
-                        </button>
+                            <span data-tf-not-dot="${esc(channel.id)}" class="${pvNotAlertCnt > 0 ? '' : 'hidden'} absolute top-1 right-1.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-1 ring-white/85 shadow-[0_0_6px_rgba(244,63,94,0.95)] animate-pulse pointer-events-none"></span>
+                        </button>`; })()}
                         <button type="button" id="tfPvBtnManualUpload" ${quickDis} class="relative h-9 w-[46px] rounded-xl flex items-center justify-center cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed hover:scale-105 active:scale-95 transition-all duration-150 shrink-0" style="background:linear-gradient(90deg,#25f4ee 0%,#25f4ee 48%,#fe2c55 52%,#fe2c55 100%);padding:0 3.5px;box-shadow:0 3px 12px rgba(254,44,85,0.35);">
                             <span class="w-full h-full rounded-[9px] bg-white text-slate-950 font-black text-xl leading-none flex items-center justify-center">+</span>
                         </button>
@@ -5101,6 +5185,7 @@
             pvOverlay.remove();
         };
         byId('tfPvCopyHandle').onclick = () => { if (handleClean) copyQuick(handleClean, 'user'); };
+        byId('tfPvHeaderCopyUserBtn')?.addEventListener('click', () => { if (handleClean) copyQuick(handleClean, 'User'); });
         byId('tfPvBtnBalance')?.addEventListener('click', () => {
             if (!channel.has_cookie) return toast('Kênh chưa đăng nhập (chưa có cookie TikTok).', 'warn');
             renderTransactionsModal(channel.id).catch((e) => toast(e.message, 'error'));
@@ -6044,9 +6129,8 @@
                 });
                 const p = {};
                 for (const x of fmt.formatToParts(new Date(t * 1000))) p[x.type] = x.value;
-                const curYear = fmt.formatToParts(new Date()).find((x) => x.type === 'year')?.value || '';
                 const hr = p.hour === '24' ? '00' : p.hour;
-                const shortDate = p.year === curYear ? `${p.day}/${p.month}` : `${p.day}/${p.month}/${p.year.slice(-2)}`;
+                const shortDate = `${p.day}/${p.month}`;
                 return { shortDate, fullDate: `${p.day}/${p.month}/${p.year}`, time: `${hr}:${p.minute}`, full: `${p.day}/${p.month}/${p.year} ${hr}:${p.minute}:${p.second}` };
             };
             const fmtMobDate = (ts) => {
@@ -6637,9 +6721,10 @@
                                 })()}
                             </div>
                             <div data-tf-mob-bottom-actions="${esc(ch.id)}" class="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-1 pt-0.5 shrink-0">
-                                <button type="button" data-tf-mob-notices="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="Thông báo hệ thống" class="h-[24px] min-w-0 px-1 rounded-lg bg-gradient-to-r from-[#23406d] to-[#1e355b] enabled:hover:brightness-125 enabled:hover:border-sky-300 disabled:opacity-45 border border-sky-400/50 text-[8.5px] font-extrabold text-white flex items-center justify-center gap-1 transition cursor-pointer disabled:cursor-not-allowed">
+                                ${(() => { const mobNotAlertCnt = getUnreadDisqAlerts(ch).length; return `<button type="button" data-tf-mob-notices="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="${mobNotAlertCnt > 0 ? `Có ${mobNotAlertCnt} thông báo loại video / tài khoản chưa xem` : 'Thông báo hệ thống'}" class="relative h-[24px] min-w-0 px-1 rounded-lg bg-gradient-to-r from-[#23406d] to-[#1e355b] enabled:hover:brightness-125 enabled:hover:border-sky-300 disabled:opacity-45 border border-sky-400/50 text-[8.5px] font-extrabold text-white flex items-center justify-center gap-1 transition cursor-pointer disabled:cursor-not-allowed">
                                     <i class="fa-solid fa-bell text-amber-300 text-[8.5px] shrink-0"></i><span class="truncate">Thông báo</span>
-                                </button>
+                                    <span data-tf-not-dot="${esc(ch.id)}" class="${mobNotAlertCnt > 0 ? '' : 'hidden'} absolute top-[2px] right-[3px] w-2 h-2 rounded-full bg-rose-500 ring-1 ring-white/85 shadow-[0_0_6px_rgba(244,63,94,0.95)] animate-pulse pointer-events-none"></span>
+                                </button>`; })()}
                                 <button type="button" data-tf-mob-manual-upload="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="Đăng video thủ công" class="relative h-[24px] w-[30px] rounded-lg flex items-center justify-center cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed enabled:hover:scale-105 active:scale-95 transition-all duration-150 shrink-0" style="background:linear-gradient(90deg,#25f4ee 0%,#25f4ee 48%,#fe2c55 52%,#fe2c55 100%);padding:0 2.5px;box-shadow:0 2px 8px rgba(254,44,85,0.35);">
                                     <span class="w-full h-full rounded-[6px] bg-white text-slate-950 font-black text-[14px] leading-none flex items-center justify-center">+</span>
                                 </button>
@@ -7526,7 +7611,7 @@
                     <td title="${esc(ch.resolved_upload_folder || (ch.folder_exists && ch.pending_videos === 0 ? 'Kênh chưa có thư mục video được gán' : ''))}" class="text-center font-extrabold ${ch.pending_videos > 0 ? 'text-amber-300' : 'text-slate-400'}">${ch.pending_videos}</td>
                     <td class="text-center">${todayPill}</td>
                     <td class="text-center" onclick="event.stopPropagation()">
-                        <button type="button" data-tf-notices="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="Xem thông báo hệ thống TikTok" class="h-7 px-2.5 rounded-md bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] hover:brightness-110 border border-sky-300/60 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shadow-sm transition"><i class="fa-regular fa-bell text-amber-300 text-[10.5px]"></i><span>Xem</span></button>
+                        ${(() => { const tblNotAlertCnt = getUnreadDisqAlerts(ch).length; return `<button type="button" data-tf-notices="${esc(ch.id)}" ${!ch.has_cookie ? 'disabled' : ''} title="${tblNotAlertCnt > 0 ? `Có ${tblNotAlertCnt} thông báo loại video / tài khoản chưa xem` : 'Xem thông báo hệ thống TikTok'}" class="relative h-7 px-2.5 rounded-md bg-gradient-to-br from-[#2563eb] to-[#1d4ed8] hover:brightness-110 border border-sky-300/60 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shadow-sm transition"><i class="fa-regular fa-bell text-amber-300 text-[10.5px]"></i><span>Xem</span><span data-tf-not-dot="${esc(ch.id)}" class="${tblNotAlertCnt > 0 ? '' : 'hidden'} absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[#131b2e] animate-pulse pointer-events-none"></span></button>`; })()}
                     </td>
                     <td class="text-center whitespace-nowrap" onclick="event.stopPropagation()">
                         <div class="tf-row-actions inline-flex items-center gap-1">
@@ -13843,6 +13928,9 @@
         const vid = String(v.aweme_id || v.vid || v.id || '');
         const desc = String(v.desc || v.description || '—');
         const isCrp = Boolean(v.is_crp_punished);
+        if (isCrp && vid) {
+            ackDisqNotice(channelId, { item_id: vid, kind: 'video', create_time: Number(v.punish_time || v.create_time || 0) });
+        }
         const issuer = String(v.issuer || (isCrp ? 'CRP (Quỹ BKT)' : 'FQ'));
         const penId = String(v.penalty_id ?? '0');
         const apSt = Number(v.appeal_status ?? 0);
@@ -14128,9 +14216,10 @@
                 if (ok) {
                     v.appeal_status = 2;
                     markVideoAppealingInCaches(channelId, vid);
+                    ackDisqNotice(channelId, { item_id: vid, kind: 'video', create_time: Number(v.punish_time || v.create_time || 0) });
                     toast(`✅ Đã gửi kháng nghị video ${vid}!`, 'success');
                     if (typeof onUpdated === 'function') onUpdated();
-                    openPenaltyRecordModal(channelId, v, onUpdated);
+                    openPenaltyRecordModal(channelId, v, onUpdated, onBack);
                 } else {
                     const msgEl = byId('tfPenAppealMsg');
                     if (msgEl) {
@@ -15378,6 +15467,7 @@
     }
 
     async function openAccountDisqAppealModal(channelId, noticeObj = null, backToNoticesResp = null) {
+        ackDisqNotice(channelId, { nid: noticeObj?.nid || '', kind: 'account', create_time: Number(noticeObj?.create_time || 0) || Math.floor(Date.now() / 1000) });
         const lbl = channelLabelById(channelId);
         const d = await withOverlay('Đang đọc chi tiết vi phạm tài khoản từ TikTok...', lbl, () => apiCmd('utility_action', { kind: 'crp_account_detail', channel_id: channelId }, 25));
         const reasons = Array.isArray(d?.reasons) ? d.reasons : [];
@@ -15413,7 +15503,7 @@
                 <div class="flex items-start justify-between gap-3">
                     <div class="space-y-1">
                         <div class="flex items-center gap-2 flex-wrap">
-                            <div class="text-sm font-black text-white">Chi tiết tài khoản bị loại · <span class="text-amber-400">${esc(d.channel || lbl)}</span></div>
+                            <div class="text-sm font-black text-white">Chi tiết tài khoản bị loại · <button type="button" id="tfAcctDisqCopyUserBtn" title="Bấm để copy user" class="text-amber-400 hover:text-amber-300 hover:underline cursor-pointer transition">${esc(d.channel || lbl)}</button></div>
                             ${regBadge}
                         </div>
                     </div>
@@ -15459,6 +15549,10 @@
         if (backToNoticesResp) {
             byId('tfNotAcctBackBtn')?.addEventListener('click', () => renderSystemNoticesModal(channelId, backToNoticesResp).catch((e) => toast(e.message, 'error')));
         }
+        byId('tfAcctDisqCopyUserBtn')?.addEventListener('click', () => {
+            const rawU = String(d.channel || lbl).replace(/^@+/, '');
+            if (rawU) copyQuick(rawU, 'User');
+        });
         const acctPresetEl = byId('tfNotAcctPreset');
         const acctCustomEl = byId('tfNotAcctCustom');
         if (acctPresetEl && acctCustomEl) {
@@ -15503,6 +15597,9 @@
                 }
                 if (ok && byId('tfNotAcctSubmitBtn')) {
                     byId('tfNotAcctSubmitBtn').disabled = true;
+                }
+                if (ok) {
+                    ackDisqNotice(channelId, { nid: noticeObj?.nid || '', kind: 'account', create_time: Number(noticeObj?.create_time || 0) || Math.floor(Date.now() / 1000) });
                 }
             } catch (e) {
                 if (byId('tfNotAcctMsg')) {
@@ -15550,6 +15647,11 @@
             { id: 'monetization', lbl: 'Kiếm tiền', cnt: counts.monetization ?? 0 },
         ];
         const notChObj = (latestState?.snapshot?.channels || []).find((c) => c.id === cid) || {};
+        if (Array.isArray(r?.alert_notices) && notChObj?.id) {
+            notChObj.monetize = notChObj.monetize || {};
+            notChObj.monetize.alert_notices = r.alert_notices;
+            refreshNoticeDots(cid);
+        }
         const notCc = String(notChObj?.monetize?.country || notChObj?.country || r?.region || '').trim().toUpperCase();
         const notFlagHtml = (notCc && notCc !== '—') ? regionFlagImg(notCc, 'w-4 h-3 inline-block rounded-[2px] shadow-sm shrink-0', '') : '';
         showDesktopModal('max-w-[680px]', `
@@ -15559,7 +15661,7 @@
                         <div class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 text-lg"><i class="fa-regular fa-bell"></i></div>
                         <div>
                             <div class="text-base font-black text-white">Thông báo hệ thống TikTok</div>
-                            <div class="text-xs text-slate-300 flex items-center gap-1.5 flex-wrap"><span>Kênh:</span><b class="text-amber-400">${esc(r.channel || lbl)}</b>${notFlagHtml}<span>· Tổng <b class="text-sky-300">${allItems.length}</b> thông báo</span></div>
+                            <div class="text-xs text-slate-300 flex items-center gap-1.5 flex-wrap"><span>Kênh:</span><button type="button" id="tfNotCopyUserBtn" title="Bấm để copy user" class="font-bold text-amber-400 hover:text-amber-300 hover:underline cursor-pointer transition">${esc(r.channel || lbl)}</button>${notFlagHtml}<span>· Tổng <b class="text-sky-300">${allItems.length}</b> thông báo</span></div>
                         </div>
                     </div>
                     <div class="flex items-center gap-2">
@@ -15581,18 +15683,30 @@
                 listEl.innerHTML = `<div class="py-12 text-center text-slate-400 text-xs">${r?.error ? esc('Lỗi tải thông báo: ' + r.error) : 'Không có thông báo nào trong mục này.'}</div>`;
                 return;
             }
+            const unreadAlerts = getUnreadDisqAlerts(notChObj);
             listEl.innerHTML = filtered.map((n, idx) => {
                 const cm = catMeta[n.category] || catMeta.tiktok;
                 const hasCs = Boolean(!n.item_id && n.cs_violation && n.cs_violation.object_id);
                 const isAccountDisq = Boolean(!n.item_id && !hasCs && n.account_disqualified);
                 const clickable = Boolean(n.item_id || hasCs || isAccountDisq);
-                const attr = n.item_id ? `data-tf-not-open-vid="${esc(n.item_id)}"` : (hasCs ? `data-tf-not-open-cs="${idx}"` : (isAccountDisq ? `data-tf-not-open-acct="${idx}"` : ''));
+                const isUnreadDisq = unreadAlerts.some((al) => (
+                    (al.nid && n.nid && String(al.nid) === String(n.nid))
+                    || (al.kind === 'video' && n.item_id && String(al.item_id) === String(n.item_id))
+                    || (al.kind === 'account' && isAccountDisq && (!al.create_time || Number(al.create_time) === Number(n.create_time)))
+                ));
+                const attr = n.item_id ? `data-tf-not-open-vid="${esc(n.item_id)}" data-tf-not-vid-idx="${idx}"` : (hasCs ? `data-tf-not-open-cs="${idx}"` : (isAccountDisq ? `data-tf-not-open-acct="${idx}"` : ''));
+                const cardCls = isUnreadDisq
+                    ? 'border-rose-500/70 bg-[#251526]/90'
+                    : (n.has_read ? 'border-slate-700/70 bg-[#141c2c]/90' : 'border-sky-500/50 bg-[#16233a]/95');
+                const dotHtml = isUnreadDisq
+                    ? '<span class="w-2.5 h-2.5 rounded-full bg-rose-500 ring-1 ring-white/70 shadow-[0_0_6px_rgba(244,63,94,0.95)] animate-pulse" title="Thông báo loại video / tài khoản chưa xem"></span>'
+                    : (!n.has_read ? '<span class="w-2 h-2 rounded-full bg-sky-400" title="Chưa đọc"></span>' : '');
                 return `
-                    <div ${attr} class="rounded-xl border ${n.has_read ? 'border-slate-700/70 bg-[#141c2c]/90' : 'border-sky-500/50 bg-[#16233a]/95'} ${clickable ? 'hover:border-amber-400/70 hover:bg-[#1a253b] cursor-pointer transition' : ''} p-3 space-y-1.5">
+                    <div ${attr} class="rounded-xl border ${cardCls} ${clickable ? 'hover:border-amber-400/70 hover:bg-[#1a253b] cursor-pointer transition' : ''} p-3 space-y-1.5">
                         <div class="flex items-center justify-between gap-2 flex-wrap">
                             <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10.5px] font-bold ${cm.cls}"><i class="${cm.icon} text-[10px]"></i>${esc(cm.lbl)}</span>
                             <div class="flex items-center gap-2 text-[10.5px] text-slate-400 font-mono">
-                                ${!n.has_read ? '<span class="w-2 h-2 rounded-full bg-sky-400" title="Chưa đọc"></span>' : ''}
+                                ${dotHtml}
                                 <span>${esc(fmtNotTime(n.create_time))}</span>
                             </div>
                         </div>
@@ -15612,7 +15726,13 @@
                 `;
             }).join('');
             listEl.querySelectorAll('[data-tf-not-open-vid]').forEach((card) => {
-                card.onclick = () => openNoticeVideoAppealModal(cid, card.getAttribute('data-tf-not-open-vid') || '').catch((e) => toast(e.message, 'error'));
+                card.onclick = () => {
+                    const vid = card.getAttribute('data-tf-not-open-vid') || '';
+                    const idx = Number(card.getAttribute('data-tf-not-vid-idx'));
+                    const nObj = Number.isFinite(idx) ? filtered[idx] : null;
+                    if (vid) ackDisqNotice(cid, { nid: nObj?.nid || '', item_id: vid, kind: 'video', create_time: Number(nObj?.create_time || 0) });
+                    openNoticeVideoAppealModal(cid, vid).catch((e) => toast(e.message, 'error'));
+                };
             });
             listEl.querySelectorAll('[data-tf-not-open-cs]').forEach((card) => {
                 card.onclick = () => {
@@ -15625,7 +15745,10 @@
                 card.onclick = () => {
                     const idx = Number(card.getAttribute('data-tf-not-open-acct'));
                     const nObj = filtered[idx];
-                    if (nObj) openNoticeAccountAppealModal(cid, nObj).catch((e) => toast(e.message, 'error'));
+                    if (nObj) {
+                        ackDisqNotice(cid, { nid: nObj?.nid || '', kind: 'account', create_time: Number(nObj?.create_time || 0) });
+                        openNoticeAccountAppealModal(cid, nObj).catch((e) => toast(e.message, 'error'));
+                    }
                 };
             });
             // Tự động fit chiều cao khung danh sách để không cắt lẹm ngang card cuối đang hiển thị
@@ -15957,6 +16080,10 @@
             };
         });
         byId('tfNotReloadBtn')?.addEventListener('click', () => renderSystemNoticesModal(cid).catch((e) => toast(e.message, 'error')));
+        byId('tfNotCopyUserBtn')?.addEventListener('click', () => {
+            const rawU = String(r.channel || lbl).replace(/^@+/, '');
+            if (rawU) copyQuick(rawU, 'User');
+        });
     }
 
     async function handleUtilityClick(kind, label, ids = targetChannelIdsForAction()) {
