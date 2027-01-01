@@ -15938,7 +15938,7 @@
             const hasPostCard = Boolean(d?.post_text || covSrc);
             const cleanUploadDesc = form.upload_desc ? String(form.upload_desc).replace(/\s*\n+\s*/g, ' ').trim() : '';
             const cleanInfoDesc = (d?.description || noticeObj?.content || '').replace(/\n{2,}/g, '\n').trim();
-            showDesktopModal('max-w-[720px]', `
+            showDesktopModal('max-w-[648px]', `
                 <div class="rounded-2xl border border-indigo-400/50 p-3.5 space-y-2 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#15142d 0%,#131b30 55%,#142033 100%);">
                     <div class="flex items-center justify-between gap-3">
                         <div class="flex items-center gap-2 min-w-0">
