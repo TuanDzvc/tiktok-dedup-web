@@ -3478,11 +3478,13 @@
         const ov = document.createElement('div');
         ov.id = 'tfStrikeScanModal';
         ov.className = 'fixed inset-0 z-[146] bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4';
+        const strikeCc = String(channel?.monetize?.country || channel?.country || '').trim().toUpperCase();
+        const strikeFlagHtml = (strikeCc && strikeCc !== '—') ? regionFlagImg(strikeCc, 'w-4 h-3 inline-block rounded-[2px] shadow-sm shrink-0', '') : '';
         ov.innerHTML = `
             <div class="w-full max-w-[540px] rounded-2xl border border-rose-500/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
                 <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                     <div class="min-w-0">
-                        <div class="text-[13.5px] font-black text-white truncate flex items-center gap-1.5"><span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white text-[10.5px] shadow-sm shadow-rose-500/40 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span><span class="truncate">Danh sách Video bị gậy · <span class="text-rose-300">${esc(handleText)}</span></span></div>
+                        <div class="text-[13.5px] font-black text-white truncate flex items-center gap-1.5"><span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white text-[10.5px] shadow-sm shadow-rose-500/40 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span><span class="truncate">Danh sách Video bị gậy · <span class="text-rose-300">${esc(handleText)}</span></span>${strikeFlagHtml}</div>
                         <div id="tfStrikeScanStatus" class="text-[10.5px] leading-none text-slate-300 mt-1 flex items-center gap-1.5 flex-wrap"></div>
                     </div>
                     <button type="button" id="tfStrikeScanClose" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold flex items-center justify-center cursor-pointer shrink-0">×</button>
@@ -13912,7 +13914,7 @@
                         <span id="tfPenCrpPresetDisp" class="truncate">${esc(defaultPresetObj.lbl)}</span>
                         <i class="fa-solid fa-chevron-down text-[9.5px] ${isMissingCrpDetail ? 'text-slate-500' : 'text-sky-300'} shrink-0"></i>
                     </button>
-                    <textarea id="tfPenCrpCustom" rows="4" ${isMissingCrpDetail ? 'disabled' : ''} placeholder="${isMissingCrpDetail ? 'Chưa đọc được lý do chi tiết từ TikTok (cookie mới đăng nhập thường cần ~24h). Tạm khóa gửi kháng nghị…' : 'Nội dung khiếu nại gửi lên TikTok...'}" class="w-full min-h-[88px] overflow-hidden resize-none rounded-lg bg-[#090d16] border border-slate-700 p-2.5 text-[11px] leading-relaxed text-slate-100 outline-none ${isMissingCrpDetail ? 'cursor-not-allowed opacity-60' : ''}"></textarea>
+                    <textarea id="tfPenCrpCustom" rows="4" ${isMissingCrpDetail ? 'disabled' : ''} placeholder="${isMissingCrpDetail ? 'Chưa đọc được lý do chi tiết từ TikTok (cookie mới đăng nhập thường cần ~24h). Tạm khóa gửi kháng nghị…' : 'Nội dung khiếu nại gửi lên TikTok...'}" class="w-full min-h-[72px] overflow-hidden resize-none rounded-lg bg-[#090d16] border border-slate-700 p-2.5 text-[11px] leading-relaxed text-slate-100 outline-none ${isMissingCrpDetail ? 'cursor-not-allowed opacity-60' : ''}"></textarea>
                 </div>
                 ${allowPenImages ? `
                 <div class="rounded-xl bg-[#090d16] border border-slate-700/80 p-2.5 space-y-2">
@@ -13935,15 +13937,18 @@
             ? (rawPenCov.startsWith('data:') || rawPenCov.startsWith('/api/proxy/') ? rawPenCov : `/api/proxy/image?strict=true&url=${encodeURIComponent(rawPenCov)}`)
             : '';
 
-        showDesktopModal('max-w-[580px]', `
-            <div class="rounded-2xl border border-slate-700/80 bg-[#121622] p-4 sm:p-5 space-y-3.5 text-[11.5px] text-slate-200 shadow-2xl">
+        showDesktopModal('max-w-[530px]', `
+            <div class="rounded-2xl border border-slate-700/80 bg-[#121622] p-3.5 sm:p-4 space-y-2.5 text-[11.5px] text-slate-200 shadow-2xl">
                 <!-- Header -->
-                <div class="flex items-start justify-between gap-3">
-                    <div class="flex items-center gap-3">
-                        <div class="w-11 h-11 rounded-xl bg-[#1a2236] border border-slate-700 flex items-center justify-center text-xl shrink-0 shadow-inner">⚖️</div>
+                <div class="flex items-start justify-between gap-2.5">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-lg bg-[#1a2236] border border-slate-700 flex items-center justify-center text-[15px] shrink-0 shadow-inner">⚖️</div>
                         <div>
-                            <h3 class="text-[16px] font-black text-white leading-tight">Biên Bản Án Phạt &amp; Kiểm Duyệt Video</h3>
-                            <div class="text-[11.5px] text-slate-300 font-mono mt-0.5">Video ID: ${esc(vid)}</div>
+                            <h3 class="text-[14.5px] font-black text-white leading-tight">Biên Bản Án Phạt &amp; Kiểm Duyệt Video</h3>
+                            <div class="text-[11px] text-slate-300 mt-1 flex items-center gap-1.5">
+                                <span>Video ID:</span>
+                                <button type="button" id="tfPenCopyIdBtn" title="Bấm để copy Video ID" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600/80 hover:border-sky-300 text-[10.5px] font-mono font-bold text-white cursor-pointer transition"><span>${esc(vid)}</span><i class="fa-regular fa-copy text-[9.5px] text-sky-300"></i></button>
+                            </div>
                         </div>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
@@ -13953,7 +13958,7 @@
                 </div>
 
                 <!-- Tiêu đề + Thumbnail video (hover để phóng to) -->
-                <div class="rounded-xl border border-slate-700/70 bg-[#10192b] px-3 py-2.5 flex items-center gap-3">
+                <div class="rounded-xl border border-slate-700/70 bg-[#10192b] px-2.5 py-2 flex items-center gap-3">
                     ${penThumbSrc ? `<div id="tfPenThumbBox" class="w-12 h-16 rounded-lg overflow-hidden border border-slate-600/80 hover:border-sky-400 bg-slate-900 shrink-0 cursor-zoom-in transition"><img src="${esc(penThumbSrc)}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" /></div>` : ''}
                     <div class="text-[12px] text-slate-100 leading-relaxed break-words min-w-0 flex-1">
                         <span class="font-bold text-slate-300">Tiêu đề:</span> ${esc(desc)}
@@ -13961,8 +13966,8 @@
                 </div>
 
                 <!-- Metadata + Lý do vi phạm box -->
-                <div class="rounded-xl border border-slate-700/70 bg-[#10192b] p-3.5 space-y-2.5">
-                    <div class="grid grid-cols-[164px_1fr] gap-y-1.5 gap-x-3 text-[11.5px] items-center">
+                <div class="rounded-xl border border-slate-700/70 bg-[#10192b] p-3 space-y-2">
+                    <div class="grid grid-cols-[154px_1fr] gap-y-1 gap-x-3 text-[11.5px] items-center">
                         <span class="text-slate-300 font-semibold">Trạng thái án phạt:</span>
                         <div>${statusBadgeHtml}</div>
                         <span class="text-slate-300 font-semibold">Đơn vị kiểm duyệt (Issuer):</span>
@@ -13977,7 +13982,7 @@
 
                     <div class="pt-1 space-y-1.5">
                         <div class="text-[10.5px] font-extrabold text-sky-400 uppercase tracking-wide">LÝ DO VI PHẠM &amp; NỘI DUNG BIÊN BẢN:</div>
-                        <div class="rounded-xl border border-slate-700/80 bg-[#090d16] p-3 text-[11.5px] leading-relaxed text-[#f87171] font-semibold whitespace-pre-line">• ${esc(reasonDetail)}</div>
+                        <div class="rounded-xl border border-slate-700/80 bg-[#090d16] p-2.5 text-[11.5px] leading-relaxed text-[#f87171] font-semibold whitespace-pre-line">• ${esc(reasonDetail)}</div>
                     </div>
                     ${crpAppealInputHtml}
                     <div id="tfPenAppealMsg" class="text-[11.5px] font-bold"></div>
@@ -13990,6 +13995,7 @@
             </div>
         `);
 
+        byId('tfPenCopyIdBtn')?.addEventListener('click', () => copyQuick(vid, 'Video ID'));
         byId('tfPenBackBtn')?.addEventListener('click', () => { if (typeof onBack === 'function') onBack(); });
         const penThumbBox = byId('tfPenThumbBox');
         if (penThumbBox && penThumbSrc) {
@@ -15543,6 +15549,9 @@
             { id: 'account', lbl: 'Cập nhật tài khoản', cnt: counts.account ?? 0 },
             { id: 'monetization', lbl: 'Kiếm tiền', cnt: counts.monetization ?? 0 },
         ];
+        const notChObj = (latestState?.snapshot?.channels || []).find((c) => c.id === cid) || {};
+        const notCc = String(notChObj?.monetize?.country || notChObj?.country || r?.region || '').trim().toUpperCase();
+        const notFlagHtml = (notCc && notCc !== '—') ? regionFlagImg(notCc, 'w-4 h-3 inline-block rounded-[2px] shadow-sm shrink-0', '') : '';
         showDesktopModal('max-w-[680px]', `
             <div class="rounded-2xl border border-slate-600/70 p-4 sm:p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#121927 0%,#151b2c 55%,#1b1625 100%);">
                 <div class="flex items-center justify-between gap-3">
@@ -15550,7 +15559,7 @@
                         <div class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 text-lg"><i class="fa-regular fa-bell"></i></div>
                         <div>
                             <div class="text-base font-black text-white">Thông báo hệ thống TikTok</div>
-                            <div class="text-xs text-slate-300">Kênh: <b class="text-amber-400">${esc(r.channel || lbl)}</b> · Tổng <b class="text-sky-300">${allItems.length}</b> thông báo</div>
+                            <div class="text-xs text-slate-300 flex items-center gap-1.5 flex-wrap"><span>Kênh:</span><b class="text-amber-400">${esc(r.channel || lbl)}</b>${notFlagHtml}<span>· Tổng <b class="text-sky-300">${allItems.length}</b> thông báo</span></div>
                         </div>
                     </div>
                     <div class="flex items-center gap-2">
