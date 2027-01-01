@@ -38,6 +38,7 @@ import json
 import copy
 import gzip
 from sync_transport import ConditionalJSONSnapshot, content_hash, wire_response, decode_body, pull_peer, push_peer
+import editor_auth_store
 import base64
 import secrets
 import threading
@@ -1639,24 +1640,30 @@ def _export_sync_snapshot_unlocked() -> Dict[str, Any]:
     meta = _load_sync_meta_unlocked()
     with _QUOTA_LOCK:
         qmap = _load_free_quota_unlocked()
-    with _HISTORY_LOCK:
-        hmap = _load_check_history_unlocked()
-        if _prune_check_history_unlocked(hmap):
-            _save_check_history_unlocked(hmap, schedule_sync=False)
+    include_history = os.environ.get("SYNC_INCLUDE_CHECK_HISTORY", "0").strip() == "1"
+    hmap: Optional[Dict[str, Any]] = None
+    if include_history:
+        with _HISTORY_LOCK:
+            hmap = _load_check_history_unlocked()
+            if _prune_check_history_unlocked(hmap):
+                _save_check_history_unlocked(hmap, schedule_sync=False)
     with _CHANNEL_GROUPS_LOCK:
         cg_state = _load_channel_groups_unlocked()
-    return {
+    snap: Dict[str, Any] = {
         "users": users,
         "blocked_devices": bmap,
         "orders": orders,
         "payos_config": payos_cfg,
         "api_keys_config": _export_api_keys_config_unlocked(),
         "free_quota": qmap,
-        "check_history": hmap,
         "channel_groups": cg_state,
+        "editor_auth_users": editor_auth_store.export_users_for_sync(),
         "sync_meta": meta,
         "exported_at": int(time.time()),
     }
+    if include_history and hmap is not None:
+        snap["check_history"] = hmap
+    return snap
 
 
 def _merge_sync_state_unlocked(remote: Dict[str, Any]) -> Dict[str, Any]:
@@ -1912,17 +1919,21 @@ def _merge_sync_state_unlocked(remote: Dict[str, Any]) -> Dict[str, Any]:
             if _canon(m_qmap) != _canon(cur_q):
                 _save_free_quota_unlocked(m_qmap, day_k)
                 any_changed = True
-        with _HISTORY_LOCK:
-            cur_h = _load_check_history_unlocked()
-            if _canon(m_hist) != _canon(cur_h):
-                _save_check_history_unlocked(m_hist, schedule_sync=False)
-                any_changed = True
+        if isinstance(r_hist, dict) and r_hist:
+            with _HISTORY_LOCK:
+                cur_h = _load_check_history_unlocked()
+                if _canon(m_hist) != _canon(cur_h):
+                    _save_check_history_unlocked(m_hist, schedule_sync=False)
+                    any_changed = True
         with _CHANNEL_GROUPS_LOCK:
             cur_cg = _load_channel_groups_unlocked()
             m_cgroups = channel_groups_store.merge_channel_groups_state(cur_cg, r_cgroups, deleted_users=m_del)
             if _canon(m_cgroups) != _canon(cur_cg):
                 _save_channel_groups_unlocked(m_cgroups, schedule_sync=False)
                 any_changed = True
+        r_editor_auth = remote.get("editor_auth_users")
+        if isinstance(r_editor_auth, dict) and editor_auth_store.merge_users_from_sync(r_editor_auth):
+            any_changed = True
     finally:
         _APPLYING_REMOTE_SYNC = False
 
@@ -1933,6 +1944,10 @@ def _merge_sync_state_unlocked(remote: Dict[str, Any]) -> Dict[str, Any]:
 def _get_supabase_sync_config() -> Dict[str, Any]:
     """Đọc cấu hình kho lưu trữ đám mây Supabase (từ env / .env / fallback local trên PC)."""
     env_map = _read_local_env()
+    disabled_raw = str(os.environ.get("SUPABASE_SYNC_DISABLED") or env_map.get("SUPABASE_SYNC_DISABLED") or "").strip().lower()
+    if disabled_raw in ("1", "true", "yes", "on"):
+        _PEER_SYNC_STATUS["supabase_configured"] = False
+        return {"url": "", "key": "", "configured": False}
     sb_url = (
         os.environ.get("SUPABASE_SYNC_URL")
         or env_map.get("SUPABASE_SYNC_URL")
@@ -1964,6 +1979,11 @@ def _get_supabase_sync_config() -> Dict[str, Any]:
                     sb_url = m_u.group(1).strip().rstrip("/")
         except Exception:
             pass
+    # Block sharing the legacy Tik Editer Auto Pro Auth Supabase project unless explicitly opted in.
+    allow_shared = str(os.environ.get("ALLOW_SHARED_AUTH_SUPABASE_SYNC") or env_map.get("ALLOW_SHARED_AUTH_SUPABASE_SYNC") or "").strip() == "1"
+    if "vrznjovqvduezkhprecc.supabase.co" in sb_url.lower() and not allow_shared:
+        _PEER_SYNC_STATUS["supabase_configured"] = False
+        return {"url": "", "key": "", "configured": False}
     configured = bool(sb_url.startswith("https://") and len(sb_key) > 20)
     _PEER_SYNC_STATUS["supabase_configured"] = configured
     return {"url": sb_url, "key": sb_key, "configured": configured}
@@ -4351,6 +4371,50 @@ async def api_vip_admin_sync_render_now(req: Request):
         "peer_sync": dict(_PEER_SYNC_STATUS),
         "message": f"✅ Đã đồng bộ xong {res.get('user_count', 0)} tài khoản lên {target_txt}!",
     })
+
+
+@app.post("/api/editor-auth/rpc/{function_name}")
+async def api_editor_auth_rpc(function_name: str, req: Request):
+    try:
+        payload = await req.json()
+    except Exception:
+        payload = {}
+    result, changed = editor_auth_store.handle_rpc(function_name, payload if isinstance(payload, dict) else {})
+    if changed:
+        _schedule_peer_sync_push(delay_sec=2.0)
+    return JSONResponse(content=result)
+
+
+@app.get("/api/admin/editor-auth/users")
+async def api_admin_editor_auth_users(req: Request):
+    u_obj = _extract_vip_user(req)
+    if not u_obj or u_obj.get("role") != "admin":
+        return JSONResponse(status_code=403, content={"success": False, "error": "Chỉ Admin mới có quyền xem danh sách tài khoản."})
+    return JSONResponse(content={"success": True, "users": editor_auth_store.list_users_public()})
+
+
+@app.post("/api/admin/editor-auth/upsert")
+async def api_admin_editor_auth_upsert(req: Request):
+    try:
+        body = await req.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"success": False, "error": "JSON không hợp lệ."})
+    u_obj = _extract_vip_user(req, body if isinstance(body, dict) else None)
+    if not u_obj or u_obj.get("role") != "admin":
+        return JSONResponse(status_code=403, content={"success": False, "error": "Chỉ Admin mới có quyền cập nhật tài khoản."})
+    items = body.get("users") if isinstance(body, dict) and isinstance(body.get("users"), list) else ([body] if isinstance(body, dict) else [])
+    saved = []
+    errors = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        try:
+            saved.append(editor_auth_store.upsert_user(it))
+        except Exception as exc:
+            errors.append(f"{it.get('username', '?')}: {exc}")
+    if saved:
+        _schedule_peer_sync_push(delay_sec=1.0)
+    return JSONResponse(content={"success": len(saved) > 0 or not errors, "saved": len(saved), "errors": errors})
 
 
 @app.post("/api/vip/admin/render-deploy")

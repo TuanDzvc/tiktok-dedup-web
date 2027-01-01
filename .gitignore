@@ -36,3 +36,5 @@ saved_account_checks.json
 saved_account_checks.tmp
 uploader_agent_tokens.json
 uploader_agent_tokens.tmp
+editor_auth_users.json
+editor_auth_users.tmp
