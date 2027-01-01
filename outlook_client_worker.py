@@ -174,6 +174,19 @@ class MailLocalVaultStore:
 
     def save(self, data):
         payload = dict(data or {})
+        had_content = False
+        if self.path.is_file():
+            try:
+                existing = json.loads(self.path.read_text(encoding='utf-8'))
+                had_content = mail_vault_has_content(existing)
+            except (OSError, ValueError):
+                had_content = False
+        if mail_vault_has_content(payload):
+            payload.pop('_vault_explicit_empty', None)
+        elif had_content:
+            payload['_vault_explicit_empty'] = True
+        else:
+            payload.pop('_vault_explicit_empty', None)
         payload['_vault_updated_at'] = time.time()
         try:
             _write_json_atomic(self.path, payload)
@@ -236,7 +249,7 @@ def merge_remote_mail_vaults(vault_dir: Path, remote_vaults: dict) -> list[tuple
             local_data is not None
             and mail_vault_has_content(local_data)
             and not mail_vault_has_content(remote_state)
-            and remote_ts <= local_ts
+            and not (remote_state.get('_vault_explicit_empty') is True and remote_ts > local_ts)
         ):
             continue
         if local_data is None and not mail_vault_has_content(remote_state) and remote_ts <= 0:

@@ -365,7 +365,7 @@ class ClientWorkerTests(unittest.TestCase):
     def test_customer_vaults_isolate_mail_and_worker_sessions_across_reload(self):
         import server
         from fastapi.testclient import TestClient
-        from outlook_client_worker import MailCloudStore
+        from outlook_client_worker import MailLocalVaultStore
         from outlook_web_store import OutlookWebService
 
         users = {
@@ -374,9 +374,12 @@ class ClientWorkerTests(unittest.TestCase):
             'bob': {'username': 'bob', 'mail_access': True, 'mail_vault_id': 'b' * 32},
             'guest': {'username': 'guest'},
         }
-        legacy_url = 'https://storage.example/storage/v1/object/tikflow-vip-vault/outlook_client_worker_v1.json'
-        objects = {legacy_url: {'current_folder': 'Default', 'settings': {},
-                                'folders': {'Default': [{'row_id': 'legacy', 'email': 'owner@example.com'}]}}}
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        vault_dir = Path(temp.name)
+        owner_store = MailLocalVaultStore(vault_dir)
+        owner_store.save({'current_folder': 'Default', 'settings': {},
+                          'folders': {'Default': [{'row_id': 'legacy', 'email': 'owner@example.com'}]}})
 
         def authenticate(req):
             return users.get(req.headers.get('authorization', '').removeprefix('Bearer '))
@@ -392,8 +395,8 @@ class ClientWorkerTests(unittest.TestCase):
                  'configured': True, 'url': 'https://storage.example', 'key': 'fixture-key'}), \
              patch.object(server, '_MAIL_CLIENT_SERVICES', {}), \
              patch('outlook_web_store.OUTLOOK_WEB_SERVICE', owner_service), \
-             patch.object(MailCloudStore, 'load', lambda store: copy.deepcopy(objects.get(store.url))), \
-             patch.object(MailCloudStore, 'save', lambda store, state: objects.update({store.url: copy.deepcopy(state)})):
+             patch.object(server, 'MAIL_VAULTS_DIR', vault_dir), \
+             patch.object(server, '_schedule_peer_sync_push'):
             client = TestClient(server.app)
             base = '/api/outlook-oauth/'
             self.assertEqual(client.get(base + 'state', headers=headers('guest')).status_code, 403)
@@ -427,7 +430,7 @@ class ClientWorkerTests(unittest.TestCase):
             users['alice']['mail_access'] = False
             self.assertEqual(client.post(base + 'worker/poll', headers=worker_headers, json={}).status_code, 403)
             self.assertEqual(client.get(base + 'state', headers=headers('alice')).status_code, 403)
-            self.assertEqual(objects[legacy_url]['folders']['Default'][0]['email'], 'owner@example.com')
+            self.assertEqual(owner_store.load()['folders']['Default'][0]['email'], 'owner@example.com')
 
     def test_admin_grant_keeps_the_same_vault_after_revoking_and_reenabling(self):
         import server
@@ -660,6 +663,49 @@ class ClientWorkerTests(unittest.TestCase):
 
             # Re-applying the same timestamp does not trigger another write/change.
             self.assertEqual(merge_remote_mail_vaults(vdir, newer_remote), [])
+
+            # Empty cold-boot remote with a NEWER timestamp and no _vault_explicit_empty
+            # must NOT wipe a populated local vault.
+            cold_empty_newer = {
+                'owner': {
+                    'current_folder': 'Default',
+                    'settings': {},
+                    'folders': {'Default': []},
+                    '_vault_updated_at': newer_ts + 999.0,
+                }
+            }
+            self.assertEqual(merge_remote_mail_vaults(vdir, cold_empty_newer), [])
+            self.assertEqual(
+                json.loads(owner_file.read_text(encoding='utf-8'))['folders']['Default'][0]['email'],
+                'newer@example.com',
+            )
+
+            # Saving an empty state over a populated vault via MailLocalVaultStore.save()
+            # marks _vault_explicit_empty=True so explicit clears still propagate via merge.
+            from outlook_client_worker import MailLocalVaultStore
+            with tempfile.TemporaryDirectory() as clear_dir:
+                clear_store = MailLocalVaultStore(Path(clear_dir))
+                clear_store.save({
+                    'current_folder': 'Default',
+                    'settings': {},
+                    'folders': {'Default': [{'row_id': 'c1', 'email': 'to-clear@example.com'}]},
+                })
+                pop_ts = clear_store.load()['_vault_updated_at']
+                self.assertNotIn('_vault_explicit_empty', clear_store.load())
+                clear_store.save({
+                    'current_folder': 'Default',
+                    'settings': {},
+                    'folders': {'Default': []},
+                })
+                cleared_state = clear_store.load()
+                self.assertTrue(cleared_state.get('_vault_explicit_empty'))
+                self.assertGreaterEqual(cleared_state['_vault_updated_at'], pop_ts)
+
+                # Propagate the explicit clear to vdir (bump timestamp strictly newer).
+                cleared_remote = {'owner': {**cleared_state, '_vault_updated_at': newer_ts + 2000.0}}
+                applied = merge_remote_mail_vaults(vdir, cleared_remote)
+                self.assertEqual(len(applied), 1)
+                self.assertEqual(json.loads(owner_file.read_text(encoding='utf-8'))['folders']['Default'], [])
 
 
 if __name__ == '__main__': unittest.main()

@@ -28,4 +28,5 @@ origin_meta_cache.json
 youtube_monitor*.json
 outlook_oauth_data.json
 outlook_oauth_data.tmp
+mail_vaults/
 *.bak*

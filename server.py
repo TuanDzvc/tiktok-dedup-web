@@ -2437,22 +2437,35 @@ app.add_middleware(
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
-MAIL_VAULTS_DIR = BASE_DIR / "mail_vaults"
-try:
-    MAIL_VAULTS_DIR.mkdir(parents=True, exist_ok=True)
-except OSError:
-    pass
+def _resolve_mail_vaults_dir() -> Path:
+    vol_root = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", "").strip()
+    fallback_dir = BASE_DIR / "mail_vaults"
+    if vol_root:
+        candidate = Path(vol_root) / "mail_vaults"
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+            probe = candidate / ".write_probe"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return candidate
+        except OSError as exc:
+            logger.warning("[MailVault] Không ghi được vào volume %s (%s); chuyển sang %s.", candidate, exc, fallback_dir)
+    try:
+        fallback_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return fallback_dir
+
+
+MAIL_VAULTS_DIR = _resolve_mail_vaults_dir()
 _MAIL_CLIENT_INIT_LOCK = threading.Lock()
 _MAIL_CLIENT_SERVICES = {}
 _MAIL_READONLY_FALLBACK = None
 
 
 def _build_mail_vault_store(vault_id=None):
-    from outlook_client_worker import MailCloudStore, MailLocalVaultStore
+    from outlook_client_worker import MailLocalVaultStore
     is_owner = vault_id in (None, "", _OWNER_MAIL_VAULT)
-    sb_cfg = _get_supabase_sync_config()
-    if sb_cfg.get("configured"):
-        return MailCloudStore(sb_cfg, SUPABASE_SYNC_BUCKET, None if is_owner else vault_id)
     return MailLocalVaultStore(
         MAIL_VAULTS_DIR,
         None if is_owner else vault_id,
