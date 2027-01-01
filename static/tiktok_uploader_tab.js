@@ -5001,11 +5001,12 @@
         pvOverlay.className = 'fixed inset-0 z-[140] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4';
         pvOverlay.innerHTML = `<div class="w-full max-w-[420px]">
             <div class="rounded-2xl overflow-hidden border-2 border-cyan-400/70 shadow-2xl text-white" style="background:linear-gradient(180deg,#232946 0%,#1f2547 100%);">
-                <div class="flex items-center justify-between px-3.5 py-1.5 bg-[#181c33] border-b border-white/10">
-                    <div class="flex items-center gap-1.5 text-[11.5px] font-bold text-slate-100 truncate">
-                        <span class="text-[11px]">📱</span><span class="truncate">TikFlow · Hồ sơ &amp; Videos · <button type="button" id="tfPvHeaderCopyUserBtn" title="Bấm để copy user" class="text-sky-300 hover:text-cyan-200 hover:underline cursor-pointer transition">${esc(handleText)}</button></span>
+                <div class="grid grid-cols-[1fr_auto_1fr] items-center px-3.5 py-1.5 bg-[#181c33] border-b border-white/10">
+                    <div aria-hidden="true"></div>
+                    <div class="flex items-center justify-center gap-1.5 text-[11.5px] font-bold text-slate-100 whitespace-nowrap">
+                        <span class="text-[11px]">📱</span><span>TikFlow · Hồ sơ &amp; Videos</span>
                     </div>
-                    <div class="flex items-center gap-1 shrink-0">
+                    <div class="flex items-center justify-end gap-1 shrink-0">
                         <button type="button" id="tfPvRefresh" title="Tải lại từ API" class="w-6 h-6 rounded-md bg-white/10 hover:bg-sky-600 text-slate-200 hover:text-white text-[10px] flex items-center justify-center transition cursor-pointer"><i class="fa-solid fa-arrows-rotate"></i></button>
                         <button type="button" id="tfPvClose" class="w-6 h-6 rounded-md bg-white/10 hover:bg-rose-600 text-white font-bold text-xs flex items-center justify-center transition cursor-pointer">×</button>
                     </div>
@@ -5187,7 +5188,6 @@
             pvOverlay.remove();
         };
         byId('tfPvCopyHandle').onclick = () => { if (handleClean) copyQuick(handleClean, 'user'); };
-        byId('tfPvHeaderCopyUserBtn')?.addEventListener('click', () => { if (handleClean) copyQuick(handleClean, 'User'); });
         byId('tfPvBtnBalance')?.addEventListener('click', () => {
             if (!channel.has_cookie) return toast('Kênh chưa đăng nhập (chưa có cookie TikTok).', 'warn');
             renderTransactionsModal(channel.id).catch((e) => toast(e.message, 'error'));
