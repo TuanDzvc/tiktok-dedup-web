@@ -6765,73 +6765,6 @@
                 `;
             }).join('');
 
-            // Chỉ lazy-load kênh CHƯA có trong IndexedDB cache (sau khi hydrate xong → F5 dùng luôn 0ms, không xóa mất FYP/gậy!)
-            const toFetch = _tfMobIdb.isHydrated() ? rows.filter((ch) => {
-                if (!ch.has_cookie) return false;
-                if (pvFullCache.get(ch.id)?.items?.length) return false;
-                const mc = pvMiniCache.get(ch.id);
-                if (mc && mc.items?.length) return false;
-                if (pvMiniLoading.has(ch.id)) return false;
-                return true;
-            }) : [];
-            if (toFetch.length) {
-                let qIdx = 0;
-                const runMiniWorker = async () => {
-                    while (qIdx < toFetch.length && dashViewMode === 'mobile') {
-                        const chObj = toFetch[qIdx++];
-                        if (!chObj || pvMiniLoading.has(chObj.id)) continue;
-                        pvMiniLoading.add(chObj.id);
-                        try {
-                            const r = await apiCmd('direct_check', {
-                                mode: 'post',
-                                channel_ids: [chObj.id],
-                                cursor: 0,
-                                count: 9,
-                                post_list_only: true,
-                                skip_geo: true,
-                            }, 25);
-                            const list = Array.isArray(r?.items) ? r.items.slice(0, 9) : [];
-                            const covMap = new Map();
-                            pvMiniCache.set(chObj.id, { items: list, fetchedAt: Date.now(), coverCache: covMap });
-                            _tfMobIdb.save(chObj.id, list, covMap);
-                            const boxEl = mobileGrid.querySelector(`[data-tf-mob-thumbs="${chObj.id}"]`);
-                            if (boxEl) {
-                                boxEl.innerHTML = renderMiniThumbsHtml(chObj.id);
-                                wireMobThumbFallback(boxEl);
-                            }
-                            // Tự động lấy ảnh cover bằng cookie cho các video Riêng tư / Bạn bè / thiếu cover_url
-                            const missingCovIds = list
-                                .filter((it) => !covMap.has(String(it.aweme_id || it.id || '')) && needsCookieCover(it))
-                                .map((it) => String(it.aweme_id || it.id || ''))
-                                .filter(Boolean);
-                            if (missingCovIds.length) {
-                                try {
-                                    const cr = await apiCmd('check_post_covers', { channel_id: chObj.id, item_ids: missingCovIds }, 30);
-                                    const covers = cr?.covers || {};
-                                    let gotAny = false;
-                                    for (const [vid, b64] of Object.entries(covers)) {
-                                        if (b64) { covMap.set(vid, `data:image/jpeg;base64,${b64}`); gotAny = true; }
-                                    }
-                                    if (gotAny) {
-                                        _tfMobIdb.save(chObj.id, list, covMap);
-                                        const b2 = mobileGrid.querySelector(`[data-tf-mob-thumbs="${chObj.id}"]`);
-                                        if (b2) {
-                                            b2.innerHTML = renderMiniThumbsHtml(chObj.id);
-                                            wireMobThumbFallback(b2);
-                                        }
-                                    }
-                                } catch (_) {}
-                            }
-                        } catch (_) {
-                            pvMiniCache.set(chObj.id, { items: [], fetchedAt: Date.now(), coverCache: new Map() });
-                        } finally {
-                            pvMiniLoading.delete(chObj.id);
-                        }
-                    }
-                };
-                for (let w = 0; w < Math.min(3, toFetch.length); w++) runMiniWorker();
-            }
-
             wireMobThumbFallback(mobileGrid);
             const runMobileCardReload = async (cid, opts = {}) => {
                 if (!cid) return;
@@ -7067,6 +7000,36 @@
                 }
             };
             window._tfReloadMobileCard = runMobileCardReload;
+            // Kênh mới login / chưa có cache IndexedDB: tự quét ĐẦY ĐỦ luôn (video + gậy/BKT/FYP + tiền $/RPM + Thu nhập 30d)
+            // thay vì post_list_only (trước đây bỏ qua gậy và $ khiến phải bấm nút tải lại xanh bằng tay).
+            const toFetch = _tfMobIdb.isHydrated() ? rows.filter((ch) => {
+                if (!ch.has_cookie) return false;
+                if (pvFullCache.get(ch.id)?.items?.length) return false;
+                const mc = pvMiniCache.get(ch.id);
+                if (mc && mc.items?.length) return false;
+                if (pvMiniLoading.has(ch.id)) return false;
+                return true;
+            }) : [];
+            if (toFetch.length) {
+                let qIdx = 0;
+                const runMiniWorker = async () => {
+                    while (qIdx < toFetch.length && dashViewMode === 'mobile') {
+                        const chObj = toFetch[qIdx++];
+                        if (!chObj || pvMiniLoading.has(chObj.id)) continue;
+                        pvMiniLoading.add(chObj.id);
+                        try {
+                            await runMobileCardReload(chObj.id, { silent: true });
+                        } catch (_) {
+                            if (!pvMiniCache.get(chObj.id)?.items?.length) {
+                                pvMiniCache.set(chObj.id, { items: [], fetchedAt: Date.now(), coverCache: new Map() });
+                            }
+                        } finally {
+                            pvMiniLoading.delete(chObj.id);
+                        }
+                    }
+                };
+                for (let w = 0; w < Math.min(2, toFetch.length); w++) runMiniWorker();
+            }
             mobileGrid.querySelectorAll('[data-tf-mob-reload]').forEach((rbtn) => {
                 rbtn.onclick = (e) => {
                     e.stopPropagation();
