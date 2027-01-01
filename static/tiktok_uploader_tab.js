@@ -13847,7 +13847,15 @@
         const ch = (latestState?.snapshot?.channels || []).find((c) => c.id === channelId) || cpState.user || {};
         const uname = String(ch.username || '').replace(/^@?/, '@');
         const videoUrl = v.share_url || (uname !== '@' ? `https://www.tiktok.com/${uname}/video/${vid}` : `https://www.tiktok.com/video/${vid}`);
-        const reasonDetail = String(v.penalty_details || v.shadow_reason || 'Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Mã 09 · Hạn chế FYP)').replace(/\s*·?\s*Cần cookie chính chủ để xem chi tiết lý do/gi, '').trim();
+        let reasonDetail = String(v.penalty_details || v.shadow_reason || 'Không đủ điều kiện xuất hiện trên bảng tin Cho bạn (Mã 09 · Hạn chế FYP)').replace(/\s*·?\s*Cần cookie chính chủ để xem chi tiết lý do/gi, '').trim();
+        if (/%s/.test(reasonDetail)) {
+            const polRep = /nguyên tác|nguyên gốc|đạo nhái|sao chép|unoriginal|originality/i.test(reasonDetail)
+                ? 'Chính sách về tính nguyên bản'
+                : 'Chính sách của TikTok';
+            reasonDetail = reasonDetail.replace(/%s/g, polRep);
+        }
+        const appealExpTs = Number(v.appeal_expired_date || 0);
+        const appealExpStr = appealExpTs > 1000000000 ? fmtVnDateTime(appealExpTs) : '';
         const isMissingCrpDetail = isCrp && (
             /chưa đọc được lý do chi tiết/i.test(reasonDetail)
             || ((!v.crp_reason_title || /^(bị loại bkt|crp)$/i.test(String(v.crp_reason_title || '').trim()))
@@ -13858,9 +13866,12 @@
             ? `<span class="font-extrabold text-rose-400">🚨 BỊ LOẠI QUỸ BKT (${esc(v.crp_reason_title || 'CRP')})</span>`
             : `<span class="font-extrabold text-rose-400">🚨 VI PHẠM / HẠN CHẾ FYP</span>`;
         let appealStatusHtml = `<span class="font-bold text-slate-300">Chưa gửi kháng nghị</span>`;
+        const cannotAppealExplicit = (v.could_appeal === false && apSt === 0 && !isMissingCrpDetail);
         let actionBtnHtml = isMissingCrpDetail
             ? `<button type="button" disabled title="Kênh mới đăng nhập thường cần đợi ~24h để TikTok trả chi tiết lỗi trước khi gửi kháng nghị" class="px-5 py-2.5 rounded-xl bg-slate-800/90 border border-amber-500/45 text-amber-200 font-extrabold text-xs flex items-center gap-1.5 cursor-not-allowed opacity-85"><i class="fa-solid fa-clock text-amber-300"></i><span>Đợi TikTok trả chi tiết lỗi</span></button>`
-            : `<button type="button" id="tfPenAppealNowBtn" class="px-6 py-2.5 rounded-xl bg-[#dc2646] hover:bg-[#e11d48] hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 border border-rose-400/60 hover:border-white text-white font-extrabold text-xs flex items-center gap-1.5 shadow transition-all duration-150 cursor-pointer"><i class="fa-solid fa-bolt text-amber-300"></i><span>Gửi kháng nghị</span></button>`;
+            : (cannotAppealExplicit
+                ? `<button type="button" disabled class="px-5 py-2.5 rounded-xl bg-slate-700/80 border border-slate-600 text-slate-300 font-extrabold text-xs flex items-center gap-1.5 cursor-not-allowed opacity-75"><span>Không thể kháng nghị</span></button>`
+                : `<button type="button" id="tfPenAppealNowBtn" class="px-6 py-2.5 rounded-xl bg-[#dc2646] hover:bg-[#e11d48] hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 border border-rose-400/60 hover:border-white text-white font-extrabold text-xs flex items-center gap-1.5 shadow transition-all duration-150 cursor-pointer"><i class="fa-solid fa-bolt text-amber-300"></i><span>Gửi kháng nghị</span></button>`);
 
         if (apSt === 2 || apSt === 3) {
             statusBadgeHtml = `<span class="font-extrabold text-amber-400">⏳ ĐANG XÉT DUYỆT KHIẾU NẠI</span>`;
@@ -13960,6 +13971,8 @@
                         <div class="text-slate-200 font-semibold">${penIdLabel}</div>
                         <span class="text-slate-300 font-semibold">Trạng thái kháng nghị:</span>
                         <div>${appealStatusHtml}</div>
+                        ${appealExpStr ? `<span class="text-slate-300 font-semibold">Hạn gửi khiếu nại:</span>
+                        <div class="text-amber-300 font-bold">${esc(appealExpStr)} <span class="text-white font-semibold">(giờ Việt Nam)</span></div>` : ''}
                     </div>
 
                     <div class="pt-1 space-y-1.5">
@@ -15629,173 +15642,52 @@
             if (!videoId) return;
             const d = await withOverlay('Đang đọc chi tiết vi phạm từ TikTok...', videoId, () => apiCmd('utility_action', { kind: 'crp_item_detail', channel_id: channelId, video_id: videoId }, 25));
             const reasons = Array.isArray(d?.reasons) ? d.reasons : [];
-            const expStr = d?.appeal_expired_date ? fmtNotTime(d.appeal_expired_date) : '';
-            const apSt = Number(d?.appeal_status || 0);
-            const canAppeal = Boolean(d?.could_appeal) && apSt !== 2 && apSt !== 3;
-            const stBadge = apSt === 2 ? '<span class="text-amber-300 font-bold">⏳ Đang xét duyệt khiếu nại</span>'
-                : (apSt === 3 ? '<span class="text-emerald-300 font-bold">✅ Kháng nghị thành công</span>'
-                : (apSt === 4 ? '<span class="text-rose-400 font-bold">✖ Kháng nghị bị từ chối</span>'
-                : '<span class="text-amber-300 font-bold">Chưa gửi khiếu nại</span>'));
-            const presets = [
-                { val: 'Hello TikTok Team, I believe this video was mistakenly flagged for a security issue. I never use bots, fake engagement, modified apps, or any artificial methods to boost views or manipulate the Creator Rewards Program. All content is created and uploaded normally, and all views and interactions are 100% organic from real users. Please manually review my video and restore its eligibility. Thank you!', lbl: 'Kháng lỗi Vấn đề bảo mật (Security Issue)' },
-                { val: 'This video is original edited content and complies with all TikTok Creator Rewards Program guidelines. Please review again.', lbl: 'Nội dung nguyên bản / Tuân thủ chính sách' },
-                { val: 'We strictly follow TikTok Community Guidelines and Creator Rewards rules. Please restore eligibility for this video.', lbl: 'Tuân thủ nguyên tắc cộng đồng & BKT' },
+            const cachedPv = window._tfPvChannelCache?.get(channelId);
+            const cachedList = [
+                ...(Array.isArray(cachedPv?.items) ? cachedPv.items : []),
+                ...(Array.isArray(pvFullCache.get(channelId)?.items) ? pvFullCache.get(channelId).items : []),
+                ...(Array.isArray(pvMiniCache.get(channelId)?.items) ? pvMiniCache.get(channelId).items : []),
             ];
-            showDesktopModal('max-w-[580px]', `
-                <div class="rounded-2xl border border-slate-600/70 p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#171333 0%,#141d34 55%,#132036 100%);">
-                    <div class="flex items-start justify-between gap-3">
-                        <div>
-                            <div class="text-base font-black text-white">Chi tiết video bị loại · <span class="text-amber-400">${esc(d.channel || lbl)}</span></div>
-                            <div class="text-[11px] font-mono text-cyan-300 mt-0.5">Video ID: ${esc(videoId)}</div>
-                        </div>
-                        <button type="button" id="tfNotVidBackBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-[11px] cursor-pointer">← Quay lại</button>
-                    </div>
-                    ${d?.description ? `<div class="rounded-lg bg-slate-900/80 border border-slate-700/80 px-3 py-2 text-[11.5px] text-slate-200">${esc(d.description)}</div>` : ''}
-                    <div class="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3.5 space-y-2">
-                        <div class="flex items-center justify-between gap-2 flex-wrap">
-                            <span class="text-[11px] font-extrabold text-rose-300 uppercase">LÝ DO VI PHẠM TỪ TIKTOK</span>
-                            <span class="text-[11px]">${stBadge}</span>
-                        </div>
-                        ${reasons.length ? reasons.map((rr) => {
-                            let descTxt = String(rr.description || '');
-                            const argList = Array.isArray(rr.args) ? rr.args : [];
-                            let argIdx = 0;
-                            descTxt = descTxt.replace(/%s/g, () => {
-                                const rep = argList[argIdx++];
-                                return rep ? String(rep) : 'bài viết hướng dẫn';
-                            });
-                            return `
-                            <div class="space-y-1">
-                                <div class="text-sm font-black text-rose-300">⚠ ${esc(rr.title)}</div>
-                                ${descTxt ? `<div class="text-[11.5px] text-slate-200 leading-relaxed">${esc(descTxt)}</div>` : ''}
-                            </div>
-                        `;
-                        }).join('<hr class="border-rose-500/20 my-1.5"/>') : `<div class="text-slate-300">${esc(d?.error || 'Không đọc được lý do chi tiết từ TikTok.')}</div>`}
-                        ${expStr ? `<div class="text-[11px] text-amber-300 font-semibold pt-1">Hạn gửi khiếu nại: ${esc(expStr)} <span class="text-white">(giờ Việt Nam)</span></div>` : ''}
-                    </div>
-                    <div class="space-y-2">
-                        <div class="text-[11px] font-bold text-slate-300">Lý do khiếu nại (chọn mẫu hoặc tự sửa)</div>
-                        <input type="hidden" id="tfNotApPreset" value="${esc(presets[0].val)}" />
-                        <button type="button" id="tfNotApPresetBtn" class="w-full rounded-lg bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 px-3 py-2 text-xs text-sky-100 font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
-                            <span id="tfNotApPresetDisp" class="truncate">${esc(presets[0].lbl)}</span>
-                            <i class="fa-solid fa-chevron-down text-[9.5px] text-sky-300 shrink-0"></i>
-                        </button>
-                        <textarea id="tfNotApCustom" rows="5" placeholder="Nội dung khiếu nại gửi lên TikTok..." class="w-full min-h-[108px] rounded-xl bg-[#0d192c] border border-slate-700 p-3 text-xs leading-relaxed text-slate-100 outline-none"></textarea>
-                    </div>
-                    ${(d?.should_show_appeal_image && !/bảo mật|security/i.test(reasons.map((x) => x.title || '').join(' '))) ? `
-                    <div class="rounded-xl bg-[#0d192c] border border-slate-700/80 p-3 space-y-2">
-                        <div class="flex items-center justify-between gap-2">
-                            <div>
-                                <div class="text-xs font-extrabold text-white">Bằng chứng chứng minh <span class="text-slate-400 font-normal">(Không bắt buộc)</span></div>
-                                <div class="text-[10.5px] text-slate-400">Tải lên tối đa 9 hình ảnh để bổ trợ cho khiếu nại của bạn.</div>
-                            </div>
-                            <span id="tfNotImgCount" class="text-xs font-mono font-extrabold text-cyan-300 shrink-0">0/9</span>
-                        </div>
-                        <input type="file" id="tfNotImgInput" accept="image/*" multiple class="hidden" />
-                        <div id="tfNotImgGrid" class="flex flex-wrap gap-2"></div>
-                    </div>` : ''}
-                    <div id="tfNotApMsg" class="text-xs font-bold"></div>
-                    <div class="flex items-center justify-end gap-2">
-                        <button type="button" id="tfNotApSubmitBtn" ${!canAppeal ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-gradient-to-r from-red-500 to-orange-500 enabled:hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed border border-amber-300/50 text-white font-extrabold text-xs cursor-pointer">⚡ Gửi đơn kháng</button>
-                        <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs cursor-pointer">Đóng</button>
-                    </div>
-                </div>
-            `);
-            byId('tfNotVidBackBtn')?.addEventListener('click', () => renderSystemNoticesModal(channelId, r).catch((e) => toast(e.message, 'error')));
-            const notPresetEl = byId('tfNotApPreset');
-            const notCustomEl = byId('tfNotApCustom');
-            if (notPresetEl && notCustomEl) {
-                notCustomEl.value = notPresetEl.value || '';
-            }
-            byId('tfNotApPresetBtn')?.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const btn = e.currentTarget;
-                const cur = byId('tfNotApPreset')?.value || presets[0].val;
-                const html = presets.map((p, i) => `<button type="button" data-tf-not-pk="${i}" class="tf-util-item ${cur === p.val ? 'active' : ''}"><span>${esc(p.lbl)}</span></button>`).join('');
-                openCustomDropdown(btn, html, { align: 'center', minWidth: Math.round(btn.getBoundingClientRect().width), key: 'not:preset' });
-                byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-not-pk]').forEach((opt) => {
-                    opt.onclick = (ev) => {
-                        ev.stopPropagation();
-                        const p = presets[Number(opt.getAttribute('data-tf-not-pk'))];
-                        if (p) {
-                            if (byId('tfNotApPreset')) byId('tfNotApPreset').value = p.val;
-                            if (byId('tfNotApPresetDisp')) byId('tfNotApPresetDisp').textContent = p.lbl;
-                            if (byId('tfNotApCustom')) byId('tfNotApCustom').value = p.val;
-                        }
-                        closeFloatingMenus();
-                    };
-                });
-            });
-            const notEvidenceImgs = [];
-            const renderNotImgGrid = () => {
-                const g = byId('tfNotImgGrid');
-                const cnt = byId('tfNotImgCount');
-                if (cnt) cnt.textContent = `${notEvidenceImgs.length}/9`;
-                if (!g) return;
-                const tiles = notEvidenceImgs.map((src, idx) => `
-                    <div class="relative w-14 h-14 rounded-lg overflow-hidden border border-sky-400/50 bg-slate-900 shrink-0">
-                        <img src="${esc(src)}" class="w-full h-full object-cover" />
-                        <button type="button" data-tf-not-img-del="${idx}" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 hover:bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center cursor-pointer">×</button>
-                    </div>
-                `).join('');
-                const addBtn = notEvidenceImgs.length < 9
-                    ? `<button type="button" id="tfNotImgAddBtn" class="w-14 h-14 rounded-lg border border-dashed border-slate-500 hover:border-cyan-400 bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-cyan-300 text-xl font-bold flex items-center justify-center cursor-pointer transition">+</button>`
-                    : '';
-                g.innerHTML = tiles + addBtn;
-                byId('tfNotImgAddBtn')?.addEventListener('click', () => byId('tfNotImgInput')?.click());
-                g.querySelectorAll('[data-tf-not-img-del]').forEach((b) => {
-                    b.onclick = () => {
-                        const idx = Number(b.getAttribute('data-tf-not-img-del'));
-                        if (idx >= 0) { notEvidenceImgs.splice(idx, 1); renderNotImgGrid(); }
-                    };
-                });
+            const cachedVid = cachedList.find((x) => String(x?.aweme_id || x?.vid || x?.id || '') === String(videoId)) || null;
+            const rTitles = reasons.map((rr) => String(rr?.title || '').trim()).filter(Boolean);
+            const crpTitle = Array.from(new Set(rTitles)).join(' · ') || String(cachedVid?.crp_reason_title || 'Bị loại BKT');
+            const detailLines = reasons.map((rr) => {
+                const tt = String(rr?.title || '').trim();
+                let ds = String(rr?.description || '').trim();
+                if (/%s/.test(ds)) {
+                    const argList = Array.isArray(rr?.args) ? rr.args : [];
+                    let argIdx = 0;
+                    ds = ds.replace(/%s/g, () => {
+                        const rep = argList[argIdx++];
+                        return rep ? String(rep) : (/nguyên tác|nguyên gốc|đạo nhái|sao chép|unoriginal|originality/i.test(ds) ? 'Chính sách về tính nguyên bản' : 'Chính sách của TikTok');
+                    });
+                }
+                return ds ? (tt ? `${tt}: ${ds}` : ds) : tt;
+            }).filter(Boolean).join('\n');
+            const rawApSt = Number(d?.appeal_status || 0);
+            const mappedApSt = rawApSt === 3 ? 1 : (rawApSt === 2 ? 2 : (rawApSt === 4 ? 4 : 0));
+            const vObj = {
+                aweme_id: String(videoId),
+                desc: String(d?.description || cachedVid?.desc || cachedVid?.description || '—'),
+                cover_url: String(d?.cover_url || cachedPv?.coverCache?.get(String(videoId)) || cachedVid?.cover_url || cachedVid?.cover || '').trim(),
+                share_url: String(cachedVid?.share_url || '').trim(),
+                is_crp_punished: true,
+                has_penalty: true,
+                penalty_flag: true,
+                issuer: 'CRP',
+                crp_reason_title: crpTitle,
+                penalty_details: detailLines || String(d?.error || cachedVid?.penalty_details || 'Video bị loại khỏi Quỹ BKT (Creator Rewards) — chưa đọc được lý do chi tiết'),
+                appeal_status: mappedApSt,
+                could_appeal: d?.could_appeal,
+                appeal_expired_date: Number(d?.appeal_expired_date || 0),
+                should_show_appeal_image: d?.should_show_appeal_image,
             };
-            if (byId('tfNotImgGrid')) {
-                renderNotImgGrid();
-                byId('tfNotImgInput')?.addEventListener('change', async (ev) => {
-                    const files = Array.from(ev.target?.files || []);
-                    for (const f of files) {
-                        if (notEvidenceImgs.length >= 9) break;
-                        const dataUrl = await new Promise((resolve) => {
-                            const fr = new FileReader();
-                            fr.onload = () => {
-                                const img = new Image();
-                                img.onload = () => {
-                                    const maxSide = 1280;
-                                    let w = img.width || 1, h = img.height || 1;
-                                    if (w > maxSide || h > maxSide) { const r = Math.min(maxSide / w, maxSide / h); w = Math.max(1, Math.round(w * r)); h = Math.max(1, Math.round(h * r)); }
-                                    const c = document.createElement('canvas'); c.width = w; c.height = h;
-                                    c.getContext('2d')?.drawImage(img, 0, 0, w, h);
-                                    resolve(c.toDataURL('image/jpeg', 0.85));
-                                };
-                                img.onerror = () => resolve(String(fr.result || ''));
-                                img.src = String(fr.result || '');
-                            };
-                            fr.onerror = () => resolve('');
-                            fr.readAsDataURL(f);
-                        });
-                        if (dataUrl) notEvidenceImgs.push(dataUrl);
-                    }
-                    if (ev.target) ev.target.value = '';
-                    renderNotImgGrid();
-                });
-            }
-            byId('tfNotApSubmitBtn')?.addEventListener('click', async () => {
-                const desc = (byId('tfNotApCustom')?.value.trim()) || (byId('tfNotApPreset')?.value || '');
-                try {
-                    const sr = await withOverlay(notEvidenceImgs.length ? `Đang tải ${notEvidenceImgs.length} ảnh & gửi đơn kháng nghị...` : 'Đang gửi đơn kháng nghị...', videoId, () => apiCmd('utility_action', { kind: 'appeal', channel_id: channelId, submit: true, description: desc, video_id: videoId, images_b64: notEvidenceImgs.slice(0, 9) }, 60));
-                    const ok = Boolean(sr?.data?.success);
-                    const msgEl = byId('tfNotApMsg');
-                    if (msgEl) {
-                        msgEl.className = 'text-xs font-bold ' + (ok ? 'text-emerald-300' : 'text-amber-300');
-                        msgEl.textContent = ok ? '✅ Đã gửi đơn kháng nghị thành công!' : (sr?.data?.error || sr?.data?.message || 'TikTok chưa chấp nhận yêu cầu.');
-                    }
-                    if (ok) {
-                        markVideoAppealingInCaches(channelId, videoId);
-                        if (byId('tfNotApSubmitBtn')) byId('tfNotApSubmitBtn').disabled = true;
-                    }
-                } catch (e) { if (byId('tfNotApMsg')) byId('tfNotApMsg').textContent = '❌ ' + e.message; }
-            });
+            openPenaltyRecordModal(
+                channelId,
+                vObj,
+                () => markVideoAppealingInCaches(channelId, videoId),
+                () => renderSystemNoticesModal(channelId, r).catch((e) => toast(e.message, 'error')),
+            );
         };
         const openNoticeAccountAppealModal = (channelId, noticeObj) => openAccountDisqAppealModal(channelId, noticeObj, r);
         const openCsViolationDetailModal = async (channelId, noticeObj) => {
