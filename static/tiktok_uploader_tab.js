@@ -6337,7 +6337,7 @@
                 const vidKey = srcItems.slice(0, 9).map((v) => `${v.aweme_id || v.id || ''}:${v.visibility ?? ''}`).join(',');
                 const tc = srcItems.length ? `${srcItems.length}:${vidKey}:${feFyp}:${fePen}:${feAp}` : '0';
                 const mui = rt.mobile_ui || null;
-                const muiSig = mui && mui.active ? `${mui.phase}|${mui.idx}|${mui.pct}|${mui.status_text || ''}` : '0';
+                const muiSig = mui && mui.active ? `${mui.phase}|${mui.idx}|${mui.pct}|${mui.status_text || ''}|${mui.thumb_b64 ? 1 : 0}` : '0';
                 // Khi vừa upload xong (Web hoặc API: từ uploading -> idle, hoặc uploaded_today tăng):
                 // KHÔNG xóa cache gây nháy trắng; tự động chạy tải lại video + trạng thái lỗi sau 6s,
                 // và tự chạy lại lần 2 sau 3 phút để cập nhật trạng thái thật sau khi TikTok duyệt xong (Riêng tư -> Công khai).
