@@ -15909,8 +15909,10 @@
                 ];
 
             const hasPostCard = Boolean(d?.post_text || covSrc);
-            showDesktopModal('max-w-[600px]', `
-                <div class="rounded-2xl border border-indigo-400/50 p-3.5 sm:p-4 space-y-2.5 text-xs text-slate-200 shadow-2xl max-h-[88vh] overflow-y-auto custom-scrollbar" style="background:linear-gradient(155deg,#15142d 0%,#131b30 55%,#142033 100%);">
+            const cleanUploadDesc = form.upload_desc ? String(form.upload_desc).replace(/\s*\n+\s*/g, ' ').trim() : '';
+            const cleanInfoDesc = (d?.description || noticeObj?.content || '').replace(/\n{2,}/g, '\n').trim();
+            showDesktopModal('max-w-[720px]', `
+                <div class="rounded-2xl border border-indigo-400/50 p-3.5 space-y-2 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#15142d 0%,#131b30 55%,#142033 100%);">
                     <div class="flex items-center justify-between gap-3">
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-[11px] shrink-0 shadow-sm"><i class="fa-solid fa-shield-halved"></i></span>
@@ -15930,11 +15932,11 @@
                     </div>
 
                     ${hasPostCard ? `
-                    <div class="flex items-center gap-3 rounded-xl bg-slate-900/80 border border-slate-700/80 p-2.5">
-                        <div class="w-12 h-16 rounded-lg overflow-hidden bg-slate-950 border border-slate-700 shrink-0 flex items-center justify-center text-slate-500 text-sm">
+                    <div class="flex items-center gap-2.5 rounded-xl bg-slate-900/80 border border-slate-700/80 p-2">
+                        <div class="w-11 h-14 rounded-lg overflow-hidden bg-slate-950 border border-slate-700 shrink-0 flex items-center justify-center text-slate-500 text-sm">
                             ${covSrc ? `<img src="${esc(covSrc)}" class="w-full h-full object-cover" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.textContent='🎬'" />` : '🎬'}
                         </div>
-                        <div class="min-w-0 flex-1 space-y-1">
+                        <div class="min-w-0 flex-1 space-y-0.5">
                             <div class="text-[11.5px] font-semibold text-white line-clamp-1" title="${esc(d?.post_text || noticeObj?.title || '')}">${esc(d?.post_text || noticeObj?.title || '')}</div>
                             <div class="flex items-center gap-1.5 text-[10.5px]">
                                 <span class="text-slate-400 font-semibold">ID:</span>
@@ -15947,34 +15949,34 @@
                         </div>
                     </div>` : ''}
 
-                    <div class="rounded-xl border border-indigo-400/40 bg-indigo-950/30 p-3.5 space-y-2">
+                    <div class="rounded-xl border border-indigo-400/40 bg-indigo-950/30 p-2.5 space-y-1.5">
                         <div class="flex items-center justify-between gap-2 flex-wrap">
-                            <span class="text-[11px] font-extrabold text-indigo-300 uppercase">THÔNG TIN TỪ TIKTOK</span>
+                            <span class="text-[10.5px] font-extrabold text-indigo-300 uppercase">THÔNG TIN TỪ TIKTOK</span>
                             ${stBadge}
                         </div>
-                        <div class="text-[13.5px] font-black text-white leading-snug">${esc(d?.title || noticeObj?.title || '')}</div>
-                        ${(d?.description || noticeObj?.content) ? `<div class="text-[11.5px] text-slate-200 leading-relaxed whitespace-pre-line">${esc(d?.description || noticeObj?.content || '')}</div>` : ''}
-                        ${reasons.length ? `<div class="pt-1 space-y-1.5 border-t border-indigo-400/20">
-                            ${reasons.map((rr) => `<div><div class="text-[11.5px] font-bold text-rose-300">${esc(rr.title || 'Lý do')}</div>${(rr.descriptions || []).map((t) => `<div class="text-[11px] text-slate-300 leading-relaxed">${esc(t)}</div>`).join('')}</div>`).join('')}
+                        <div class="text-[13px] font-black text-white leading-snug">${esc(d?.title || noticeObj?.title || '')}</div>
+                        ${cleanInfoDesc ? `<div class="text-[11px] text-slate-200 leading-snug whitespace-pre-line">${esc(cleanInfoDesc)}</div>` : ''}
+                        ${reasons.length ? `<div class="pt-1 space-y-1 border-t border-indigo-400/20">
+                            ${reasons.map((rr) => `<div><div class="text-[11px] font-bold text-rose-300">${esc(rr.title || 'Lý do')}</div>${(rr.descriptions || []).map((t) => `<div class="text-[10.5px] text-slate-300 leading-snug">${esc(String(t || '').replace(/\n{2,}/g, '\n').trim())}</div>`).join('')}</div>`).join('')}
                         </div>` : ''}
                         ${d?.error ? `<div class="text-[11px] text-amber-300">Lưu ý: ${esc(d.error)}</div>` : ''}
-                        ${steps.length ? `<div class="pt-1.5 flex items-center gap-2 flex-wrap border-t border-indigo-400/20">
+                        ${steps.length ? `<div class="pt-1 flex items-center gap-1.5 flex-wrap border-t border-indigo-400/20">
                             ${steps.map((st, idx) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/80 border border-slate-700 text-[10px] text-slate-200"><b>${idx + 1}. ${esc(st.title)}</b>${st.timestamp ? ` · <span class="font-mono text-sky-300">${esc(fmtNotTime(st.timestamp))}</span>` : ''}</span>`).join('')}
                         </div>` : ''}
                     </div>
 
                     ${canAppeal ? `
-                    <div class="rounded-xl border border-slate-700/80 bg-[#0d1628] p-3.5 space-y-3">
+                    <div class="rounded-xl border border-slate-700/80 bg-[#0d1628] p-2.5 space-y-2">
                         ${appealReasons.length ? `
                         <div class="space-y-1">
                             <label class="text-[11px] font-bold text-slate-300">Chọn lý do khiếu nại</label>
-                            <select id="tfCsApReason" class="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-2 text-xs text-white outline-none">
+                            <select id="tfCsApReason" class="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-white outline-none">
                                 <option value="">— Chọn lý do —</option>
                                 ${appealReasons.map((ar) => `<option value="${esc(ar.reason_code || ar.code || ar.id || '')}">${esc(ar.title || ar.content || ar.name || '')}</option>`).join('')}
                             </select>
                         </div>` : ''}
 
-                        <div class="space-y-1.5">
+                        <div class="space-y-1">
                             <div class="flex items-center justify-between gap-2">
                                 <label class="text-[11px] font-bold text-slate-200">${esc(form.explain_title || 'Giải thích khiếu nại')}${explainRequired ? ' <span class="text-rose-400">*</span>' : ''}</label>
                                 <span id="tfCsCharCnt" class="text-[10.5px] font-mono text-slate-400">0/${maxLen}</span>
@@ -15982,17 +15984,17 @@
                             <div class="flex flex-wrap gap-1.5">
                                 ${samples.map((s, i) => `<button type="button" data-tf-cs-sample="${i}" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-indigo-700 border border-slate-600/80 text-[10px] font-semibold text-sky-200 cursor-pointer transition">${esc(s.lbl)}</button>`).join('')}
                             </div>
-                            <textarea id="tfCsApDesc" rows="3" maxlength="${maxLen}" placeholder="${esc(form.explain_placeholder || 'Giải thích ngắn gọn...')}" class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-400 p-2.5 text-xs leading-relaxed text-slate-100 outline-none resize-none"></textarea>
+                            <textarea id="tfCsApDesc" rows="2" maxlength="${maxLen}" placeholder="${esc(form.explain_placeholder || 'Giải thích ngắn gọn...')}" class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-400 p-2 text-[11.5px] leading-snug text-slate-100 outline-none resize-none"></textarea>
                         </div>
 
                         ${showUpload ? `
-                        <div class="space-y-1.5">
+                        <div class="space-y-1">
                             <div class="flex items-center justify-between gap-2">
                                 <div>
-                                    <div class="text-[11.5px] font-extrabold text-white">${esc(form.upload_title || 'Tệp minh chứng')}${uploadRequired ? ' <span class="text-rose-400">* Bắt buộc</span>' : ' <span class="text-slate-400 font-normal">(Không bắt buộc)</span>'}</div>
-                                    ${form.upload_desc ? `<div class="text-[10px] text-slate-400 whitespace-pre-line leading-snug mt-0.5">${esc(form.upload_desc)}</div>` : `<div class="text-[10px] text-slate-400">Tối đa ${maxImgs} hình ảnh, mỗi ảnh dưới 2 MB.</div>`}
+                                    <div class="text-[11px] font-extrabold text-white">${esc(form.upload_title || 'Tệp minh chứng')}${uploadRequired ? ' <span class="text-rose-400">* Bắt buộc</span>' : ' <span class="text-slate-400 font-normal">(Không bắt buộc)</span>'}</div>
+                                    ${cleanUploadDesc ? `<div class="text-[10px] text-slate-400 leading-snug mt-0.5">${esc(cleanUploadDesc)}</div>` : `<div class="text-[10px] text-slate-400">Tối đa ${maxImgs} hình ảnh, mỗi ảnh dưới 2 MB.</div>`}
                                 </div>
-                                <span id="tfCsImgCount" class="text-xs font-mono font-extrabold text-cyan-300 shrink-0">0/${maxImgs}</span>
+                                <span id="tfCsImgCount" class="text-[11px] font-mono font-extrabold text-cyan-300 shrink-0">0/${maxImgs}</span>
                             </div>
                             <input type="file" id="tfCsImgInput" accept="image/*" multiple class="hidden" />
                             <div class="flex items-end justify-between gap-3 pt-0.5">
@@ -16035,13 +16037,13 @@
                 if (cnt) cnt.textContent = `${csImgs.length}/${maxImgs}`;
                 if (!g) return;
                 const tiles = csImgs.map((src, idx) => `
-                    <div class="relative w-14 h-14 rounded-lg overflow-hidden border border-indigo-400/60 bg-slate-900 shrink-0">
+                    <div class="relative w-12 h-12 rounded-lg overflow-hidden border border-indigo-400/60 bg-slate-900 shrink-0">
                         <img src="${esc(src)}" class="w-full h-full object-cover" />
                         <button type="button" data-tf-cs-img-del="${idx}" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 hover:bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center cursor-pointer">×</button>
                     </div>
                 `).join('');
                 const addBtn = csImgs.length < maxImgs
-                    ? `<button type="button" id="tfCsImgAddBtn" class="w-14 h-14 rounded-lg border border-dashed border-slate-500 hover:border-indigo-400 bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-indigo-300 text-xl font-bold flex items-center justify-center cursor-pointer transition">+</button>`
+                    ? `<button type="button" id="tfCsImgAddBtn" class="w-12 h-12 rounded-lg border border-dashed border-slate-500 hover:border-indigo-400 bg-slate-900/70 hover:bg-slate-800 text-slate-300 hover:text-indigo-300 text-lg font-bold flex items-center justify-center cursor-pointer transition">+</button>`
                     : '';
                 g.innerHTML = tiles + addBtn;
                 byId('tfCsImgAddBtn')?.addEventListener('click', () => byId('tfCsImgInput')?.click());
