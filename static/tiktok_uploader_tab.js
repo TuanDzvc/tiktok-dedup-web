@@ -4405,7 +4405,7 @@
             } else if (bktStLive === 'apply_pending') {
                 bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 border border-sky-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Chờ duyệt BKT')}</span>`;
             } else if (bktStLive === 'error') {
-                bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Tắt kiếm tiền')}</span>`;
+                bktPillLive = `<button type="button" id="tfStudioDisqBktBtn" title="Xem chi tiết lỗi &amp; Kháng tài khoản BKT" class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-125 hover:scale-105 hover:border-white active:scale-95 border border-rose-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm cursor-pointer transition-all duration-150">${esc(bktFirstLive || 'Tắt kiếm tiền')}</button>`;
             } else {
                 bktPillLive = `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 text-white text-[10.5px] font-extrabold leading-none shadow-sm">${esc(bktFirstLive || 'Chưa bật kiếm tiền')}</span>`;
             }
@@ -4478,6 +4478,8 @@
                     openChannelStrikeScannerModal(freshCh, Math.max(violCntLive, strikeVids.length));
                 }
             };
+            const stDisqBkt = byId('tfStudioDisqBktBtn');
+            if (stDisqBkt) stDisqBkt.onclick = () => openAccountDisqAppealModal(freshCh.id).catch((e) => toast(e.message, 'error'));
             const stFb = byId('tfStudioFypBtn');
             if (stFb) stFb.onclick = () => {
                 if (typeof opts.onOpenFypList === 'function') {
@@ -4901,7 +4903,7 @@
         } else if (mcBktState === 'apply_pending') {
             bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 border border-sky-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm">${esc(mcBktFirst || 'Chờ duyệt BKT')}</span>`;
         } else if (mcBktState === 'error') {
-            bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm">${esc(mcBktFirst || 'Tắt kiếm tiền')}</span>`;
+            bktPillHtml = `<button type="button" id="tfPvDisqBktBtn" title="Xem chi tiết lỗi &amp; Kháng tài khoản BKT" class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-125 hover:scale-105 hover:border-white active:scale-95 border border-rose-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm cursor-pointer transition-all duration-150">${esc(mcBktFirst || 'Tắt kiếm tiền')}</button>`;
         } else {
             bktPillHtml = `<span class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 text-white text-[9px] font-extrabold leading-none shadow-sm">${esc(mcBktFirst || 'Chưa bật kiếm tiền')}</span>`;
         }
@@ -5064,6 +5066,8 @@
                 openChannelStrikeScannerModal(channel, effViol, { pState, onSynced: () => renderGridFromState() });
             };
         }
+        const pvDisqBkt = byId('tfPvDisqBktBtn');
+        if (pvDisqBkt) pvDisqBkt.onclick = () => openAccountDisqAppealModal(channel.id).catch((e) => toast(e.message, 'error'));
         const btnProfileInfo = byId('tfPvBtnProfileInfo');
         if (btnProfileInfo) btnProfileInfo.onclick = () => openChannelTikTokStudioModal(channel, {
             getItems: () => pState.items,
@@ -6433,7 +6437,7 @@
                 } else if (mcBktState === 'ready') {
                     bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-emerald-500 to-green-600 border border-emerald-300/60 text-white text-[8px] font-extrabold leading-none">${esc(mcBktText || 'Bật kiếm tiền')}</span>`;
                 } else if (mcBktState === 'error') {
-                    bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-rose-600 to-red-600 border border-rose-300/60 text-white text-[8px] font-extrabold leading-none">${esc(mcBktText || 'Tắt KT')}</span>`;
+                    bktBadge = `<button type="button" data-tf-mob-disq-bkt="${esc(ch.id)}" title="Xem chi tiết lỗi &amp; Kháng tài khoản BKT" class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-125 hover:scale-105 hover:border-white active:scale-95 border border-rose-300/60 text-white text-[8px] font-extrabold leading-none cursor-pointer transition-all duration-150">${esc(mcBktText || 'Tắt KT')}</button>`;
                 } else if (ch.login_completed || ch.has_cookie) {
                     bktBadge = `<span class="px-1.5 py-[2px] rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/60 text-white text-[8px] font-extrabold leading-none">${esc(mcBktText || 'Chưa BKT')}</span>`;
                 } else {
@@ -7184,6 +7188,13 @@
                         openChannelStrikeScannerModal(chObj, expectedViol);
                         return;
                     }
+                    const disqBktBtn = e.target.closest('[data-tf-mob-disq-bkt]');
+                    if (disqBktBtn) {
+                        e.stopPropagation();
+                        const cid = disqBktBtn.getAttribute('data-tf-mob-disq-bkt');
+                        if (cid) openAccountDisqAppealModal(cid).catch((err) => toast(err.message, 'error'));
+                        return;
+                    }
                     const noticesBtn = e.target.closest('[data-tf-mob-notices]');
                     if (noticesBtn) {
                         e.stopPropagation();
@@ -7809,7 +7820,7 @@
         } else if (bktState === 'apply_pending') {
             statusCellHtml = `<span title="${bktTip}" class="inline-block px-2.5 py-1 rounded-md border border-sky-400/70 bg-[#0f2b4a] text-sky-200 text-[11px] font-bold leading-tight">${bktLinesHtml}</span>`;
         } else if (bktState === 'error') {
-            statusCellHtml = `<span title="${bktTip}" class="inline-block px-2.5 py-1 rounded-md border border-rose-500/70 bg-[#3c1522] text-rose-300 text-[11px] font-bold leading-tight">${bktLinesHtml}</span>`;
+            statusCellHtml = `<button type="button" data-tf-st-disq-bkt="${esc(ch.id)}" onclick="event.stopPropagation()" title="${bktTip} · Bấm để xem chi tiết lỗi &amp; kháng tài khoản" class="inline-block px-2.5 py-1 rounded-md border border-rose-500/70 hover:border-white hover:brightness-125 bg-[#3c1522] text-rose-300 hover:text-white text-[11px] font-bold leading-tight cursor-pointer transition">${bktLinesHtml}</button>`;
         } else if (bktState === 'warning') {
             statusCellHtml = `<span title="${bktTip}" class="inline-block px-2.5 py-1 rounded-md border border-amber-500/70 bg-[#3d2509] text-amber-200 text-[11px] font-bold leading-tight">${bktLinesHtml}</span>`;
         } else {
@@ -7972,6 +7983,13 @@
             btn.onclick = (e) => {
                 e.stopPropagation();
                 renderApplyCrpModal(btn.getAttribute('data-tf-st-apply')).catch((err) => toast(err.message, 'error'));
+            };
+        });
+        tbody.querySelectorAll('[data-tf-st-disq-bkt]').forEach((btn) => {
+            btn.onmousedown = (e) => e.stopPropagation();
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                openAccountDisqAppealModal(btn.getAttribute('data-tf-st-disq-bkt')).catch((err) => toast(err.message, 'error'));
             };
         });
         tbody.querySelectorAll('[data-tf-st-appeal]').forEach((btn) => {
@@ -15333,6 +15351,149 @@
         });
     }
 
+    function fmtVnDateTime(ts) {
+        if (!ts) return '';
+        const d = new Date(Number(ts) * 1000);
+        if (isNaN(d.getTime())) return '';
+        return d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    async function openAccountDisqAppealModal(channelId, noticeObj = null, backToNoticesResp = null) {
+        const lbl = channelLabelById(channelId);
+        const d = await withOverlay('Đang đọc chi tiết vi phạm tài khoản từ TikTok...', lbl, () => apiCmd('utility_action', { kind: 'crp_account_detail', channel_id: channelId }, 25));
+        const reasons = Array.isArray(d?.reasons) ? d.reasons : [];
+        const hasReasons = reasons.length > 0;
+        const apSt = Number(d?.appeal_status || 0);
+        const canAppeal = Boolean(d?.could_appeal) && apSt !== 2 && apSt !== 3 && hasReasons;
+        const expStr = d?.appeal_expired_date ? fmtVnDateTime(d.appeal_expired_date) : '';
+        const reapplyStr = d?.reapply_starting_date ? fmtVnDateTime(d.reapply_starting_date) : '';
+        const subStr = d?.appeal_submit_time ? fmtVnDateTime(d.appeal_submit_time) : '';
+        const regBadge = d?.region
+            ? `<span class="inline-flex items-center shrink-0" title="${esc(d.region)}">${regionFlagImg(d.region, 'w-5 h-3.5 rounded-[2px] shadow-sm', `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 font-mono text-[10px] text-amber-300">${esc(d.region)}</span>`)}</span>`
+            : '';
+        const stBadge = apSt === 2 ? '<span class="text-amber-300 font-bold">⏳ Đang xét duyệt khiếu nại</span>'
+            : (apSt === 3 ? '<span class="text-emerald-300 font-bold">✅ Đã khôi phục / Đang bật kiếm tiền</span>'
+            : (apSt === 4 ? '<span class="text-rose-400 font-bold">✖ Kháng nghị bị từ chối</span>'
+            : (Boolean(d?.could_appeal) ? '<span class="text-amber-300 font-bold">Chưa gửi khiếu nại</span>'
+            : '<span class="text-slate-400 font-bold">Không thể kháng nghị</span>')));
+        const presets = [
+            { val: 'Hello TikTok Team, I believe my account was mistakenly disqualified for unoriginal content. I create and edit my videos myself with original commentary, pacing, and creative transformation, and I strictly follow the Creator Monetization Account Policy. Please manually review my account and restore my Creator Rewards Program eligibility. Thank you!', lbl: 'Kháng lỗi Nội dung không nguyên bản (Unoriginal Content)' },
+            { val: 'Hello TikTok Team, I believe my account was mistakenly disqualified for a security issue. I never use bots, fake engagement, modified apps, or any artificial methods to manipulate views or rewards. All activity and engagement on my account are 100% organic from real users. Please manually review my account and restore eligibility. Thank you!', lbl: 'Kháng lỗi Vấn đề bảo mật (Security Issue)' },
+            { val: 'Hello TikTok Team, I strictly follow the TikTok Community Guidelines and Creator Monetization Account Policy. I believe this disqualification was a mistake. Please manually review my account and restore its eligibility for the Creator Rewards Program. Thank you!', lbl: 'Tuân thủ Chính sách Kiếm tiền & Nguyên tắc cộng đồng' },
+        ];
+        const reasonJoined = reasons.map((x) => `${x.title || ''} ${x.title_vi || ''} ${x.description || ''}`).join(' ');
+        const defaultPreset = !hasReasons
+            ? { val: '', lbl: 'Chưa đọc được lý do chi tiết — đợi TikTok cập nhật' }
+            : (/security|bảo mật/i.test(reasonJoined) ? presets[1]
+                : (/unoriginal|nguyên bản|nguyên tác|sao chép|copied/i.test(reasonJoined) ? presets[0] : presets[2]));
+        const topActionHtml = backToNoticesResp
+            ? `<button type="button" id="tfNotAcctBackBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-[11px] cursor-pointer shrink-0">← Quay lại</button>`
+            : `<button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 border border-slate-600 text-white font-bold text-xs flex items-center justify-center cursor-pointer shrink-0">×</button>`;
+        showDesktopModal('max-w-[580px]', `
+            <div class="rounded-2xl border border-slate-600/70 p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#171333 0%,#141d34 55%,#132036 100%);">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="space-y-1">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <div class="text-sm font-black text-white">Chi tiết tài khoản bị loại · <span class="text-amber-400">${esc(d.channel || lbl)}</span></div>
+                            ${regBadge}
+                        </div>
+                    </div>
+                    ${topActionHtml}
+                </div>
+                ${(noticeObj?.title || noticeObj?.content) ? `<div class="rounded-lg bg-slate-900/80 border border-slate-700/80 px-3 py-2 space-y-1">
+                    ${noticeObj.title ? `<div class="text-[12px] font-extrabold text-white">${esc(noticeObj.title)}</div>` : ''}
+                    ${noticeObj.content && noticeObj.content !== noticeObj.title ? `<div class="text-[11px] text-slate-300 leading-relaxed whitespace-pre-line">${esc(noticeObj.content)}</div>` : ''}
+                </div>` : ''}
+                <div class="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3.5 space-y-2">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <span class="text-[11px] font-extrabold text-rose-300 uppercase">LÝ DO VI PHẠM TỪ TIKTOK</span>
+                        <span class="text-[11px]">${stBadge}</span>
+                    </div>
+                    ${hasReasons ? reasons.map((rr) => `
+                        <div class="space-y-1">
+                            <div class="text-sm font-black text-rose-300">⚠ ${esc(rr.title)}</div>
+                            ${rr.title_vi ? `<div class="text-[11px] font-bold text-amber-300">(${esc(rr.title_vi)})</div>` : ''}
+                            ${rr.description ? `<div class="text-[11.5px] text-slate-200 leading-relaxed">${esc(rr.description)}</div>` : ''}
+                        </div>
+                    `).join('<hr class="border-rose-500/20 my-1.5"/>') : `<div class="text-slate-300">${esc(d?.error || 'Đợi TikTok trả chi tiết lỗi trước khi gửi kháng nghị.')}</div>`}
+                    ${subStr ? `<div class="text-[11px] text-sky-300 font-semibold pt-0.5">Đã gửi kháng lúc: ${esc(subStr)} <span class="text-white">(giờ Việt Nam)</span></div>` : ''}
+                    ${expStr ? `<div class="text-[11px] text-amber-300 font-semibold pt-0.5">Hạn gửi khiếu nại: ${esc(expStr)} <span class="text-white">(giờ Việt Nam)</span></div>` : ''}
+                    ${reapplyStr ? `<div class="text-[11px] text-cyan-300 font-semibold pt-0.5">Ngày đăng ký lại (Re-apply): ${esc(reapplyStr)} <span class="text-white">(giờ Việt Nam)</span></div>` : ''}
+                </div>
+                <div class="space-y-2">
+                    <div class="text-[11px] font-bold text-slate-300">Lý do khiếu nại (chọn mẫu hoặc tự sửa)</div>
+                    <input type="hidden" id="tfNotAcctPreset" value="${esc(defaultPreset.val)}" />
+                    <button type="button" id="tfNotAcctPresetBtn" ${!hasReasons ? 'disabled' : ''} class="w-full rounded-lg bg-[#1d2b57] enabled:hover:bg-[#243770] disabled:opacity-50 disabled:cursor-not-allowed border border-sky-400/50 px-3 py-2 text-xs text-sky-100 font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
+                        <span id="tfNotAcctPresetDisp" class="truncate">${esc(defaultPreset.lbl)}</span>
+                        <i class="fa-solid fa-chevron-down text-[9.5px] text-sky-300 shrink-0"></i>
+                    </button>
+                    <textarea id="tfNotAcctCustom" rows="5" ${!hasReasons ? 'disabled' : ''} placeholder="${hasReasons ? 'Nội dung khiếu nại gửi lên TikTok...' : 'Đợi TikTok trả chi tiết lỗi trước khi gửi kháng nghị.'}" class="w-full min-h-[108px] rounded-xl bg-[#0d192c] border border-slate-700 p-3 text-xs leading-relaxed text-slate-100 outline-none disabled:opacity-50 disabled:cursor-not-allowed"></textarea>
+                </div>
+                ${!hasReasons ? `<div class="text-[11px] text-amber-300 font-semibold">Đợi TikTok trả chi tiết lỗi trước khi gửi kháng nghị.</div>` : ''}
+                <div id="tfNotAcctMsg" class="text-xs font-bold"></div>
+                <div class="flex items-center justify-end gap-2">
+                    <button type="button" id="tfNotAcctSubmitBtn" ${!canAppeal ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-gradient-to-r from-red-500 to-orange-500 enabled:hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed border border-amber-300/50 text-white font-extrabold text-xs cursor-pointer">⚡ Gửi đơn kháng</button>
+                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs cursor-pointer">Đóng</button>
+                </div>
+            </div>
+        `);
+        if (backToNoticesResp) {
+            byId('tfNotAcctBackBtn')?.addEventListener('click', () => renderSystemNoticesModal(channelId, backToNoticesResp).catch((e) => toast(e.message, 'error')));
+        }
+        const acctPresetEl = byId('tfNotAcctPreset');
+        const acctCustomEl = byId('tfNotAcctCustom');
+        if (acctPresetEl && acctCustomEl) {
+            acctCustomEl.value = acctPresetEl.value || '';
+        }
+        byId('tfNotAcctPresetBtn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!hasReasons) return;
+            const btn = e.currentTarget;
+            const cur = byId('tfNotAcctPreset')?.value || defaultPreset.val;
+            const html = presets.map((p, i) => `<button type="button" data-tf-not-acct-pk="${i}" class="tf-util-item ${cur === p.val ? 'active' : ''}"><span>${esc(p.lbl)}</span></button>`).join('');
+            openCustomDropdown(btn, html, { align: 'center', minWidth: Math.round(btn.getBoundingClientRect().width), key: 'not:acct-preset' });
+            byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-not-acct-pk]').forEach((opt) => {
+                opt.onclick = (ev) => {
+                    ev.stopPropagation();
+                    const p = presets[Number(opt.getAttribute('data-tf-not-acct-pk'))];
+                    if (p) {
+                        if (byId('tfNotAcctPreset')) byId('tfNotAcctPreset').value = p.val;
+                        if (byId('tfNotAcctPresetDisp')) byId('tfNotAcctPresetDisp').textContent = p.lbl;
+                        if (byId('tfNotAcctCustom')) byId('tfNotAcctCustom').value = p.val;
+                    }
+                    closeFloatingMenus();
+                };
+            });
+        });
+        byId('tfNotAcctSubmitBtn')?.addEventListener('click', async () => {
+            const desc = (byId('tfNotAcctCustom')?.value.trim()) || (byId('tfNotAcctPreset')?.value || '');
+            if (!desc) {
+                if (byId('tfNotAcctMsg')) {
+                    byId('tfNotAcctMsg').className = 'text-xs font-bold text-amber-300';
+                    byId('tfNotAcctMsg').textContent = 'Vui lòng nhập nội dung khiếu nại.';
+                }
+                return;
+            }
+            try {
+                const sr = await withOverlay('Đang gửi đơn kháng nghị tài khoản...', d.channel || lbl, () => apiCmd('utility_action', { kind: 'appeal', channel_id: channelId, submit: true, description: desc, video_id: '' }, 45));
+                const ok = Boolean(sr?.data?.success);
+                const msgEl = byId('tfNotAcctMsg');
+                if (msgEl) {
+                    msgEl.className = 'text-xs font-bold ' + (ok ? 'text-emerald-300' : 'text-amber-300');
+                    msgEl.textContent = ok ? '✅ Đã gửi đơn kháng nghị tài khoản thành công!' : (sr?.data?.error || sr?.data?.message || 'TikTok chưa chấp nhận yêu cầu.');
+                }
+                if (ok && byId('tfNotAcctSubmitBtn')) {
+                    byId('tfNotAcctSubmitBtn').disabled = true;
+                }
+            } catch (e) {
+                if (byId('tfNotAcctMsg')) {
+                    byId('tfNotAcctMsg').className = 'text-xs font-bold text-rose-400';
+                    byId('tfNotAcctMsg').textContent = '❌ ' + e.message;
+                }
+            }
+        });
+    }
+
     async function renderSystemNoticesModal(cid, cachedResp = null) {
         const lbl = channelLabelById(cid);
         const r = cachedResp || await withOverlay('Đang tải Thông báo hệ thống TikTok...', lbl, () => apiCmd('utility_action', { kind: 'system_notices', channel_id: cid }, 25));
@@ -15636,135 +15797,7 @@
                 } catch (e) { if (byId('tfNotApMsg')) byId('tfNotApMsg').textContent = '❌ ' + e.message; }
             });
         };
-        const openNoticeAccountAppealModal = async (channelId, noticeObj) => {
-            const d = await withOverlay('Đang đọc chi tiết vi phạm tài khoản từ TikTok...', lbl, () => apiCmd('utility_action', { kind: 'crp_account_detail', channel_id: channelId }, 25));
-            const reasons = Array.isArray(d?.reasons) ? d.reasons : [];
-            const hasReasons = reasons.length > 0;
-            const apSt = Number(d?.appeal_status || 0);
-            const canAppeal = Boolean(d?.could_appeal) && apSt !== 2 && apSt !== 3 && hasReasons;
-            const expStr = d?.appeal_expired_date ? fmtNotTime(d.appeal_expired_date) : '';
-            const reapplyStr = d?.reapply_starting_date ? fmtNotTime(d.reapply_starting_date) : '';
-            const subStr = d?.appeal_submit_time ? fmtNotTime(d.appeal_submit_time) : '';
-            const regBadge = d?.region
-                ? `<span class="inline-flex items-center shrink-0" title="${esc(d.region)}">${regionFlagImg(d.region, 'w-5 h-3.5 rounded-[2px] shadow-sm', `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 font-mono text-[10px] text-amber-300">${esc(d.region)}</span>`)}</span>`
-                : '';
-            const stBadge = apSt === 2 ? '<span class="text-amber-300 font-bold">⏳ Đang xét duyệt khiếu nại</span>'
-                : (apSt === 3 ? '<span class="text-emerald-300 font-bold">✅ Đã khôi phục / Đang bật kiếm tiền</span>'
-                : (apSt === 4 ? '<span class="text-rose-400 font-bold">✖ Kháng nghị bị từ chối</span>'
-                : (Boolean(d?.could_appeal) ? '<span class="text-amber-300 font-bold">Chưa gửi khiếu nại</span>'
-                : '<span class="text-slate-400 font-bold">Không thể kháng nghị</span>')));
-            const presets = [
-                { val: 'Hello TikTok Team, I believe my account was mistakenly disqualified for unoriginal content. I create and edit my videos myself with original commentary, pacing, and creative transformation, and I strictly follow the Creator Monetization Account Policy. Please manually review my account and restore my Creator Rewards Program eligibility. Thank you!', lbl: 'Kháng lỗi Nội dung không nguyên bản (Unoriginal Content)' },
-                { val: 'Hello TikTok Team, I believe my account was mistakenly disqualified for a security issue. I never use bots, fake engagement, modified apps, or any artificial methods to manipulate views or rewards. All activity and engagement on my account are 100% organic from real users. Please manually review my account and restore eligibility. Thank you!', lbl: 'Kháng lỗi Vấn đề bảo mật (Security Issue)' },
-                { val: 'Hello TikTok Team, I strictly follow the TikTok Community Guidelines and Creator Monetization Account Policy. I believe this disqualification was a mistake. Please manually review my account and restore its eligibility for the Creator Rewards Program. Thank you!', lbl: 'Tuân thủ Chính sách Kiếm tiền & Nguyên tắc cộng đồng' },
-            ];
-            const reasonJoined = reasons.map((x) => `${x.title || ''} ${x.title_vi || ''} ${x.description || ''}`).join(' ');
-            const defaultPreset = !hasReasons
-                ? { val: '', lbl: 'Chưa đọc được lý do chi tiết — đợi TikTok cập nhật' }
-                : (/security|bảo mật/i.test(reasonJoined) ? presets[1]
-                    : (/unoriginal|nguyên bản|nguyên tác|sao chép|copied/i.test(reasonJoined) ? presets[0] : presets[2]));
-            showDesktopModal('max-w-[580px]', `
-                <div class="rounded-2xl border border-slate-600/70 p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#171333 0%,#141d34 55%,#132036 100%);">
-                    <div class="flex items-start justify-between gap-3">
-                        <div class="space-y-1">
-                            <div class="flex items-center gap-2 flex-wrap">
-                                <div class="text-sm font-black text-white">Chi tiết tài khoản bị loại · <span class="text-amber-400">${esc(d.channel || lbl)}</span></div>
-                                ${regBadge}
-                            </div>
-                        </div>
-                        <button type="button" id="tfNotAcctBackBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-[11px] cursor-pointer shrink-0">← Quay lại</button>
-                    </div>
-                    ${(noticeObj?.title || noticeObj?.content) ? `<div class="rounded-lg bg-slate-900/80 border border-slate-700/80 px-3 py-2 space-y-1">
-                        ${noticeObj.title ? `<div class="text-[12px] font-extrabold text-white">${esc(noticeObj.title)}</div>` : ''}
-                        ${noticeObj.content && noticeObj.content !== noticeObj.title ? `<div class="text-[11px] text-slate-300 leading-relaxed whitespace-pre-line">${esc(noticeObj.content)}</div>` : ''}
-                    </div>` : ''}
-                    <div class="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3.5 space-y-2">
-                        <div class="flex items-center justify-between gap-2 flex-wrap">
-                            <span class="text-[11px] font-extrabold text-rose-300 uppercase">LÝ DO VI PHẠM TỪ TIKTOK</span>
-                            <span class="text-[11px]">${stBadge}</span>
-                        </div>
-                        ${hasReasons ? reasons.map((rr) => `
-                            <div class="space-y-1">
-                                <div class="text-sm font-black text-rose-300">⚠ ${esc(rr.title)}</div>
-                                ${rr.title_vi ? `<div class="text-[11px] font-bold text-amber-300">(${esc(rr.title_vi)})</div>` : ''}
-                                ${rr.description ? `<div class="text-[11.5px] text-slate-200 leading-relaxed">${esc(rr.description)}</div>` : ''}
-                            </div>
-                        `).join('<hr class="border-rose-500/20 my-1.5"/>') : `<div class="text-slate-300">${esc(d?.error || 'Đợi TikTok trả chi tiết lỗi trước khi gửi kháng nghị.')}</div>`}
-                        ${subStr ? `<div class="text-[11px] text-sky-300 font-semibold pt-0.5">Đã gửi kháng lúc: ${esc(subStr)} <span class="text-white">(giờ Việt Nam)</span></div>` : ''}
-                        ${expStr ? `<div class="text-[11px] text-amber-300 font-semibold pt-0.5">Hạn gửi khiếu nại: ${esc(expStr)} <span class="text-white">(giờ Việt Nam)</span></div>` : ''}
-                        ${reapplyStr ? `<div class="text-[11px] text-cyan-300 font-semibold pt-0.5">Ngày đăng ký lại (Re-apply): ${esc(reapplyStr)} <span class="text-white">(giờ Việt Nam)</span></div>` : ''}
-                    </div>
-                    <div class="space-y-2">
-                        <div class="text-[11px] font-bold text-slate-300">Lý do khiếu nại (chọn mẫu hoặc tự sửa)</div>
-                        <input type="hidden" id="tfNotAcctPreset" value="${esc(defaultPreset.val)}" />
-                        <button type="button" id="tfNotAcctPresetBtn" ${!hasReasons ? 'disabled' : ''} class="w-full rounded-lg bg-[#1d2b57] enabled:hover:bg-[#243770] disabled:opacity-50 disabled:cursor-not-allowed border border-sky-400/50 px-3 py-2 text-xs text-sky-100 font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
-                            <span id="tfNotAcctPresetDisp" class="truncate">${esc(defaultPreset.lbl)}</span>
-                            <i class="fa-solid fa-chevron-down text-[9.5px] text-sky-300 shrink-0"></i>
-                        </button>
-                        <textarea id="tfNotAcctCustom" rows="5" ${!hasReasons ? 'disabled' : ''} placeholder="${hasReasons ? 'Nội dung khiếu nại gửi lên TikTok...' : 'Đợi TikTok trả chi tiết lỗi trước khi gửi kháng nghị.'}" class="w-full min-h-[108px] rounded-xl bg-[#0d192c] border border-slate-700 p-3 text-xs leading-relaxed text-slate-100 outline-none disabled:opacity-50 disabled:cursor-not-allowed"></textarea>
-                    </div>
-                    ${!hasReasons ? `<div class="text-[11px] text-amber-300 font-semibold">Đợi TikTok trả chi tiết lỗi trước khi gửi kháng nghị.</div>` : ''}
-                    <div id="tfNotAcctMsg" class="text-xs font-bold"></div>
-                    <div class="flex items-center justify-end gap-2">
-                        <button type="button" id="tfNotAcctSubmitBtn" ${!canAppeal ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-gradient-to-r from-red-500 to-orange-500 enabled:hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed border border-amber-300/50 text-white font-extrabold text-xs cursor-pointer">⚡ Gửi đơn kháng</button>
-                        <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs cursor-pointer">Đóng</button>
-                    </div>
-                </div>
-            `);
-            byId('tfNotAcctBackBtn')?.addEventListener('click', () => renderSystemNoticesModal(channelId, r).catch((e) => toast(e.message, 'error')));
-            const acctPresetEl = byId('tfNotAcctPreset');
-            const acctCustomEl = byId('tfNotAcctCustom');
-            if (acctPresetEl && acctCustomEl) {
-                acctCustomEl.value = acctPresetEl.value || '';
-            }
-            byId('tfNotAcctPresetBtn')?.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (!hasReasons) return;
-                const btn = e.currentTarget;
-                const cur = byId('tfNotAcctPreset')?.value || defaultPreset.val;
-                const html = presets.map((p, i) => `<button type="button" data-tf-not-acct-pk="${i}" class="tf-util-item ${cur === p.val ? 'active' : ''}"><span>${esc(p.lbl)}</span></button>`).join('');
-                openCustomDropdown(btn, html, { align: 'center', minWidth: Math.round(btn.getBoundingClientRect().width), key: 'not:acct-preset' });
-                byId('tfCustomDropdownMenu')?.querySelectorAll('[data-tf-not-acct-pk]').forEach((opt) => {
-                    opt.onclick = (ev) => {
-                        ev.stopPropagation();
-                        const p = presets[Number(opt.getAttribute('data-tf-not-acct-pk'))];
-                        if (p) {
-                            if (byId('tfNotAcctPreset')) byId('tfNotAcctPreset').value = p.val;
-                            if (byId('tfNotAcctPresetDisp')) byId('tfNotAcctPresetDisp').textContent = p.lbl;
-                            if (byId('tfNotAcctCustom')) byId('tfNotAcctCustom').value = p.val;
-                        }
-                        closeFloatingMenus();
-                    };
-                });
-            });
-            byId('tfNotAcctSubmitBtn')?.addEventListener('click', async () => {
-                const desc = (byId('tfNotAcctCustom')?.value.trim()) || (byId('tfNotAcctPreset')?.value || '');
-                if (!desc) {
-                    if (byId('tfNotAcctMsg')) {
-                        byId('tfNotAcctMsg').className = 'text-xs font-bold text-amber-300';
-                        byId('tfNotAcctMsg').textContent = 'Vui lòng nhập nội dung khiếu nại.';
-                    }
-                    return;
-                }
-                try {
-                    const sr = await withOverlay('Đang gửi đơn kháng nghị tài khoản...', d.channel || lbl, () => apiCmd('utility_action', { kind: 'appeal', channel_id: channelId, submit: true, description: desc, video_id: '' }, 45));
-                    const ok = Boolean(sr?.data?.success);
-                    const msgEl = byId('tfNotAcctMsg');
-                    if (msgEl) {
-                        msgEl.className = 'text-xs font-bold ' + (ok ? 'text-emerald-300' : 'text-amber-300');
-                        msgEl.textContent = ok ? '✅ Đã gửi đơn kháng nghị tài khoản thành công!' : (sr?.data?.error || sr?.data?.message || 'TikTok chưa chấp nhận yêu cầu.');
-                    }
-                    if (ok && byId('tfNotAcctSubmitBtn')) {
-                        byId('tfNotAcctSubmitBtn').disabled = true;
-                    }
-                } catch (e) {
-                    if (byId('tfNotAcctMsg')) {
-                        byId('tfNotAcctMsg').className = 'text-xs font-bold text-rose-400';
-                        byId('tfNotAcctMsg').textContent = '❌ ' + e.message;
-                    }
-                }
-            });
-        };
+        const openNoticeAccountAppealModal = (channelId, noticeObj) => openAccountDisqAppealModal(channelId, noticeObj, r);
         const openCsViolationDetailModal = async (channelId, noticeObj) => {
             const cs = noticeObj?.cs_violation || {};
             if (!cs.object_id) return;
