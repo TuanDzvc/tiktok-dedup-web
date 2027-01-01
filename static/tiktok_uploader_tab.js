@@ -15884,12 +15884,12 @@
 
             const hasPostCard = Boolean(d?.post_text || covSrc);
             showDesktopModal('max-w-[600px]', `
-                <div class="rounded-2xl border border-indigo-400/50 p-4 sm:p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl max-h-[88vh] overflow-y-auto custom-scrollbar" style="background:linear-gradient(155deg,#15142d 0%,#131b30 55%,#142033 100%);">
+                <div class="rounded-2xl border border-indigo-400/50 p-3.5 sm:p-4 space-y-2.5 text-xs text-slate-200 shadow-2xl max-h-[88vh] overflow-y-auto custom-scrollbar" style="background:linear-gradient(155deg,#15142d 0%,#131b30 55%,#142033 100%);">
                     <div class="flex items-center justify-between gap-3">
-                        <div class="flex items-center gap-2.5 min-w-0">
-                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-xs shrink-0 shadow-sm"><i class="fa-solid fa-shield-halved"></i></span>
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-[11px] shrink-0 shadow-sm"><i class="fa-solid fa-shield-halved"></i></span>
                             <div class="min-w-0">
-                                <div class="text-base font-black text-white flex items-center gap-1.5 flex-wrap leading-tight">
+                                <div class="text-sm font-black text-white flex items-center gap-1.5 flex-wrap leading-tight">
                                     <span>Chi tiết thông báo ·</span>
                                     <button type="button" id="tfCsCopyUserBtn" title="Bấm để copy user" class="text-amber-400 hover:text-amber-300 hover:underline cursor-pointer transition truncate">${esc(d?.channel || lbl)}</button>
                                     ${notFlagHtml}
