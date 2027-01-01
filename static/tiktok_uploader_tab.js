@@ -15610,9 +15610,26 @@
         });
     }
 
-    async function renderSystemNoticesModal(cid, cachedResp = null) {
+    async function renderSystemNoticesModal(cid, cachedResp = null, forceReload = false) {
         const lbl = channelLabelById(cid);
-        const r = cachedResp || await withOverlay('Đang tải Thông báo hệ thống TikTok...', lbl, () => apiCmd('utility_action', { kind: 'system_notices', channel_id: cid }, 25));
+        const noticesCache = (window._tfNoticesCache = window._tfNoticesCache || new Map());
+        const prevEntry = noticesCache.get(cid);
+        let r = cachedResp;
+        if (!r) {
+            if (!forceReload && prevEntry && (Date.now() - prevEntry.ts) < 30000 && (prevEntry.resp?.items?.length > 0)) {
+                r = prevEntry.resp;
+            } else {
+                r = await withOverlay('Đang tải Thông báo hệ thống TikTok...', lbl, () => apiCmd('utility_action', { kind: 'system_notices', channel_id: cid }, 25));
+                if (Array.isArray(r?.items) && r.items.length > 0) {
+                    noticesCache.set(cid, { resp: r, ts: Date.now() });
+                } else if (prevEntry?.resp?.items?.length > 0) {
+                    r = prevEntry.resp;
+                    toast('TikTok vừa phản hồi rỗng tạm thời — đang hiện danh sách đã lưu.', 'warn');
+                }
+            }
+        } else if (Array.isArray(r?.items) && r.items.length > 0) {
+            noticesCache.set(cid, { resp: r, ts: Date.now() });
+        }
         const allItems = Array.isArray(r?.items) ? r.items : [];
         const counts = r?.counts || { all: allItems.length, tiktok: 0, account: 0, monetization: 0 };
         let activeTab = 'all';
@@ -15868,12 +15885,19 @@
             showDesktopModal('max-w-[600px]', `
                 <div class="rounded-2xl border border-indigo-400/50 p-4 sm:p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl max-h-[88vh] overflow-y-auto custom-scrollbar" style="background:linear-gradient(155deg,#15142d 0%,#131b30 55%,#142033 100%);">
                     <div class="flex items-start justify-between gap-3">
-                        <div class="min-w-0">
-                            <div class="text-base font-black text-white flex items-center gap-2">
-                                <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-[11px] shrink-0"><i class="fa-solid fa-shield-halved"></i></span>
-                                <span class="truncate">Chi tiết thông báo · <span class="text-amber-400">${esc(d?.channel || lbl)}</span></span>
+                        <div class="flex items-start gap-2.5 min-w-0">
+                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-xs shrink-0 mt-0.5 shadow-sm"><i class="fa-solid fa-shield-halved"></i></span>
+                            <div class="min-w-0">
+                                <div class="text-base font-black text-white flex items-center gap-1.5 flex-wrap leading-tight">
+                                    <span>Chi tiết thông báo ·</span>
+                                    <button type="button" id="tfCsCopyUserBtn" title="Bấm để copy user" class="text-amber-400 hover:text-amber-300 hover:underline cursor-pointer transition truncate">${esc(d?.channel || lbl)}</button>
+                                    ${notFlagHtml}
+                                </div>
+                                <div class="text-[11px] text-violet-300 mt-1 flex items-center gap-1.5">
+                                    <span>${String(d?.object_type || cs.object_type) === '1' ? 'Video ID' : 'Object ID'}:</span>
+                                    <button type="button" id="tfCsHeaderCopyIdBtn" title="Bấm để copy ID" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600/80 hover:border-sky-300 text-[10.5px] font-mono font-bold text-white cursor-pointer transition"><span>${esc(d?.object_id || cs.object_id)}</span><i class="fa-regular fa-copy text-[9.5px] text-sky-300"></i></button>
+                                </div>
                             </div>
-                            <div class="text-[11px] font-mono text-violet-300 mt-0.5">${String(d?.object_type || cs.object_type) === '1' ? 'Video ID' : 'Object ID'}: ${esc(d?.object_id || cs.object_id)}</div>
                         </div>
                         <button type="button" id="tfCsBackBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-[11px] cursor-pointer shrink-0">← Quay lại</button>
                     </div>
@@ -15884,11 +15908,14 @@
                             ${covSrc ? `<img src="${esc(covSrc)}" class="w-full h-full object-cover" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.textContent='🎬'" />` : '🎬'}
                         </div>
                         <div class="min-w-0 flex-1 space-y-1">
-                            <div class="text-[11.5px] font-semibold text-white line-clamp-2">${esc(d?.post_text || noticeObj?.title || '')}</div>
-                            <div class="flex items-center gap-2 flex-wrap text-[10px] font-mono text-slate-300">
-                                <button type="button" id="tfCsCopyIdBtn" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600 text-white font-bold cursor-pointer">Copy ID</button>
-                                ${d?.post_create_time ? `<span>Đăng: ${esc(fmtNotTime(d.post_create_time))}</span>` : ''}
-                                ${d?.punish_start_time ? `<span>Thông báo: ${esc(fmtNotTime(d.punish_start_time))}</span>` : ''}
+                            <div class="text-[11.5px] font-semibold text-white line-clamp-1" title="${esc(d?.post_text || noticeObj?.title || '')}">${esc(d?.post_text || noticeObj?.title || '')}</div>
+                            <div class="flex items-center gap-1.5 text-[10.5px]">
+                                <span class="text-slate-400 font-semibold">ID:</span>
+                                <button type="button" id="tfCsCopyIdBtn" title="Bấm để copy ID" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600/80 hover:border-sky-300 text-[10.5px] font-mono font-bold text-cyan-200 cursor-pointer transition"><span>${esc(d?.object_id || cs.object_id)}</span><i class="fa-regular fa-copy text-[9.5px] text-sky-300"></i></button>
+                            </div>
+                            <div class="flex items-center gap-3 flex-wrap text-[10.5px] font-mono">
+                                ${d?.post_create_time ? `<span><span class="text-slate-300">Đăng:</span> <span class="text-amber-300 font-bold">${esc(fmtNotTime(d.post_create_time))}</span></span>` : ''}
+                                ${d?.punish_start_time ? `<span><span class="text-slate-300">Thông báo:</span> <span class="text-cyan-300 font-bold">${esc(fmtNotTime(d.punish_start_time))}</span></span>` : ''}
                             </div>
                         </div>
                     </div>` : ''}
@@ -15941,19 +15968,27 @@
                                 <span id="tfCsImgCount" class="text-xs font-mono font-extrabold text-cyan-300 shrink-0">0/${maxImgs}</span>
                             </div>
                             <input type="file" id="tfCsImgInput" accept="image/*" multiple class="hidden" />
-                            <div id="tfCsImgGrid" class="flex flex-wrap gap-2 pt-0.5"></div>
-                        </div>` : ''}
-
-                        <div id="tfCsApMsg" class="text-xs font-bold"></div>
+                            <div class="flex items-end justify-between gap-3 pt-0.5">
+                                <div id="tfCsImgGrid" class="flex flex-wrap gap-2 flex-1 min-w-0"></div>
+                                <button type="button" id="tfCsApSubmitBtn" class="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed border border-indigo-300/60 text-white font-extrabold text-xs cursor-pointer shrink-0 whitespace-nowrap"><i class="fa-solid fa-paper-plane mr-1.5"></i>Gửi khiếu nại</button>
+                            </div>
+                        </div>
+                        <div id="tfCsApMsg" class="text-xs font-bold empty:hidden"></div>` : `
+                        <div id="tfCsApMsg" class="text-xs font-bold empty:hidden"></div>
                         <div class="flex items-center justify-end gap-2 pt-1">
                             <button type="button" id="tfCsApSubmitBtn" class="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed border border-indigo-300/60 text-white font-extrabold text-xs cursor-pointer"><i class="fa-solid fa-paper-plane mr-1.5"></i>Gửi khiếu nại</button>
-                        </div>
+                        </div>`}
                     </div>` : ''}
                 </div>
             `);
 
             byId('tfCsBackBtn')?.addEventListener('click', () => renderSystemNoticesModal(channelId, r).catch((e) => toast(e.message, 'error')));
+            byId('tfCsHeaderCopyIdBtn')?.addEventListener('click', () => copyQuick(String(d?.object_id || cs.object_id), 'Video ID'));
             byId('tfCsCopyIdBtn')?.addEventListener('click', () => copyQuick(String(d?.object_id || cs.object_id), 'Video ID'));
+            byId('tfCsCopyUserBtn')?.addEventListener('click', () => {
+                const rawU = String(d?.channel || lbl).replace(/^@+/, '');
+                if (rawU) copyQuick(rawU, 'User');
+            });
 
             const descEl = byId('tfCsApDesc');
             const cntEl = byId('tfCsCharCnt');
@@ -16079,7 +16114,7 @@
                 renderList();
             };
         });
-        byId('tfNotReloadBtn')?.addEventListener('click', () => renderSystemNoticesModal(cid).catch((e) => toast(e.message, 'error')));
+        byId('tfNotReloadBtn')?.addEventListener('click', () => renderSystemNoticesModal(cid, null, true).catch((e) => toast(e.message, 'error')));
         byId('tfNotCopyUserBtn')?.addEventListener('click', () => {
             const rawU = String(r.channel || lbl).replace(/^@+/, '');
             if (rawU) copyQuick(rawU, 'User');
