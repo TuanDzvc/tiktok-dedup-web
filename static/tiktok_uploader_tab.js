@@ -14019,7 +14019,29 @@
             </div>
         ` : '';
 
-        const cachedPvCov = window._tfPvChannelCache?.get(channelId)?.coverCache?.get(vid) || '';
+        const cachedPvObj = window._tfPvChannelCache?.get(channelId);
+        const cachedMiniObj = window._tfPvMiniCache?.get(channelId);
+        const cachedPvItem = [
+            ...(Array.isArray(cachedPvObj?.items) ? cachedPvObj.items : []),
+            ...(Array.isArray(cachedMiniObj?.items) ? cachedMiniObj.items : []),
+        ].find((x) => String(x?.aweme_id || x?.vid || x?.id || '') === vid) || null;
+        let snowflakeTs = 0;
+        if (/^\d{15,24}$/.test(vid)) {
+            try {
+                const sf = Number(BigInt(vid) >> 32n);
+                if (sf > 1400000000 && sf < 2500000000) snowflakeTs = sf;
+            } catch (_) {}
+        }
+        const rawCachedCreateTs = Number(cachedPvItem?.create_time || 0);
+        const postCreateTs = rawCachedCreateTs > 1000000000
+            ? rawCachedCreateTs
+            : (snowflakeTs > 1000000000 ? snowflakeTs : Number(v.create_time || 0));
+        const rawPunishNoticeTs = Number(v.notice_time || v.punish_time || 0);
+        const punishNoticeTs = (rawPunishNoticeTs > 1000000000 && Math.abs(rawPunishNoticeTs - postCreateTs) > 60) ? rawPunishNoticeTs : 0;
+        const postTimeStr = postCreateTs > 1000000000 ? fmtVnDateTime(postCreateTs) : '';
+        const punishTimeStr = punishNoticeTs > 1000000000 ? fmtVnDateTime(punishNoticeTs) : '';
+
+        const cachedPvCov = cachedPvObj?.coverCache?.get(vid) || '';
         const rawPenCov = cachedPvCov || String(v.cover_url || v.cover || '').trim();
         const penThumbSrc = rawPenCov
             ? (rawPenCov.startsWith('data:') || rawPenCov.startsWith('/api/proxy/') ? rawPenCov : `/api/proxy/image?strict=true&url=${encodeURIComponent(rawPenCov)}`)
@@ -14028,16 +14050,10 @@
         showDesktopModal('max-w-[530px]', `
             <div class="rounded-2xl border border-slate-700/80 bg-[#121622] p-3.5 sm:p-4 space-y-2.5 text-[11.5px] text-slate-200 shadow-2xl">
                 <!-- Header -->
-                <div class="flex items-start justify-between gap-2.5">
-                    <div class="flex items-center gap-2.5">
-                        <div class="w-8 h-8 rounded-lg bg-[#1a2236] border border-slate-700 flex items-center justify-center text-[15px] shrink-0 shadow-inner">⚖️</div>
-                        <div>
-                            <h3 class="text-[14.5px] font-black text-white leading-tight">Biên Bản Án Phạt &amp; Kiểm Duyệt Video</h3>
-                            <div class="text-[11px] text-slate-300 mt-1 flex items-center gap-1.5">
-                                <span>Video ID:</span>
-                                <button type="button" id="tfPenCopyIdBtn" title="Bấm để copy Video ID" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600/80 hover:border-sky-300 text-[10.5px] font-mono font-bold text-white cursor-pointer transition"><span>${esc(vid)}</span><i class="fa-regular fa-copy text-[9.5px] text-sky-300"></i></button>
-                            </div>
-                        </div>
+                <div class="flex items-center justify-between gap-2.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <div class="w-6 h-6 rounded-md bg-[#1a2236] border border-slate-700 flex items-center justify-center text-[12px] shrink-0 shadow-inner">⚖️</div>
+                        <h3 class="text-sm font-black text-white leading-tight truncate">Biên Bản Án Phạt &amp; Kiểm Duyệt Video</h3>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
                         ${typeof onBack === 'function' ? `<button type="button" id="tfPenBackBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 hover:brightness-125 hover:scale-105 active:scale-95 border border-slate-600 text-slate-200 font-bold text-[11px] transition-all duration-150 cursor-pointer">← Quay lại</button>` : ''}
@@ -14045,11 +14061,19 @@
                     </div>
                 </div>
 
-                <!-- Tiêu đề + Thumbnail video (hover để phóng to) -->
+                <!-- Thumbnail + Tiêu đề / ID / Ngày đăng -->
                 <div class="rounded-xl border border-slate-700/70 bg-[#10192b] px-2.5 py-2 flex items-center gap-3">
                     ${penThumbSrc ? `<div id="tfPenThumbBox" class="w-12 h-16 rounded-lg overflow-hidden border border-slate-600/80 hover:border-sky-400 bg-slate-900 shrink-0 cursor-zoom-in transition"><img src="${esc(penThumbSrc)}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" /></div>` : ''}
-                    <div class="text-[12px] text-slate-100 leading-relaxed break-words min-w-0 flex-1">
-                        <span class="font-bold text-slate-300">Tiêu đề:</span> ${esc(desc)}
+                    <div class="min-w-0 flex-1 space-y-1">
+                        <div class="text-[11.5px] font-semibold text-white line-clamp-1" title="${esc(desc)}">${esc(desc)}</div>
+                        <div class="flex items-center gap-1.5 text-[10.5px]">
+                            <span class="text-slate-400 font-semibold">ID:</span>
+                            <button type="button" id="tfPenCopyIdBtn" title="Bấm để copy Video ID" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600/80 hover:border-sky-300 text-[10.5px] font-mono font-bold text-cyan-200 cursor-pointer transition"><span>${esc(vid)}</span><i class="fa-regular fa-copy text-[9.5px] text-sky-300"></i></button>
+                        </div>
+                        ${(postTimeStr || punishTimeStr) ? `<div class="flex items-center gap-3 flex-wrap text-[10.5px] font-mono">
+                            ${postTimeStr ? `<span><span class="text-slate-300">Đăng:</span> <span class="text-amber-300 font-bold">${esc(postTimeStr)}</span></span>` : ''}
+                            ${punishTimeStr ? `<span><span class="text-slate-300">Thông báo:</span> <span class="text-cyan-300 font-bold">${esc(punishTimeStr)}</span></span>` : ''}
+                        </div>` : ''}
                     </div>
                 </div>
 
@@ -15748,7 +15772,7 @@
                     const idx = Number(card.getAttribute('data-tf-not-vid-idx'));
                     const nObj = Number.isFinite(idx) ? filtered[idx] : null;
                     if (vid) ackDisqNotice(cid, { nid: nObj?.nid || '', item_id: vid, kind: 'video', create_time: Number(nObj?.create_time || 0) });
-                    openNoticeVideoAppealModal(cid, vid).catch((e) => toast(e.message, 'error'));
+                    openNoticeVideoAppealModal(cid, vid, Number(nObj?.create_time || 0)).catch((e) => toast(e.message, 'error'));
                 };
             });
             listEl.querySelectorAll('[data-tf-not-open-cs]').forEach((card) => {
@@ -15787,7 +15811,7 @@
                 listEl.style.maxHeight = `${fitH + 4}px`;
             });
         };
-        const openNoticeVideoAppealModal = async (channelId, videoId) => {
+        const openNoticeVideoAppealModal = async (channelId, videoId, noticeCreateTime = 0) => {
             if (!videoId) return;
             const d = await withOverlay('Đang đọc chi tiết vi phạm từ TikTok...', videoId, () => apiCmd('utility_action', { kind: 'crp_item_detail', channel_id: channelId, video_id: videoId }, 25));
             const reasons = Array.isArray(d?.reasons) ? d.reasons : [];
@@ -15817,6 +15841,8 @@
             const mappedApSt = rawApSt === 3 ? 1 : (rawApSt === 2 ? 2 : (rawApSt === 4 ? 4 : 0));
             const vObj = {
                 aweme_id: String(videoId),
+                create_time: Number(cachedVid?.create_time || 0),
+                notice_time: Number(noticeCreateTime || 0),
                 desc: String(d?.description || cachedVid?.desc || cachedVid?.description || '—'),
                 cover_url: String(d?.cover_url || cachedPv?.coverCache?.get(String(videoId)) || cachedVid?.cover_url || cachedVid?.cover || '').trim(),
                 share_url: String(cachedVid?.share_url || '').trim(),
