@@ -15938,8 +15938,8 @@
             const hasPostCard = Boolean(d?.post_text || covSrc);
             const cleanUploadDesc = form.upload_desc ? String(form.upload_desc).replace(/\s*\n+\s*/g, ' ').trim() : '';
             const cleanInfoDesc = (d?.description || noticeObj?.content || '').replace(/\n{2,}/g, '\n').trim();
-            showDesktopModal('max-w-[648px]', `
-                <div class="rounded-2xl border border-indigo-400/50 p-3.5 space-y-2 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#15142d 0%,#131b30 55%,#142033 100%);">
+            showDesktopModal('max-w-[584px]', `
+                <div class="rounded-2xl border border-indigo-400/50 p-4 space-y-2.5 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#15142d 0%,#131b30 55%,#142033 100%);">
                     <div class="flex items-center justify-between gap-3">
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-[11px] shrink-0 shadow-sm"><i class="fa-solid fa-shield-halved"></i></span>
@@ -15993,7 +15993,7 @@
                     </div>
 
                     ${canAppeal ? `
-                    <div class="rounded-xl border border-slate-700/80 bg-[#0d1628] p-2.5 space-y-2">
+                    <div class="rounded-xl border border-slate-700/80 bg-[#0d1628] p-3 space-y-2.5">
                         ${appealReasons.length ? `
                         <div class="space-y-1">
                             <label class="text-[11px] font-bold text-slate-300">Chọn lý do khiếu nại</label>
@@ -16011,7 +16011,7 @@
                             <div class="flex flex-wrap gap-1.5">
                                 ${samples.map((s, i) => `<button type="button" data-tf-cs-sample="${i}" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-indigo-700 border border-slate-600/80 text-[10px] font-semibold text-sky-200 cursor-pointer transition">${esc(s.lbl)}</button>`).join('')}
                             </div>
-                            <textarea id="tfCsApDesc" rows="4" maxlength="${maxLen}" placeholder="${esc(form.explain_placeholder || 'Giải thích ngắn gọn...')}" class="w-full min-h-[104px] rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-400 p-2.5 text-[11.5px] leading-relaxed text-slate-100 outline-none resize-none"></textarea>
+                            <textarea id="tfCsApDesc" rows="5" maxlength="${maxLen}" placeholder="${esc(form.explain_placeholder || 'Giải thích ngắn gọn...')}" class="w-full min-h-[124px] rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-400 p-2.5 text-[11.5px] leading-relaxed text-slate-100 outline-none resize-none"></textarea>
                         </div>
 
                         ${showUpload ? `
