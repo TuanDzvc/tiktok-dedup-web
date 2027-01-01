@@ -15396,42 +15396,69 @@
             }
         };
 
-        showDesktopModal('max-w-[560px]', `
-            <div class="rounded-2xl border border-indigo-400/45 p-5 space-y-3.5 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#251461 0%,#19255a 55%,#143c5e 100%);">
-                <div class="flex items-center justify-between">
-                    <div class="text-base font-black text-white">Kháng kênh · <span class="text-amber-300">${esc(r.channel)}</span></div>
-                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-white/10 hover:bg-rose-600 text-white font-bold cursor-pointer">×</button>
+        const apCleanUser = String(r.channel || curChAp.username || lbl).replace(/^@+/, '');
+        const apHandleText = apCleanUser ? `@${apCleanUser}` : (r.channel || lbl);
+        const apDispName = String(curChAp.display_name || apCleanUser || 'Kênh TikTok').trim();
+        const apAvRaw = curChAp.avatar_b64
+            ? `data:image/jpeg;base64,${curChAp.avatar_b64}`
+            : (curChAp.avatar_url ? `/api/proxy/image?url=${encodeURIComponent(curChAp.avatar_url)}` : '');
+        const apAvHtml = apAvRaw
+            ? `<img src="${esc(apAvRaw)}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" />`
+            : `<span class="text-sm font-black text-white">${esc((apCleanUser || 'TK').slice(0, 2).toUpperCase())}</span>`;
+        const apCc = String(curMcAp.country || curChAp.country || '').trim().toUpperCase();
+        const apFlagHtml = (apCc && apCc !== '—') ? regionFlagImg(apCc, 'w-4 h-3 inline-block rounded-[2px] shadow-sm shrink-0', '') : '';
+
+        showDesktopModal('max-w-[540px]', `
+            <div class="rounded-2xl border border-slate-600/70 p-4 space-y-3 text-xs text-slate-200 shadow-2xl" style="background:linear-gradient(155deg,#171333 0%,#141d34 55%,#132036 100%);">
+                <div class="flex items-center justify-between gap-2.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-gradient-to-br from-amber-500 to-rose-600 text-white text-[11px] shrink-0 shadow-sm"><i class="fa-solid fa-scale-balanced"></i></span>
+                        <div class="text-sm font-black text-white truncate">Kháng kênh</div>
+                    </div>
+                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 border border-slate-600 text-white font-bold cursor-pointer shrink-0">×</button>
                 </div>
-                <div class="rounded-xl border border-sky-400/50 bg-[#14375a]/75 p-2">
-                    <div id="tfApListBox" class="rounded-lg border border-sky-400/40 bg-[#173f63]/80 p-4 text-center font-semibold ${canChannelAppeal ? 'text-slate-100' : 'text-emerald-300'}">
-                        ${canChannelAppeal
-                            ? `Kháng nghị trực tiếp trạng thái kênh <b class="text-amber-300">${esc(r.channel)}</b> (gậy kênh / tắt kiếm tiền).`
-                            : `Kênh <b class="text-amber-300">${esc(r.channel)}</b> hiện không có lỗi cấp kênh cần kháng nghị.`}
+                <div class="rounded-xl border border-slate-700/80 bg-[#0e1629]/95 p-3 flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-full overflow-hidden border-2 border-amber-300/80 bg-slate-800 shrink-0 flex items-center justify-center shadow">${apAvHtml}</div>
+                    <div class="min-w-0 flex-1 space-y-0.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="text-[12.5px] font-black text-white truncate">${esc(apDispName)}</div>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${canChannelAppeal ? 'bg-rose-500/20 border-rose-400/50 text-rose-300' : 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'}">${canChannelAppeal ? 'Tắt kiếm tiền / Gậy kênh' : 'Ổn định'}</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <button type="button" id="tfApCopyUserBtn" title="Bấm để copy user" class="text-[11.5px] font-bold text-amber-300 hover:text-amber-200 hover:underline cursor-pointer transition truncate">${esc(apHandleText)}</button>
+                            ${apFlagHtml}
+                        </div>
+                        <div id="tfApListBox" class="text-[10.5px] ${canChannelAppeal ? 'text-slate-300' : 'text-emerald-300'} leading-snug">
+                            ${canChannelAppeal
+                                ? 'Kháng nghị trực tiếp trạng thái kênh (gậy kênh / tắt kiếm tiền).'
+                                : 'Kênh hiện không có lỗi cấp kênh cần kháng nghị.'}
+                        </div>
                     </div>
                 </div>
                 <div class="space-y-1.5">
-                    <div class="text-slate-100 font-bold">Dạng kháng / nội dung đơn</div>
-                    <input type="hidden" id="tfApPresetReason" value="This video is original edited content and does not violate TikTok Community Guidelines. Please review again." />
-                    <button type="button" id="tfApPresetBtn" class="w-full rounded-xl bg-[#184870] hover:bg-[#1e5787] border border-sky-400/60 px-3.5 py-2.5 text-amber-300 font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
-                        <span id="tfApPresetDisp" class="truncate">Nội dung nguyên bản / Không vi phạm</span>
-                        <i class="fa-solid fa-chevron-down text-[10px] text-sky-200 shrink-0"></i>
+                    <div class="text-[11px] text-slate-300 font-bold">Dạng kháng / nội dung đơn</div>
+                    <input type="hidden" id="tfApPresetReason" value="Hello TikTok Team, I believe my account was mistakenly disqualified for unoriginal content. I strictly follow the Creator Monetization Account Policy. Please manually review my account and restore eligibility. Thank you!" />
+                    <button type="button" id="tfApPresetBtn" class="w-full rounded-xl bg-[#1d2b57] hover:bg-[#243770] border border-sky-400/50 px-3 py-2 text-sky-100 font-semibold flex items-center justify-between gap-2 transition cursor-pointer">
+                        <span id="tfApPresetDisp" class="truncate">Kháng lỗi Vấn đề bảo mật (Security Issue)</span>
+                        <i class="fa-solid fa-chevron-down text-[9.5px] text-sky-300 shrink-0"></i>
                     </button>
                 </div>
-                <textarea id="tfApCustomDesc" rows="4" placeholder="Nhập nội dung kháng cho kênh..." class="w-full overflow-hidden resize-none rounded-xl bg-[#164266]/90 border border-sky-400/55 p-3 text-xs leading-relaxed text-white placeholder-slate-300/70 outline-none"></textarea>
-                <div id="tfAppealMsg" class="text-xs font-bold"></div>
-                <div class="flex items-center justify-end gap-2 pt-1">
-                    <button type="button" id="tfApRefreshBtn" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-teal-500/40 active:scale-95 border border-teal-300/50 hover:border-white text-white font-extrabold text-xs transition-all duration-150 cursor-pointer">Cập nhật</button>
-                    <button type="button" id="tfApSubmitBtn" class="px-4 py-2 rounded-xl bg-gradient-to-r from-red-500 to-orange-500 hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-orange-500/40 active:scale-95 border border-amber-300/50 hover:border-white text-white font-extrabold text-xs transition-all duration-150 cursor-pointer">Gửi đơn kháng</button>
-                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-blue-500/40 active:scale-95 border border-sky-300/50 hover:border-white text-white font-extrabold text-xs transition-all duration-150 cursor-pointer">Hủy</button>
+                <textarea id="tfApCustomDesc" rows="4" placeholder="Nhập nội dung kháng cho kênh..." class="w-full overflow-hidden resize-none rounded-xl bg-[#090d16] border border-slate-700 focus:border-sky-400 p-3 text-xs leading-relaxed text-slate-100 placeholder-slate-400/70 outline-none"></textarea>
+                <div id="tfAppealMsg" class="text-xs font-bold empty:hidden"></div>
+                <div class="flex items-center justify-end gap-2 pt-0.5">
+                    <button type="button" id="tfApRefreshBtn" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 hover:brightness-110 border border-teal-300/50 text-white font-extrabold text-xs transition cursor-pointer"><i class="fa-solid fa-rotate mr-1"></i>Cập nhật</button>
+                    <button type="button" id="tfApSubmitBtn" class="px-4 py-2 rounded-xl bg-gradient-to-r from-red-500 to-orange-500 hover:brightness-110 border border-amber-300/50 text-white font-extrabold text-xs transition cursor-pointer">⚡ Gửi đơn kháng</button>
+                    <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 border border-sky-300/50 text-white font-extrabold text-xs transition cursor-pointer">Đóng</button>
                 </div>
             </div>
         `);
+        byId('tfApCopyUserBtn')?.addEventListener('click', () => { if (apCleanUser) copyQuick(apCleanUser, 'User'); });
         syncSubmitBtn();
         const apPresets = [
-            { val: 'Hello TikTok Team, I believe this video was mistakenly flagged for a security issue. I never use bots, fake engagement, modified apps, or any artificial methods to boost views or manipulate the Creator Rewards Program. All content is created and uploaded normally, and all views and interactions are 100% organic from real users. Please manually review my video and restore its eligibility. Thank you!', lbl: 'Kháng lỗi Vấn đề bảo mật (Security Issue)' },
-            { val: 'This video is original edited content and does not violate TikTok Community Guidelines. Please review again.', lbl: 'Nội dung nguyên bản / Không vi phạm' },
-            { val: 'This appears to be a false positive automated moderation flag. All footage and audio are original.', lbl: 'Lỗi hệ thống nhận diện sai' },
-            { val: 'We strictly follow all TikTok Community Guidelines and Creator Rewards rules. Please restore this content.', lbl: 'Tuân thủ nguyên tắc cộng đồng' },
+            { val: 'Hello TikTok Team, I believe my account was mistakenly flagged for a security issue. I never use bots, fake engagement, modified apps, or any artificial methods to boost views or manipulate the Creator Rewards Program. All content is created and uploaded normally, and all activity and engagement are 100% organic from real users. Please manually review my account and restore its eligibility. Thank you!', lbl: 'Kháng lỗi Vấn đề bảo mật (Security Issue)' },
+            { val: 'Hello TikTok Team, I believe my account was mistakenly disqualified for unoriginal content. I create and edit my videos myself and strictly follow TikTok Community Guidelines and Creator Monetization Account Policy. Please manually review my account and restore eligibility. Thank you!', lbl: 'Nội dung nguyên bản / Không vi phạm' },
+            { val: 'This appears to be a false positive automated moderation flag on my account. All footage and audio are original. Please review manually and restore eligibility. Thank you!', lbl: 'Lỗi hệ thống nhận diện sai' },
+            { val: 'We strictly follow all TikTok Community Guidelines and Creator Rewards rules. Please review my account manually and restore its eligibility. Thank you!', lbl: 'Tuân thủ nguyên tắc cộng đồng' },
         ];
         const apDescEl = byId('tfApCustomDesc');
         const fitApTextarea = () => {
