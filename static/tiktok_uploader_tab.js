@@ -3566,7 +3566,7 @@
         const strikeCc = String(channel?.monetize?.country || channel?.country || '').trim().toUpperCase();
         const strikeFlagHtml = (strikeCc && strikeCc !== '—') ? regionFlagImg(strikeCc, 'w-4 h-3 inline-block rounded-[2px] shadow-sm shrink-0', '') : '';
         ov.innerHTML = `
-            <div class="w-full max-w-[535px] rounded-2xl border border-rose-500/60 bg-[#121622] p-3.5 space-y-2.5 text-xs text-slate-200 shadow-2xl">
+            <div class="w-full max-w-[505px] rounded-2xl border border-rose-500/60 bg-[#121622] p-3.5 space-y-2.5 text-xs text-slate-200 shadow-2xl">
                 <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                     <div class="min-w-0 flex items-start gap-2">
                         <span class="inline-flex items-center justify-center w-5 h-5 mt-0.5 rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white text-[10.5px] shadow-sm shadow-rose-500/40 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span>
@@ -3705,7 +3705,7 @@
                                     <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9.5px] font-extrabold text-white">${esc(lbl)}</span>
                                     ${isDeleted ? '<span class="px-1.5 py-0.5 rounded bg-slate-700 border border-slate-500/80 text-[9px] font-bold text-slate-200">🗑 Video đã xóa</span>' : ''}
                                     ${isRest ? '<span class="px-1.5 py-0.5 rounded bg-emerald-600/90 text-[9px] font-extrabold text-white">✅ Đã khôi phục</span>' : ''}
-                                    ${isApRej ? '<span class="px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-500/60 text-[9px] font-bold text-rose-200">❌ Kháng bị từ chối</span>' : ''}
+                                    ${isApRej ? '<span class="px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-500/60 text-[9px] font-bold text-rose-200">❌ Từ chối</span>' : ''}
                                     ${isAp ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-[9px] font-black text-slate-950">⏳ Đang khiếu nại</span>' : ''}
                                 </div>
                                 <div class="text-[11px] text-slate-200 line-clamp-2 break-words leading-snug">${esc(title)}</div>
