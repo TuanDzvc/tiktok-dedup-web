@@ -3566,7 +3566,7 @@
         const strikeCc = String(channel?.monetize?.country || channel?.country || '').trim().toUpperCase();
         const strikeFlagHtml = (strikeCc && strikeCc !== '—') ? regionFlagImg(strikeCc, 'w-4 h-3 inline-block rounded-[2px] shadow-sm shrink-0', '') : '';
         ov.innerHTML = `
-            <div class="w-full max-w-[470px] rounded-2xl border border-rose-500/60 bg-[#121622] p-3.5 space-y-2.5 text-xs text-slate-200 shadow-2xl">
+            <div class="w-full max-w-[535px] rounded-2xl border border-rose-500/60 bg-[#121622] p-3.5 space-y-2.5 text-xs text-slate-200 shadow-2xl">
                 <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                     <div class="min-w-0">
                         <div class="text-[13.5px] font-black text-white truncate flex items-center gap-1.5"><span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white text-[10.5px] shadow-sm shadow-rose-500/40 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span><span class="truncate">Danh sách Video bị gậy · <button type="button" id="tfStrikeCopyUserBtn" title="Bấm để copy user" class="text-rose-300 hover:text-rose-200 hover:underline cursor-pointer transition">${esc(handleText)}</button></span>${strikeFlagHtml}</div>
@@ -3700,7 +3700,7 @@
                                     ${isAp ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-[9px] font-black text-slate-950">⏳ Đang khiếu nại</span>' : ''}
                                 </div>
                                 <div class="text-[11px] text-slate-200 line-clamp-2 break-words leading-snug">${esc(title)}</div>
-                                <div class="text-[10px] text-white font-mono font-semibold">${metaLine}</div>
+                                <div class="text-[10px] text-white font-mono font-semibold whitespace-nowrap">${metaLine}</div>
                             </div>
                             <div class="flex flex-col gap-1 shrink-0">
                                 ${rightActions}
