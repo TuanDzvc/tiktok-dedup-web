@@ -5450,6 +5450,23 @@
         };
 
         const openPvVideoListModal = (modalTitleHtml, vidList, stacked = false) => {
+            const isFypListModal = /mất\s*fyp/i.test(String(modalTitleHtml || '')) && vidList.some((v) => !v.is_crp_punished);
+            const eligibleFyp = isFypListModal
+                ? vidList.filter((v) => !v.is_crp_punished && !v.is_restored && ![1, 2, 3, 4].includes(Number(v.appeal_status ?? 0)))
+                : [];
+            const appealBadgeHtml = (v) => {
+                const st = Number(v.appeal_status ?? 0);
+                if (v.is_restored || st === 1) {
+                    return `<span class="px-1.5 py-0.5 rounded bg-emerald-600/90 text-[9.5px] font-extrabold text-white">✅ Đã khôi phục</span>`;
+                }
+                if (st === 2 || st === 3) {
+                    return `<span class="px-1.5 py-0.5 rounded bg-amber-400/95 text-[9.5px] font-black text-slate-950">⏳ Đang khiếu nại</span>`;
+                }
+                if (st === 4) {
+                    return `<span class="px-1.5 py-0.5 rounded bg-rose-950 border border-rose-500/70 text-[9.5px] font-extrabold text-rose-300">✖ Kháng xịt</span>`;
+                }
+                return `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600/80 text-[9.5px] font-bold text-slate-300">Chưa khiếu nại</span>`;
+            };
             const rowsHtml = vidList.map((v, idx) => {
                 const vid = String(v.aweme_id || '');
                 const cov = pState.coverCache.get(vid) || proxyCoverUrl(v.cover_url);
@@ -5466,6 +5483,7 @@
                         <div class="flex items-center gap-1.5 flex-wrap">
                             <button type="button" data-tf-fyp-copyid="${esc(vid)}" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600/80 text-[10.5px] font-mono font-bold text-white cursor-pointer transition">${esc(vid)}</button>
                             <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9.5px] font-extrabold text-white">${esc(lbl)}</span>
+                            ${appealBadgeHtml(v)}
                         </div>
                         <div class="text-[11px] text-slate-300 truncate">${esc(title)}</div>
                         <div class="text-[10px] text-white font-mono font-semibold">${esc(fmtCompact(v.play_count || 0))} views · ${esc(fmtShortDate(v.create_time))}</div>
@@ -5476,6 +5494,12 @@
                     </div>
                 </div>`;
             }).join('');
+            const footerHtml = isFypListModal ? `
+                <div class="pt-2 border-t border-slate-800 flex items-center justify-end gap-2">
+                    <button type="button" id="tfPvFypQuickAppealBtn" ${eligibleFyp.length === 0 ? 'disabled' : ''} class="w-full py-2 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all duration-150 ${eligibleFyp.length > 0 ? 'bg-gradient-to-r from-amber-500 to-rose-600 hover:brightness-115 border border-amber-300/70 text-white shadow-lg shadow-rose-500/25 cursor-pointer active:scale-[0.99]' : 'bg-slate-800/80 border border-slate-700 text-slate-400 opacity-50 cursor-not-allowed'}">
+                        ${eligibleFyp.length > 0 ? `<span>⚡</span><span>Khiếu nại nhanh tất cả (${eligibleFyp.length} video)</span>` : `<span>✓</span><span>Đã khiếu nại tất cả video</span>`}
+                    </button>
+                </div>` : '';
             let ov;
             if (stacked) {
                 byId('tfPvStackedVidListModal')?.remove();
@@ -5483,12 +5507,13 @@
                 ov.id = 'tfPvStackedVidListModal';
                 ov.className = 'fixed inset-0 z-[145] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4';
                 ov.innerHTML = `
-                    <div class="w-full max-w-[520px] rounded-2xl border border-indigo-400/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
+                    <div class="w-full max-w-[540px] rounded-2xl border border-indigo-400/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
                         <div class="flex items-center justify-between gap-2">
                             <div class="text-[13px] font-black text-white">${modalTitleHtml}</div>
                             <button type="button" id="tfPvStackedVidListX" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-rose-600 text-white font-bold flex items-center justify-center cursor-pointer">×</button>
                         </div>
                         <div class="max-h-[58vh] overflow-y-auto custom-scrollbar pr-0.5 space-y-1.5">${rowsHtml}</div>
+                        ${footerHtml}
                     </div>`;
                 document.body.appendChild(ov);
                 ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
@@ -5496,10 +5521,10 @@
             } else {
                 ov = openSubModal(
                     modalTitleHtml,
-                    `<div class="max-h-[58vh] overflow-y-auto custom-scrollbar pr-0.5 space-y-1.5">${rowsHtml}</div>`
+                    `<div class="max-h-[58vh] overflow-y-auto custom-scrollbar pr-0.5 space-y-1.5">${rowsHtml}</div>${footerHtml}`
                 );
                 const box = ov.firstElementChild;
-                if (box) { box.classList.remove('max-w-[340px]'); box.classList.add('max-w-[520px]'); }
+                if (box) { box.classList.remove('max-w-[340px]'); box.classList.add('max-w-[540px]'); }
             }
             ov.querySelectorAll('[data-tf-fyp-copyid]').forEach((b) => {
                 b.onclick = () => copyQuick(b.dataset.tfFypCopyid, 'Video ID');
@@ -5507,7 +5532,12 @@
             ov.querySelectorAll('[data-tf-fyp-pen]').forEach((b) => {
                 b.onclick = () => {
                     const vObj = vidList.find((x) => String(x.aweme_id) === b.dataset.tfFypPen);
-                    if (vObj) openPenaltyRecordModal(channel.id, vObj, () => renderGridFromState());
+                    if (vObj) {
+                        openPenaltyRecordModal(channel.id, vObj, () => {
+                            renderGridFromState();
+                            openPvVideoListModal(modalTitleHtml, vidList, stacked);
+                        });
+                    }
                 };
             });
             ov.querySelectorAll('[data-tf-fyp-ana]').forEach((b) => {
@@ -5516,6 +5546,39 @@
                     if (vObj) openVideoAnalyticsModal(channel.id, vObj).catch((err) => toast(err.message, 'error'));
                 };
             });
+            const qaBtn = ov.querySelector('#tfPvFypQuickAppealBtn');
+            if (qaBtn && eligibleFyp.length > 0) {
+                qaBtn.onclick = async () => {
+                    if (qaBtn.disabled) return;
+                    qaBtn.disabled = true;
+                    try {
+                        const r = await withOverlay('Đang gửi khiếu nại nhanh các video mất FYP...', `${eligibleFyp.length} video`, () => apiCmd('post_batch_appeal', {
+                            channel_id: channel.id,
+                            items: eligibleFyp.map((t) => ({
+                                aweme_id: String(t.aweme_id || t.id || ''),
+                                penalty_id: String(t.penalty_id || '0'),
+                                issuer: String(t.issuer || ''),
+                            })),
+                            reason_text: 'This video is original edited content and follows TikTok Community Guidelines. Please review again.',
+                        }, 90));
+                        const okSet = new Set((r?.ok_ids || []).map(String));
+                        for (const item of vidList) {
+                            const ivid = String(item.aweme_id || item.id || '');
+                            if (!okSet.has(ivid)) continue;
+                            item.appeal_status = 2;
+                            markVideoAppealingInCaches(channel.id, ivid);
+                            ackDisqNotice(channel.id, { item_id: ivid, kind: 'video', create_time: Number(item.punish_time || item.create_time || 0) });
+                        }
+                        const failMsg = Array.isArray(r?.failed) && r.failed.length ? ` (${r.failed[0]?.error || 'có video lỗi'})` : '';
+                        toast(`Khiếu nại nhanh xong: ${okSet.size}/${r?.total || eligibleFyp.length} video thành công${failMsg}`, okSet.size > 0 ? 'success' : 'warn');
+                        renderGridFromState();
+                        openPvVideoListModal(modalTitleHtml, vidList, stacked);
+                    } catch (err) {
+                        qaBtn.disabled = false;
+                        toast(err.message || 'Gửi khiếu nại nhanh thất bại.', 'error');
+                    }
+                };
+            }
         };
 
         const updateFypBadge = () => {
@@ -7156,7 +7219,18 @@
                             openPenaltyRecordModal(cid, list[0]);
                             return;
                         }
-                        showDesktopModal('max-w-[440px]', `
+                        const isFypQuick = /mất\s*fyp/i.test(String(title || '')) && list.some((it) => !it.is_crp_punished);
+                        const eligibleQuick = isFypQuick
+                            ? list.filter((it) => !it.is_crp_punished && !it.is_restored && ![1, 2, 3, 4].includes(Number(it.appeal_status ?? 0)))
+                            : [];
+                        const qAppealBadge = (it) => {
+                            const st = Number(it.appeal_status ?? 0);
+                            if (it.is_restored || st === 1) return '<span class="px-1.5 py-0.5 rounded bg-emerald-600/90 text-[8.5px] font-extrabold text-white">✅ Đã khôi phục</span>';
+                            if (st === 2 || st === 3) return '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-[8.5px] font-black text-slate-950">⏳ Đang khiếu nại</span>';
+                            if (st === 4) return '<span class="px-1.5 py-0.5 rounded bg-rose-950 border border-rose-500/70 text-[8.5px] font-extrabold text-rose-300">✖ Kháng xịt</span>';
+                            return '<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600/80 text-[8.5px] font-bold text-slate-300">Chưa khiếu nại</span>';
+                        };
+                        showDesktopModal('max-w-[480px]', `
                             <div class="rounded-2xl border border-rose-500/50 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
                                 <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
                                     <div class="text-sm font-black text-white truncate">${title}</div>
@@ -7170,31 +7244,68 @@
                                         const cov = feCov?.get(ivid) || meCov?.get(ivid) || qProxyCover(it.cover_url);
                                         const covHd = qProxyCover(it.cover_url) || cov;
                                         const rsn = it.is_crp_punished ? (it.crp_reason_title || 'Bị loại BKT') : (it.is_takedown ? 'Gỡ video' : (it.is_dup ? 'Trùng lặp' : 'Mất FYP'));
-                                        const isAp = [2, 3].includes(Number(it.appeal_status ?? 0));
                                         return `<button type="button" data-tf-mob-qlist-vid="${esc(ivid)}" class="w-full flex items-center justify-between gap-2.5 p-2 rounded-xl bg-[#0e1729] hover:bg-[#172542] border border-slate-700/80 hover:border-amber-400/70 text-left cursor-pointer transition">
                                             <div class="w-10 h-14 rounded-lg overflow-hidden bg-slate-900 border border-slate-700/80 shrink-0${covHd ? ' cursor-zoom-in' : ''}"${covHd ? ` data-tf-thumb-zoom="${esc(covHd)}" data-tf-thumb-fallback="${esc(cov || '')}"` : ''}>
                                                 ${cov ? `<img src="${esc(cov)}" class="w-full h-full object-cover" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-full h-full flex items-center justify-center text-[11px] text-slate-500">🎬</div>`}
                                             </div>
                                             <div class="min-w-0 flex-1">
+                                                <div class="flex items-center gap-1 flex-wrap mb-0.5">
+                                                    <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9px] font-extrabold text-white">${esc(rsn)}</span>
+                                                    ${qAppealBadge(it)}
+                                                </div>
                                                 <div class="text-[11px] font-bold text-white truncate">${esc(it.desc || `ID: ${ivid}`)}</div>
                                                 <div class="text-[10px] text-white font-mono font-semibold mt-0.5">${esc(fmtMobNum(it.play_count || it.views || 0))} views · ${esc(fmtMobDate(it.create_time))}</div>
-                                            </div>
-                                            <div class="flex flex-col items-end gap-0.5 shrink-0">
-                                                <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9px] font-extrabold text-white">${esc(rsn)}</span>
-                                                ${isAp ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-[8.5px] font-black text-slate-950">⏳ Đang khiếu nại</span>' : ''}
                                             </div>
                                         </button>`;
                                     }).join('')}
                                 </div>
+                                ${isFypQuick ? `
+                                <div class="pt-2 border-t border-slate-800">
+                                    <button type="button" id="tfMobQlistQuickAppealBtn" ${eligibleQuick.length === 0 ? 'disabled' : ''} class="w-full py-2 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all duration-150 ${eligibleQuick.length > 0 ? 'bg-gradient-to-r from-amber-500 to-rose-600 hover:brightness-115 border border-amber-300/70 text-white shadow-lg shadow-rose-500/25 cursor-pointer active:scale-[0.99]' : 'bg-slate-800/80 border border-slate-700 text-slate-400 opacity-50 cursor-not-allowed'}">
+                                        ${eligibleQuick.length > 0 ? `<span>⚡</span><span>Khiếu nại nhanh tất cả (${eligibleQuick.length} video)</span>` : `<span>✓</span><span>Đã khiếu nại tất cả video</span>`}
+                                    </button>
+                                </div>` : ''}
                             </div>
                         `);
                         document.querySelectorAll('[data-tf-mob-qlist-vid]').forEach((rowBtn) => {
                             rowBtn.onclick = () => {
                                 const ivid = rowBtn.getAttribute('data-tf-mob-qlist-vid');
                                 const vObj = list.find((x) => String(x.aweme_id || x.id) === ivid);
-                                if (vObj) openPenaltyRecordModal(cid, vObj, null, () => openQuickList(cid, title, list));
+                                if (vObj) openPenaltyRecordModal(cid, vObj, () => openQuickList(cid, title, list), () => openQuickList(cid, title, list));
                             };
                         });
+                        const qQaBtn = byId('tfMobQlistQuickAppealBtn');
+                        if (qQaBtn && eligibleQuick.length > 0) {
+                            qQaBtn.onclick = async () => {
+                                if (qQaBtn.disabled) return;
+                                qQaBtn.disabled = true;
+                                try {
+                                    const r = await withOverlay('Đang gửi khiếu nại nhanh các video mất FYP...', `${eligibleQuick.length} video`, () => apiCmd('post_batch_appeal', {
+                                        channel_id: cid,
+                                        items: eligibleQuick.map((t) => ({
+                                            aweme_id: String(t.aweme_id || t.id || ''),
+                                            penalty_id: String(t.penalty_id || '0'),
+                                            issuer: String(t.issuer || ''),
+                                        })),
+                                        reason_text: 'This video is original edited content and follows TikTok Community Guidelines. Please review again.',
+                                    }, 90));
+                                    const okSet = new Set((r?.ok_ids || []).map(String));
+                                    for (const item of list) {
+                                        const ivid = String(item.aweme_id || item.id || '');
+                                        if (!okSet.has(ivid)) continue;
+                                        item.appeal_status = 2;
+                                        markVideoAppealingInCaches(cid, ivid);
+                                        ackDisqNotice(cid, { item_id: ivid, kind: 'video', create_time: Number(item.punish_time || item.create_time || 0) });
+                                    }
+                                    const failMsg = Array.isArray(r?.failed) && r.failed.length ? ` (${r.failed[0]?.error || 'có video lỗi'})` : '';
+                                    toast(`Khiếu nại nhanh xong: ${okSet.size}/${r?.total || eligibleQuick.length} video thành công${failMsg}`, okSet.size > 0 ? 'success' : 'warn');
+                                    openQuickList(cid, title, list);
+                                } catch (err) {
+                                    qQaBtn.disabled = false;
+                                    toast(err.message || 'Gửi khiếu nại nhanh thất bại.', 'error');
+                                }
+                            };
+                        }
                     };
                     const copyUserBtn = e.target.closest('[data-tf-mob-copy-user]');
                     if (copyUserBtn) {
