@@ -7249,7 +7249,8 @@
                                                 ${cov ? `<img src="${esc(cov)}" class="w-full h-full object-cover" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-full h-full flex items-center justify-center text-[11px] text-slate-500">🎬</div>`}
                                             </div>
                                             <div class="min-w-0 flex-1">
-                                                <div class="flex items-center gap-1 flex-wrap mb-0.5">
+                                                <div class="flex items-center gap-1.5 flex-wrap mb-0.5">
+                                                    <span data-tf-mob-qlist-copyid="${esc(ivid)}" title="Bấm để copy Video ID" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600/80 text-[10px] font-mono font-bold text-white cursor-pointer transition">${esc(ivid)}</span>
                                                     <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9px] font-extrabold text-white">${esc(rsn)}</span>
                                                     ${qAppealBadge(it)}
                                                 </div>
@@ -7267,6 +7268,12 @@
                                 </div>` : ''}
                             </div>
                         `);
+                        document.querySelectorAll('[data-tf-mob-qlist-copyid]').forEach((cpEl) => {
+                            cpEl.onclick = (ev) => {
+                                ev.stopPropagation();
+                                copyQuick(cpEl.getAttribute('data-tf-mob-qlist-copyid'), 'Video ID');
+                            };
+                        });
                         document.querySelectorAll('[data-tf-mob-qlist-vid]').forEach((rowBtn) => {
                             rowBtn.onclick = () => {
                                 const ivid = rowBtn.getAttribute('data-tf-mob-qlist-vid');
