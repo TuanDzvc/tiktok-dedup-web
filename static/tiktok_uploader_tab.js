@@ -3568,9 +3568,12 @@
         ov.innerHTML = `
             <div class="w-full max-w-[535px] rounded-2xl border border-rose-500/60 bg-[#121622] p-3.5 space-y-2.5 text-xs text-slate-200 shadow-2xl">
                 <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
-                    <div class="min-w-0">
-                        <div class="text-[13.5px] font-black text-white truncate flex items-center gap-1.5"><span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white text-[10.5px] shadow-sm shadow-rose-500/40 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span><span class="truncate">Danh sách Video bị gậy · <button type="button" id="tfStrikeCopyUserBtn" title="Bấm để copy user" class="text-rose-300 hover:text-rose-200 hover:underline cursor-pointer transition">${esc(handleText)}</button></span>${strikeFlagHtml}</div>
-                        <div id="tfStrikeScanStatus" class="text-[10.5px] leading-none text-slate-300 mt-1 flex items-center gap-1.5 flex-wrap"></div>
+                    <div class="min-w-0 flex items-start gap-2">
+                        <span class="inline-flex items-center justify-center w-5 h-5 mt-0.5 rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white text-[10.5px] shadow-sm shadow-rose-500/40 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span>
+                        <div class="min-w-0">
+                            <div class="text-[13.5px] font-black text-white truncate flex items-center gap-1.5"><span class="truncate">Danh sách Video bị gậy · <button type="button" id="tfStrikeCopyUserBtn" title="Bấm để copy user" class="text-rose-300 hover:text-rose-200 hover:underline cursor-pointer transition">${esc(handleText)}</button></span>${strikeFlagHtml}</div>
+                            <div id="tfStrikeScanStatus" class="text-[10.5px] leading-none text-slate-300 mt-1 flex items-center gap-1.5 flex-wrap"></div>
+                        </div>
                     </div>
                     <button type="button" id="tfStrikeScanClose" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold flex items-center justify-center cursor-pointer shrink-0">×</button>
                 </div>
@@ -3676,9 +3679,15 @@
                         const title = String(v.desc || v.title || '').trim() || `Video #${idx + 1}`;
                         const expUs = getStrikeExpiryUs(v);
                         const expHtml = expUs ? ` · <span class="text-amber-300">Hết gậy: ${esc(expUs.label)} (US)</span>` : '';
+                        const fmtTwoToneDate = (tsVal) => {
+                            const s = String(fmtDateShort(tsVal) || '').trim();
+                            const sp = s.indexOf(' ');
+                            if (sp > 0) return `<span class="text-sky-300">${esc(s.slice(0, sp))}</span> <span class="text-amber-300">${esc(s.slice(sp + 1))}</span>`;
+                            return `<span class="text-sky-300">${esc(s)}</span>`;
+                        };
                         const metaLine = isDeleted
-                            ? `Ngày gậy: ${esc(fmtDateShort(v.punish_time || v.create_time))}${expHtml}`
-                            : `${esc(fmtCompact(v.play_count || v.views || 0))} views · ${esc(fmtDateShort(v.create_time || v.punish_time))}${expHtml}`;
+                            ? `Ngày gậy: ${fmtTwoToneDate(v.punish_time || v.create_time)}${expHtml}`
+                            : `${esc(fmtCompact(v.play_count || v.views || 0))} views · ${fmtTwoToneDate(v.create_time || v.punish_time)}${expHtml}`;
                         const thumbInner = isDeleted
                             ? `<div class="w-full h-full flex items-center justify-center text-[13px] text-slate-400">🗑</div>`
                             : (cov ? `<img src="${esc(cov)}" class="w-full h-full object-cover" loading="lazy" referrerpolicy="no-referrer">` : `<div class="w-full h-full flex items-center justify-center text-[10px] text-slate-500">🎬</div>`);
@@ -5171,7 +5180,9 @@
                 }
             },
             onOpenFypList: (freshCh, fypListSt) => {
-                openPvVideoListModal(`Danh sách Video mất FYP (${fypListSt.length}) · <span class="text-amber-300">${esc(handleText)}</span>`, fypListSt, true);
+                const fypCc = String(freshCh?.monetize?.country || freshCh?.country || channel?.monetize?.country || '').trim().toUpperCase();
+                const fypFlag = (fypCc && fypCc !== '—') ? regionFlagImg(fypCc, 'w-4 h-3 inline-block rounded-[2px] shadow-sm shrink-0', '') : '';
+                openPvVideoListModal(`<span class="inline-flex items-center gap-1.5"><span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 to-orange-600 text-white text-[10px] shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span><span>Danh sách Video mất FYP (${fypListSt.length}) · <span class="text-amber-300">${esc(handleText)}</span></span>${fypFlag}</span>`, fypListSt, true);
             },
         });
         const closeVisMenus = () => gridEl?.querySelectorAll('[data-tf-pv-vismenu]').forEach((m) => m.classList.add('hidden'));
@@ -5488,7 +5499,7 @@
                             ${appealBadgeHtml(v)}
                         </div>
                         <div class="text-[11px] text-slate-300 line-clamp-2 break-words leading-snug">${esc(title)}</div>
-                        <div class="text-[10px] text-white font-mono font-semibold">${esc(fmtCompact(v.play_count || 0))} views · ${esc(fmtShortDate(v.create_time))}</div>
+                        <div class="text-[10px] text-white font-mono font-semibold">${esc(fmtCompact(v.play_count || 0))} views · ${(() => { const ds = String(fmtShortDate(v.create_time) || '').trim(); const sp = ds.indexOf(' '); return sp > 0 ? `<span class="text-sky-300">${esc(ds.slice(0, sp))}</span> <span class="text-amber-300">${esc(ds.slice(sp + 1))}</span>` : `<span class="text-sky-300">${esc(ds)}</span>`; })()}</div>
                     </div>
                     <div class="flex flex-col gap-1 shrink-0">
                         <button type="button" data-tf-fyp-pen="${esc(vid)}" class="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 border border-transparent hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-rose-500/40 active:scale-95 text-white text-[10px] font-extrabold cursor-pointer transition-all duration-150">Biên bản</button>
@@ -5593,7 +5604,11 @@
                 } else {
                     wrap.innerHTML = `<button type="button" id="tfPvFypBadge" class="h-[22px] inline-flex items-center justify-center px-2.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 border border-amber-300/70 hover:border-white hover:brightness-125 hover:scale-105 hover:shadow-lg hover:shadow-orange-500/40 active:scale-95 text-white text-[10px] font-extrabold leading-none shadow-sm transition-all duration-150 cursor-pointer">${fypList.length} mất FYP</button>`;
                     const fb = byId('tfPvFypBadge');
-                    if (fb) fb.onclick = () => openPvVideoListModal(`Danh sách Video mất FYP (${fypList.length}) · <span class="text-amber-300">${esc(handleText)}</span>`, fypList, false);
+                    if (fb) fb.onclick = () => {
+                        const fypCc = String(channel?.monetize?.country || channel?.country || '').trim().toUpperCase();
+                        const fypFlag = (fypCc && fypCc !== '—') ? regionFlagImg(fypCc, 'w-4 h-3 inline-block rounded-[2px] shadow-sm shrink-0', '') : '';
+                        openPvVideoListModal(`<span class="inline-flex items-center gap-1.5"><span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 to-orange-600 text-white text-[10px] shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span><span>Danh sách Video mất FYP (${fypList.length}) · <span class="text-amber-300">${esc(handleText)}</span></span>${fypFlag}</span>`, fypList, false);
+                    };
                 }
             }
             // Đồng bộ số gậy BKT (Vấn đề bảo mật / Không nguyên tác = is_crp_punished) lên badge gậy
@@ -7232,10 +7247,26 @@
                             if (st === 4) return '<span class="px-1.5 py-0.5 rounded bg-rose-950 border border-rose-500/70 text-[8.5px] font-extrabold text-rose-300">✖ Kháng xịt</span>';
                             return '<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600/80 text-[8.5px] font-bold text-slate-300">Chưa khiếu nại</span>';
                         };
-                        showDesktopModal('max-w-[405px]', `
+                        const qCh = (latestState?.snapshot?.channels || []).find((c) => c.id === cid) || {};
+                        const qHandleRaw = String(qCh.username || qCh.display_name || '').trim();
+                        const qHandleClean = qHandleRaw.replace(/^@+/, '').trim();
+                        const qHandleText = qHandleClean ? `@${qHandleClean}` : '';
+                        const qCc = String(qCh?.monetize?.country || qCh?.country || '').trim().toUpperCase();
+                        const qFlagHtml = (qCc && qCc !== '—') ? regionFlagImg(qCc, 'w-4 h-3 inline-block rounded-[2px] shadow-sm shrink-0', '') : '';
+                        const qFmtDateTwoTone = (tsVal) => {
+                            const ds = String(fmtMobDate(tsVal) || '').trim();
+                            const sp = ds.indexOf(' ');
+                            if (sp > 0) return `<span class="text-sky-300">${esc(ds.slice(0, sp))}</span> <span class="text-amber-300">${esc(ds.slice(sp + 1))}</span>`;
+                            return `<span class="text-sky-300">${esc(ds)}</span>`;
+                        };
+                        showDesktopModal('max-w-[420px]', `
                             <div class="rounded-2xl border border-rose-500/50 bg-[#121622] p-3.5 space-y-2.5 text-xs text-slate-200 shadow-2xl">
                                 <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
-                                    <div class="text-sm font-black text-white truncate">${title}</div>
+                                    <div class="text-[13px] font-black text-white truncate flex items-center gap-1.5 min-w-0">
+                                        <span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white text-[10px] shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span>
+                                        <span class="truncate">${title}${qHandleText ? ` · <button type="button" id="tfMobQlistCopyUserBtn" title="Bấm để copy user" class="text-amber-300 hover:text-amber-200 hover:underline cursor-pointer transition">${esc(qHandleText)}</button>` : ''}</span>
+                                        ${qFlagHtml}
+                                    </div>
                                     <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold flex items-center justify-center cursor-pointer shrink-0">×</button>
                                 </div>
                                 <div class="max-h-[56vh] overflow-y-auto custom-scrollbar space-y-1.5 pr-0.5">
@@ -7257,7 +7288,7 @@
                                                     ${qAppealBadge(it)}
                                                 </div>
                                                 <div class="text-[11px] font-bold text-white line-clamp-2 break-words leading-snug">${esc(it.desc || `ID: ${ivid}`)}</div>
-                                                <div class="text-[10px] text-white font-mono font-semibold mt-0.5">${esc(fmtMobNum(it.play_count || it.views || 0))} views · ${esc(fmtMobDate(it.create_time))}</div>
+                                                <div class="text-[10px] text-white font-mono font-semibold mt-0.5">${esc(fmtMobNum(it.play_count || it.views || 0))} views · ${qFmtDateTwoTone(it.create_time)}</div>
                                             </div>
                                         </button>`;
                                     }).join('')}
@@ -7270,6 +7301,7 @@
                                 </div>` : ''}
                             </div>
                         `);
+                        byId('tfMobQlistCopyUserBtn')?.addEventListener('click', () => { if (qHandleClean) copyQuick(qHandleClean, 'User'); });
                         document.querySelectorAll('[data-tf-mob-qlist-copyid]').forEach((cpEl) => {
                             cpEl.onclick = (ev) => {
                                 ev.stopPropagation();
