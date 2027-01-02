@@ -5281,7 +5281,7 @@
                 : '';
             const revNum = Number(v.revenue_num || 0);
             const rpmNum = Number(v.rpm_num || 0);
-            const showRewardBadge = !isViol && (revNum > 0 || (v.revenue_text && !/^\$?0(?:\.00)?$/.test(String(v.revenue_text).trim())));
+            const showRewardBadge = !isViol && (revNum > 0 || rpmNum > 0 || (v.revenue_text && !/^[$€£¥]?0(?:\.00)?$/.test(String(v.revenue_text).trim())));
             const rewLabel = v.revenue_text || `$${revNum.toFixed(2)}`;
             const rpmMini = v.rpm_text || (rpmNum > 0 ? `$${rpmNum.toFixed(2)}` : '');
             const violBtnHtml = isViol
@@ -6235,7 +6235,7 @@
                     const isAppealing = isRed && [2, 3].includes(Number(v.appeal_status ?? 0));
                     const revNumM = Number(v.revenue_num || 0);
                     const rpmNumM = Number(v.rpm_num || 0);
-                    const showRewM = !isRed && (revNumM > 0 || (v.revenue_text && !/^\$?0(?:\.00)?$/.test(String(v.revenue_text).trim())));
+                    const showRewM = !isRed && (revNumM > 0 || rpmNumM > 0 || (v.revenue_text && !/^[$€£¥]?0(?:\.00)?$/.test(String(v.revenue_text).trim())));
                     const rewLblM = v.revenue_text || `$${revNumM.toFixed(2)}`;
                     const rpmLblM = v.rpm_text || (rpmNumM > 0 ? `$${rpmNumM.toFixed(2)}` : '');
                     const penLbl = isRed
@@ -6969,7 +6969,7 @@
                                 const isAppealing = isRed && [2, 3].includes(Number(v.appeal_status ?? 0));
                                 const revNumR = Number(v.revenue_num || 0);
                                 const rpmNumR = Number(v.rpm_num || 0);
-                                const showRewR = !isRed && (revNumR > 0 || (v.revenue_text && !/^\$?0(?:\.00)?$/.test(String(v.revenue_text).trim())));
+                                const showRewR = !isRed && (revNumR > 0 || rpmNumR > 0 || (v.revenue_text && !/^[$€£¥]?0(?:\.00)?$/.test(String(v.revenue_text).trim())));
                                 const rewLblR = v.revenue_text || `$${revNumR.toFixed(2)}`;
                                 const rpmLblR = v.rpm_text || (rpmNumR > 0 ? `$${rpmNumR.toFixed(2)}` : '');
                                 const penLbl = isRed
@@ -16134,6 +16134,12 @@
             }
         } else if (Array.isArray(r?.items) && r.items.length > 0) {
             noticesCache.set(cid, { resp: r, ts: Date.now() });
+        }
+        if (r?.bkt_restored) {
+            refreshState(false);
+            if (typeof window._tfReloadMobileCard === 'function') {
+                window._tfReloadMobileCard(cid, { silent: true });
+            }
         }
         const allItems = Array.isArray(r?.items) ? r.items : [];
         const counts = r?.counts || { all: allItems.length, tiktok: 0, account: 0, monetization: 0 };
