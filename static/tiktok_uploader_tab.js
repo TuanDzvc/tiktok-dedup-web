@@ -701,13 +701,6 @@
                     <div id="tfTopbarStudioTabsSlot" class="hidden items-center justify-center flex-shrink-0"></div>
 
                     <div class="flex flex-wrap items-center gap-2">
-                        <button type="button" id="tfTopPiaBtn" disabled class="h-[40px] min-w-[156px] px-3.5 rounded-xl bg-gradient-to-r from-[#2563eb] to-[#1d4ed8] border border-sky-300/60 text-white flex items-center justify-center gap-2 shadow-md enabled:hover:brightness-110 disabled:cursor-default transition">
-                            <span class="w-5 h-5 rounded-md bg-emerald-500/25 border border-emerald-400/60 flex items-center justify-center text-emerald-300 text-xs shrink-0"><i class="fa-solid fa-lock"></i></span>
-                            <div class="text-left leading-tight">
-                                <div class="text-[11px] font-extrabold">Tách PIA</div>
-                                <div id="tfTopPiaSub" class="text-[10px] text-sky-100 font-semibold">Chưa tách</div>
-                            </div>
-                        </button>
                         <button type="button" id="tfTopLoginBtn" class="h-[40px] min-w-[156px] px-3.5 rounded-xl bg-gradient-to-r from-[#3b82f6] to-[#6366f1] border border-indigo-300/60 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md hover:brightness-110 transition">
                             <i class="fa-solid fa-user-secret text-slate-900"></i>
                             <span>Đăng nhập TikTok</span>
