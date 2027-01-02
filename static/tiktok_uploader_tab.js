@@ -3566,7 +3566,7 @@
         const strikeCc = String(channel?.monetize?.country || channel?.country || '').trim().toUpperCase();
         const strikeFlagHtml = (strikeCc && strikeCc !== '—') ? regionFlagImg(strikeCc, 'w-4 h-3 inline-block rounded-[2px] shadow-sm shrink-0', '') : '';
         ov.innerHTML = `
-            <div class="w-full max-w-[540px] rounded-2xl border border-rose-500/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
+            <div class="w-full max-w-[470px] rounded-2xl border border-rose-500/60 bg-[#121622] p-3.5 space-y-2.5 text-xs text-slate-200 shadow-2xl">
                 <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                     <div class="min-w-0">
                         <div class="text-[13.5px] font-black text-white truncate flex items-center gap-1.5"><span class="inline-flex items-center justify-center w-5 h-5 rounded-md bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white text-[10.5px] shadow-sm shadow-rose-500/40 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span><span class="truncate">Danh sách Video bị gậy · <button type="button" id="tfStrikeCopyUserBtn" title="Bấm để copy user" class="text-rose-300 hover:text-rose-200 hover:underline cursor-pointer transition">${esc(handleText)}</button></span>${strikeFlagHtml}</div>
@@ -3667,11 +3667,12 @@
                     listEl.innerHTML = found.map((v, idx) => {
                         const vid = String(v.aweme_id || '');
                         const isDeleted = Boolean(v.is_deleted);
-                        const isApRej = Boolean(v.appeal_rejected);
+                        const isApRej = Boolean(v.appeal_rejected) || Number(v.appeal_status ?? 0) === 4;
+                        const isRest = Boolean(v.is_restored) || Number(v.appeal_status ?? 0) === 1;
                         const cov = isDeleted ? '' : (covCache.get(vid) || proxyCov(v.cover_url));
                         const covHd = isDeleted ? '' : (proxyCov(v.cover_url) || cov);
                         const lbl = v.is_crp_punished ? (v.crp_reason_title || 'Bị loại BKT') : 'Gỡ video';
-                        const isAp = [2, 3].includes(Number(v.appeal_status ?? 0));
+                        const isAp = !isRest && !isApRej && [2, 3].includes(Number(v.appeal_status ?? 0));
                         const title = String(v.desc || v.title || '').trim() || `Video #${idx + 1}`;
                         const expUs = getStrikeExpiryUs(v);
                         const expHtml = expUs ? ` · <span class="text-amber-300">Hết gậy: ${esc(expUs.label)} (US)</span>` : '';
@@ -3694,10 +3695,11 @@
                                     <button type="button" data-tf-ss-copy="${esc(vid)}" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 border border-slate-600/80 text-[10px] font-mono font-bold text-white cursor-pointer transition">${esc(vid)}</button>
                                     <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9.5px] font-extrabold text-white">${esc(lbl)}</span>
                                     ${isDeleted ? '<span class="px-1.5 py-0.5 rounded bg-slate-700 border border-slate-500/80 text-[9px] font-bold text-slate-200">🗑 Video đã xóa</span>' : ''}
+                                    ${isRest ? '<span class="px-1.5 py-0.5 rounded bg-emerald-600/90 text-[9px] font-extrabold text-white">✅ Đã khôi phục</span>' : ''}
                                     ${isApRej ? '<span class="px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-500/60 text-[9px] font-bold text-rose-200">❌ Kháng bị từ chối</span>' : ''}
                                     ${isAp ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-[9px] font-black text-slate-950">⏳ Đang khiếu nại</span>' : ''}
                                 </div>
-                                <div class="text-[11px] text-slate-200 truncate">${esc(title)}</div>
+                                <div class="text-[11px] text-slate-200 line-clamp-2 break-words leading-snug">${esc(title)}</div>
                                 <div class="text-[10px] text-white font-mono font-semibold">${metaLine}</div>
                             </div>
                             <div class="flex flex-col gap-1 shrink-0">
@@ -5485,7 +5487,7 @@
                             <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9.5px] font-extrabold text-white">${esc(lbl)}</span>
                             ${appealBadgeHtml(v)}
                         </div>
-                        <div class="text-[11px] text-slate-300 truncate">${esc(title)}</div>
+                        <div class="text-[11px] text-slate-300 line-clamp-2 break-words leading-snug">${esc(title)}</div>
                         <div class="text-[10px] text-white font-mono font-semibold">${esc(fmtCompact(v.play_count || 0))} views · ${esc(fmtShortDate(v.create_time))}</div>
                     </div>
                     <div class="flex flex-col gap-1 shrink-0">
@@ -5507,7 +5509,7 @@
                 ov.id = 'tfPvStackedVidListModal';
                 ov.className = 'fixed inset-0 z-[145] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4';
                 ov.innerHTML = `
-                    <div class="w-full max-w-[540px] rounded-2xl border border-indigo-400/60 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
+                    <div class="w-full max-w-[470px] rounded-2xl border border-indigo-400/60 bg-[#121622] p-3.5 space-y-2.5 text-xs text-slate-200 shadow-2xl">
                         <div class="flex items-center justify-between gap-2">
                             <div class="text-[13px] font-black text-white">${modalTitleHtml}</div>
                             <button type="button" id="tfPvStackedVidListX" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-rose-600 text-white font-bold flex items-center justify-center cursor-pointer">×</button>
@@ -5524,7 +5526,7 @@
                     `<div class="max-h-[58vh] overflow-y-auto custom-scrollbar pr-0.5 space-y-1.5">${rowsHtml}</div>${footerHtml}`
                 );
                 const box = ov.firstElementChild;
-                if (box) { box.classList.remove('max-w-[340px]'); box.classList.add('max-w-[540px]'); }
+                if (box) { box.classList.remove('max-w-[340px]'); box.classList.add('max-w-[470px]'); }
             }
             ov.querySelectorAll('[data-tf-fyp-copyid]').forEach((b) => {
                 b.onclick = () => copyQuick(b.dataset.tfFypCopyid, 'Video ID');
@@ -7230,8 +7232,8 @@
                             if (st === 4) return '<span class="px-1.5 py-0.5 rounded bg-rose-950 border border-rose-500/70 text-[8.5px] font-extrabold text-rose-300">✖ Kháng xịt</span>';
                             return '<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600/80 text-[8.5px] font-bold text-slate-300">Chưa khiếu nại</span>';
                         };
-                        showDesktopModal('max-w-[480px]', `
-                            <div class="rounded-2xl border border-rose-500/50 bg-[#121622] p-4 space-y-3 text-xs text-slate-200 shadow-2xl">
+                        showDesktopModal('max-w-[405px]', `
+                            <div class="rounded-2xl border border-rose-500/50 bg-[#121622] p-3.5 space-y-2.5 text-xs text-slate-200 shadow-2xl">
                                 <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
                                     <div class="text-sm font-black text-white truncate">${title}</div>
                                     <button type="button" onclick="document.getElementById('tfModalCheckResult').classList.add('hidden')" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-rose-600 text-white font-bold flex items-center justify-center cursor-pointer shrink-0">×</button>
@@ -7254,7 +7256,7 @@
                                                     <span class="px-1.5 py-0.5 rounded bg-rose-600/90 text-[9px] font-extrabold text-white">${esc(rsn)}</span>
                                                     ${qAppealBadge(it)}
                                                 </div>
-                                                <div class="text-[11px] font-bold text-white truncate">${esc(it.desc || `ID: ${ivid}`)}</div>
+                                                <div class="text-[11px] font-bold text-white line-clamp-2 break-words leading-snug">${esc(it.desc || `ID: ${ivid}`)}</div>
                                                 <div class="text-[10px] text-white font-mono font-semibold mt-0.5">${esc(fmtMobNum(it.play_count || it.views || 0))} views · ${esc(fmtMobDate(it.create_time))}</div>
                                             </div>
                                         </button>`;
